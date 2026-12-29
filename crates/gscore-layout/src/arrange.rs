@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use gscore_model::{ArrangedSection, LastLine};
+use gscore_model::{ArrangedSection, LastLine, MeasureIndex};
 
 use crate::options::LayoutOptions;
 use crate::system::{LAST_SYSTEM_STRETCH_FROM, MeasureWidth, SystemPlan, justify};
@@ -25,6 +25,20 @@ pub struct CrowdedBars {
     pub measures: Range<usize>,
     /// Even so, the lines hold fewer bars than their rule says.
     pub fewer: bool,
+}
+
+/// A line as it was worked out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArrangedLine {
+    /// Its bars (indices from 0).
+    pub measures: Range<usize>,
+    /// Where the section it is counted from starts: the one it follows, not always the last
+    /// that started before it.
+    pub section: MeasureIndex,
+    /// Which line of that section it is, from 0.
+    pub line: usize,
+    /// It holds a number of bars set for it alone.
+    pub by_hand: bool,
 }
 
 /// What the lines are worked out from.
@@ -54,8 +68,10 @@ pub(crate) fn line_starts(sections: &[ArrangedSection], pages: &[bool], count: u
         .map(|index| pages.get(index).copied().unwrap_or(false))
         .collect();
     for (before, section) in sections.iter().zip(sections.iter().skip(1)) {
-        // One line cannot follow two rules.
-        let same = before.bars == section.bars && before.even_grid == section.even_grid;
+        // One line cannot follow two rules, and lines set by hand are counted from here.
+        let same = before.bars == section.bars
+            && before.even_grid == section.even_grid
+            && section.hand.is_empty();
         if (section.start != gscore_model::SectionStart::FlowsOn || !same)
             && let Some(slot) = starts.get_mut(section.first.get())
         {
@@ -119,44 +135,161 @@ fn room(all: &Arrangement<'_>, first: usize) -> f32 {
     all.line_width - all.prefixes.get(first).copied().unwrap_or_default() - indent
 }
 
+/// The lines, the crowded bars, and how each line came about.
+pub(crate) type Arranged = (Vec<SystemPlan>, Vec<CrowdedBars>, Vec<ArrangedLine>);
+
+/// The section whose rules the line starting at `first` follows.
+fn followed(sections: &[ArrangedSection], first: usize) -> Option<&ArrangedSection> {
+    sections.iter().rev().find(|own| own.first.get() <= first)
+}
+
 /// Works the lines out. Every measure is on exactly one, in order.
-pub(crate) fn arrange(all: &Arrangement<'_>) -> (Vec<SystemPlan>, Vec<CrowdedBars>) {
+pub(crate) fn arrange(all: &Arrangement<'_>) -> Arranged {
     let count = all.drawn.len();
     let starts = line_starts(all.sections, all.pages, count);
     // The same on every line, so that the bar lines of the whole song stand below each other.
     let margin = all.prefixes.iter().copied().fold(0.0, f32::max);
     let (mut plans, mut crowded) = (Vec::new(), Vec::new());
+    let mut told: Vec<ArrangedLine> = Vec::new();
     let mut first = 0;
     while first < count {
         let end = (first.saturating_add(1)..count)
             .find(|&index| starts.get(index) == Some(&true))
             .unwrap_or(count);
-        let rules = all
-            .sections
-            .iter()
-            .rev()
-            .find(|own| own.first.get() <= first);
+        let rules = followed(all.sections, first);
         let number = rules
             .and_then(|own| own.bars)
             .map(|bars| usize::from(bars).max(1));
-        let units = units(all, first..end, number);
         // The bars left over are those of the section that ends here.
         let ending = all.sections.iter().rev().find(|own| own.first.get() < end);
         let last = ending.map_or(LastLine::Auto, |own| own.last);
-        if rules.is_some_and(|own| own.even_grid) {
-            grid(all, &units, number, last, margin, &mut plans, &mut crowded);
-        } else {
-            let lines = match number {
-                Some(number) => numbered(all, &units, number, last),
-                None => free(all, &units, last),
-            };
-            for line in &lines {
-                justified(all, line, &mut plans, &mut crowded);
+        let even = rules.is_some_and(|own| own.even_grid);
+        let by_rule = |units: &[Unit], number: Option<usize>, last: LastLine| {
+            let (mut plans, mut crowded) = (Vec::new(), Vec::new());
+            if even {
+                grid(all, units, number, last, margin, &mut plans, &mut crowded);
+            } else {
+                let mut lines = match number {
+                    Some(number) => numbered(all, units, number, last),
+                    None => free(all, units, last),
+                };
+                // A song that has just begun is not pulled over the whole page.
+                if let [only] = lines.as_mut_slice()
+                    && number.is_none()
+                    && last == LastLine::Auto
+                    && span(&only.units) == Some(0..count)
+                {
+                    only.short = true;
+                }
+                for line in &lines {
+                    justified(all, line, &mut plans, &mut crowded);
+                }
             }
+            (plans, crowded)
+        };
+        let section = rules.map_or(MeasureIndex::new(0), |own| own.first);
+        // After a page break the section's lines are counted on.
+        let mut line = match told.last() {
+            Some(before) if before.section == section => before.line.saturating_add(1),
+            _ => 0,
+        };
+        let units = units(all, first..end, number);
+        let mut left = units.as_slice();
+        while !left.is_empty() {
+            let mut hand = rules.into_iter().flat_map(|own| &own.hand);
+            let next = hand.find(|own| own.0 >= line).copied();
+            let (found, squeezed, by_hand) = match next {
+                Some((at, bars)) if at == line => {
+                    let own = by_hand(all, left, usize::from(bars));
+                    let places = own.iter().map(|unit| unit.places).sum();
+                    let (plans, crowded) = by_rule(&own, Some(places), LastLine::Stretch);
+                    (plans, crowded, true)
+                }
+                // As many lines by the rules as there are before the next one set by hand.
+                next => {
+                    let (mut plans, crowded) = by_rule(left, number, last);
+                    let count = next.map_or(usize::MAX, |next| next.0.saturating_sub(line));
+                    plans.truncate(count);
+                    (plans, crowded, false)
+                }
+            };
+            let Some(reached) = found.last().map(|plan| plan.measures.end) else {
+                break;
+            };
+            let kept = squeezed.into_iter();
+            crowded.extend(kept.filter(|own| own.measures.start < reached));
+            for plan in found {
+                told.push(ArrangedLine {
+                    measures: plan.measures.clone(),
+                    section,
+                    line,
+                    by_hand,
+                });
+                line = line.saturating_add(1);
+                plans.push(plan);
+            }
+            let done = left.partition_point(|unit| unit.measures.start < reached);
+            left = left.get(done..).unwrap_or_default();
         }
         first = end;
     }
-    (plans, crowded)
+    (plans, crowded, told)
+}
+
+/// The units of `units` that a line set to `bars` bars takes: at least one, and no more than
+/// can be read. A multi-bar rest counts with all its bars, and a long one shares the line.
+fn by_hand(all: &Arrangement<'_>, units: &[Unit], bars: usize) -> Vec<Unit> {
+    let first = units.first().map_or(0, |unit| unit.measures.start);
+    let end = first.saturating_add(bars);
+    let wanted = units.partition_point(|unit| unit.measures.end <= end);
+    let fits = |count: &usize| {
+        let line = units.get(..*count).unwrap_or_default();
+        on_a_line(all, line) >= LEAST_SQUEEZE
+    };
+    let count = (1..=wanted).rev().find(fits).unwrap_or(1);
+    let own = units.iter().take(count).cloned();
+    own.map(|unit| Unit {
+        alone: false,
+        ..unit
+    })
+    .collect()
+}
+
+/// Where runs of rests are cut: at both ends of the lines set by hand, as far as it is known
+/// which bars these hold. `runs`: whether a bar belongs to a multi-bar rest without cuts.
+pub(crate) fn cuts(sections: &[ArrangedSection], runs: &[bool], starts: &mut [bool]) {
+    for section in sections {
+        let Some(last) = section.hand.last().map(|own| own.0) else {
+            continue;
+        };
+        let mut at = section.first.get();
+        for line in 0..=last {
+            let own = section.hand.iter().find(|own| own.0 == line);
+            let next = match (own, section.bars) {
+                (Some((_, bars)), _) => {
+                    if let Some(slot) = starts.get_mut(at) {
+                        *slot = true;
+                    }
+                    let next = at.saturating_add(usize::from(*bars));
+                    if let Some(slot) = starts.get_mut(next) {
+                        *slot = true;
+                    }
+                    next
+                }
+                (None, Some(bars)) => {
+                    let next = at.saturating_add(usize::from(bars));
+                    // With rests a line holds more bars than its number.
+                    let rests = runs.get(at..next.min(runs.len()));
+                    if rests.is_none_or(|rests| rests.contains(&true)) {
+                        break;
+                    }
+                    next
+                }
+                (None, None) => break,
+            };
+            at = next;
+        }
+    }
 }
 
 /// The bars and rests of `measures` with the places they take.

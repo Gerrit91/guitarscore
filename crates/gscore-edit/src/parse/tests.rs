@@ -847,6 +847,21 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 last: Some(gscore_model::LastLine::Short),
             },
         },
+        Command::SetLineBars {
+            scope: LineScope::View(1),
+            measure: MeasureIndex::new(4),
+            line: 2,
+            bars: Some(5),
+        },
+        Command::SetLineBars {
+            scope: LineScope::Song,
+            measure: MeasureIndex::new(0),
+            line: 0,
+            bars: None,
+        },
+        Command::TakeFileLines {
+            scope: LineScope::Track(track),
+        },
         Command::SetBeatRest { at: at(0, 1, 0, 2) },
         Command::PasteTie {
             at: at(0, 2, 0, 3),

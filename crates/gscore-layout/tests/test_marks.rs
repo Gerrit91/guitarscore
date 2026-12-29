@@ -265,6 +265,14 @@ fn section_names_and_tempo_changes_are_written_above_their_measure() {
     let _ = song
         .set_section(MeasureIndex::new(1), "Chorus", TrackColor::DEFAULT)
         .unwrap();
+    let flows = gscore_model::LineRules {
+        start: Some(gscore_model::SectionStart::FlowsOn),
+        ..gscore_model::LineRules::default()
+    };
+    let track = gscore_model::LineScope::Track(TrackIndex::new(0));
+    let _ = song
+        .set_section_line_rules(track, MeasureIndex::new(1), flows)
+        .unwrap();
     let _ = song.set_measure_tempo(MeasureIndex::new(2), 90).unwrap();
     let plain = layout(&testing::song(&[testing::GUITAR_6], 3).unwrap());
     let marked = layout(&song);

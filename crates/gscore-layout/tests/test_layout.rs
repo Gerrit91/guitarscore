@@ -191,19 +191,25 @@ fn max_per_line(layout: &Layout) -> usize {
         .unwrap_or(0)
 }
 
-/// B5: the vertical screen view ignores the file's bars-per-line limit so a wide window
-/// fills the line; the page view keeps it, since it is a property of the file's layout.
+/// B5: the vertical screen view ignores the bars per line so a wide window fills the line; the
+/// page view keeps them.
 #[test]
 fn the_screen_view_fills_a_wide_line_and_the_page_keeps_its_bar_limit() {
     let fonts = Fonts::bundled().unwrap();
     let mut song = testing::song(&[GUITAR_6], 8).unwrap();
     let _ = song
-        .set_bars_per_system(TrackIndex::new(0), Some(2))
+        .set_line_rules(
+            gscore_model::LineScope::Track(TrackIndex::new(0)),
+            Some(gscore_model::LineRules {
+                bars: Some(gscore_model::LineBars::Number(2)),
+                ..gscore_model::LineRules::default()
+            }),
+        )
         .unwrap();
     let layout =
         |options: &LayoutOptions| layout_track(&song, TrackIndex::new(0), options, &fonts).unwrap();
 
-    // The page keeps the file's two bars a line, at A4 and at a wide width alike.
+    // The page keeps two bars a line, at A4 and at a wide width alike.
     let a4 = layout(&LayoutOptions::default().on_pages());
     assert_eq!(max_per_line(&a4), 2);
     let wide_page = layout(
@@ -250,6 +256,8 @@ fn the_screen_view_drops_the_stored_line_breaks_that_make_up_the_file_layout() {
             )
             .unwrap();
     }
+    let track = gscore_model::LineScope::Track(TrackIndex::new(0));
+    let _ = song.take_file_lines(track).unwrap();
     let layout =
         |options: &LayoutOptions| layout_track(&song, TrackIndex::new(0), options, &fonts).unwrap();
 

@@ -19,6 +19,7 @@ mod chord;
 mod design;
 mod dynamics;
 mod effect_edits;
+mod file_lines;
 mod headers;
 pub(crate) mod line_rules;
 pub(crate) mod measures;
@@ -371,6 +372,7 @@ enum ChangeKind {
     LineRules {
         previous: Option<gscore_gp::LineRules>,
         previous_views: Vec<(gscore_gp::LineView, gscore_gp::LineRules)>,
+        previous_hand: Vec<gscore_gp::HandLine>,
     },
     /// A track's bars-per-line limit changed.
     BarsPerSystem {
@@ -865,9 +867,12 @@ impl Change {
             | ChangeKind::BarsPerSystem { .. }
             | ChangeKind::TrackMix { .. } => 0,
             ChangeKind::ScoreLineBreaks { previous } => previous.as_ref().map_or(0, String::len),
-            ChangeKind::LineRules { previous_views, .. } => previous_views
-                .len()
-                .saturating_mul(size_of::<(gscore_gp::LineView, gscore_gp::LineRules)>()),
+            ChangeKind::LineRules {
+                previous_views,
+                previous_hand,
+                ..
+            } => size_of_val(previous_views.as_slice())
+                .saturating_add(size_of_val(previous_hand.as_slice())),
             ChangeKind::PageSetup { .. } => size_of::<gscore_gp::page::PageSetup>(),
             ChangeKind::PageLine { .. } => size_of::<gscore_gp::page::PageLineBefore>(),
         };
@@ -1354,9 +1359,11 @@ impl Song {
             ChangeKind::LineRules {
                 previous,
                 previous_views,
+                previous_hand,
             } => self.edit_metadata(|inner| {
                 inner.line_rules = *previous;
                 inner.view_line_rules.clone_from(previous_views);
+                inner.hand_lines.clone_from(previous_hand);
                 Ok(())
             }),
             ChangeKind::SystemBreak {

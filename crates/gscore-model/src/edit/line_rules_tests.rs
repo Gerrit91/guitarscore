@@ -4,7 +4,8 @@ use gscore_gp::{LineBars, LineRules, SectionStart};
 
 use crate::testing::{GUITAR_6, song};
 use crate::{
-    LineScope, MeasureIndex, ScoreView, Song, TrackColor, TrackIndex, TrackStaves, ViewTrack,
+    ArrangedSection, LineScope, MeasureIndex, ScoreView, Song, TrackColor, TrackIndex, TrackStaves,
+    ViewTrack,
 };
 
 fn sections() -> Song {
@@ -21,12 +22,14 @@ fn sections() -> Song {
 fn a_section_follows_the_song_but_for_its_own_rules() {
     let mut song = sections();
     let before = song.clone();
-    assert!(song.arranged_sections(LineScope::Song).is_empty());
+    // Without any all is automatic.
+    let sections = song.arranged_sections(LineScope::Song);
+    let usual = |own: &ArrangedSection| own.bars.is_none() && own.start == SectionStart::Line;
+    assert!(sections.len() == 3 && sections.iter().all(usual));
     let own = LineRules {
         bars: Some(LineBars::Number(3)),
         ..LineRules::default()
     };
-    // The first section's rules arrange the whole song.
     let first = song
         .set_section_line_rules(LineScope::Song, MeasureIndex::new(8), own)
         .unwrap();
@@ -155,9 +158,9 @@ fn a_score_view_inherits_what_it_has_not_of_its_own() {
     // Alone it arranges only that view, not the others.
     let first = song.set_section_line_rules(one, solo, number(2)).unwrap();
     assert_eq!(bars(&song, one), [None, Some(2)]);
-    assert!(bars(&song, SONG).is_empty());
+    assert_eq!(bars(&song, SONG), [None, None]);
     song.revert(&first).unwrap();
-    assert!(!song.is_arranged(one));
+    assert_eq!(bars(&song, one), [None, None]);
 
     let _ = song.set_line_rules(SONG, Some(number(4))).unwrap();
     let _ = song.set_section_line_rules(SONG, solo, number(3)).unwrap();
@@ -181,8 +184,7 @@ fn a_track_alone_stands_by_itself() {
     let guitar = LineScope::Track(TrackIndex::new(1));
     let _ = song.set_line_rules(SONG, Some(number(4))).unwrap();
     let _ = song.set_section_line_rules(SONG, solo, number(3)).unwrap();
-    assert!(!song.is_arranged(guitar));
-    assert!(bars(&song, guitar).is_empty());
+    assert_eq!(bars(&song, guitar), [None, None]);
     let _ = song
         .set_line_rules(guitar, Some(LineRules::default()))
         .unwrap();
@@ -207,7 +209,7 @@ fn a_track_alone_stands_by_itself() {
     song.revert(&deleted).unwrap();
     // Off and on again, the sections still have theirs.
     let _ = song.set_line_rules(guitar, None).unwrap();
-    assert!(bars(&song, guitar).is_empty());
+    assert_eq!(bars(&song, guitar), [None, Some(2)]);
     let _ = song.set_line_rules(guitar, Some(number(5))).unwrap();
     assert_eq!(bars(&song, guitar), [Some(5), Some(2)]);
 }
@@ -237,4 +239,69 @@ fn a_score_views_rules_follow_it() {
         song.set_line_rules(LineScope::View(7), Some(number(5)))
             .is_err()
     );
+}
+
+#[test]
+fn lines_set_by_hand_stay_with_their_section_and_view() {
+    let (mut song, solo) = with_solo();
+    let before = song.clone();
+    let guitar = LineScope::Track(TrackIndex::new(1));
+    let first = MeasureIndex::new(0);
+    let one = song.set_line_bars(guitar, solo, 1, Some(5)).unwrap();
+    let two = song.set_line_bars(guitar, solo, 0, Some(3)).unwrap();
+    let three = song.set_line_bars(guitar, first, 2, Some(1)).unwrap();
+    assert_eq!(song.hand_lines(guitar, solo), [(0, 3), (1, 5)]);
+    assert_eq!(song.hand_lines(guitar, first), [(2, 1)]);
+    for other in [
+        SONG,
+        LineScope::View(0),
+        LineScope::Track(TrackIndex::new(0)),
+    ] {
+        assert!(song.hand_lines(other, solo).is_empty());
+    }
+    assert_eq!(song.arranged_sections(guitar)[1].hand, [(0, 3), (1, 5)]);
+    // Bars put in before the section, and another name for it.
+    let bar = song.insert_measure(MeasureIndex::new(2)).unwrap();
+    let solo_now = MeasureIndex::new(9);
+    let name = song
+        .set_section(solo_now, "End", TrackColor::new(1))
+        .unwrap();
+    assert_eq!(song.hand_lines(guitar, solo_now), [(0, 3), (1, 5)]);
+    let gone = song.set_line_bars(guitar, solo_now, 0, None).unwrap();
+    assert_eq!(song.hand_lines(guitar, solo_now), [(1, 5)]);
+    for change in [gone, name, bar, three, two, one] {
+        song.revert(&change).unwrap();
+    }
+    for scope in [guitar, SONG] {
+        assert_eq!(
+            song.arranged_sections(scope),
+            before.arranged_sections(scope)
+        );
+        assert_eq!(song.line_rules(scope), None);
+    }
+    assert!(
+        song.set_line_bars(guitar, MeasureIndex::new(3), 0, Some(2))
+            .is_err()
+    );
+    assert!(song.set_line_bars(guitar, solo, 0, Some(0)).is_err());
+}
+
+#[test]
+fn guitar_pros_usual_lines_are_not_chosen_ones() {
+    let mut song = song(&[GUITAR_6], 8).unwrap();
+    let index = TrackIndex::new(0);
+    let track = LineScope::Track(index);
+    let chosen = |song: &Song| song.chosen_file_lines(track).is_some();
+    assert!(!chosen(&song), "no lines at all");
+    let _ = song.set_bars_per_system(index, Some(3)).unwrap();
+    assert!(!chosen(&song));
+    assert_eq!(song.file_lines(track).unwrap(), [0..3, 3..6, 6..8]);
+    // One line with another number, or another number for all.
+    let one = song
+        .set_system_break(index, MeasureIndex::new(2), crate::SystemBreak::Line)
+        .unwrap();
+    assert!(chosen(&song));
+    song.revert(&one).unwrap();
+    let _ = song.set_bars_per_system(index, Some(4)).unwrap();
+    assert!(chosen(&song));
 }

@@ -204,7 +204,14 @@ pub(crate) fn layout_with(
             .iter()
             .map(|kind| *kind == SystemBreak::Page)
             .collect();
-        let starts = arrange::line_starts(&sections, &pages, count);
+        let mut starts = arrange::line_starts(&sections, &pages, count);
+        if sections.iter().any(|own| !own.hand.is_empty()) {
+            let whole: Vec<bool> = rests::rest_runs(&bars, &starts, None)
+                .iter()
+                .map(|run| !matches!(run, RestRun::None))
+                .collect();
+            arrange::cuts(&sections, &whole, &mut starts);
+        }
         let runs = rests::rest_runs(
             &bars,
             &starts,
@@ -317,7 +324,7 @@ pub(crate) fn layout_with(
     if let Some(first) = starts.first_mut() {
         *first += indent;
     }
-    let (plans, crowded) = if sections.is_empty() {
+    let (plans, crowded, lines) = if sections.is_empty() {
         let plans = break_systems(
             &widths,
             options.line_width(),
@@ -338,7 +345,7 @@ pub(crate) fn layout_with(
                 whole: options.page_height.is_some(),
             },
         );
-        (plans, Vec::new())
+        (plans, Vec::new(), Vec::new())
     } else {
         let pages: Vec<bool> = system_breaks
             .iter()
@@ -802,5 +809,6 @@ pub(crate) fn layout_with(
         marks,
         movable,
         crowded,
+        lines,
     })
 }

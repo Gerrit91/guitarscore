@@ -754,6 +754,20 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             measure: MeasureIndex::new(required_position(args, "measure")?),
             rules: line_rules_arg(args)?,
         }),
+        "set_line_bars" => Ok(Command::SetLineBars {
+            scope: line_scope_arg(args)?,
+            measure: MeasureIndex::new(required_position(args, "measure")?),
+            line: required_position(args, "line")?,
+            bars: match args.take("bars") {
+                None => None,
+                Some(text) => Some(text.parse().map_err(|_| {
+                    bad(args.command, "bars", &text, "a whole number from 1 to 32")
+                })?),
+            },
+        }),
+        "take_file_lines" => Ok(Command::TakeFileLines {
+            scope: line_scope_arg(args)?,
+        }),
         "set_bars_per_system" => Ok(Command::SetBarsPerSystem {
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             bars: bars_arg(args)?,

@@ -61,7 +61,7 @@ use gscore_model::{MeasureView, Song, SongTextField, StaffIndex, TrackIndex};
 #[cfg(test)]
 use gscore_io as _;
 
-pub use arrange::CrowdedBars;
+pub use arrange::{ArrangedLine, CrowdedBars};
 pub use cache::LayoutCache;
 pub use draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont, ops_span};
 pub use error::LayoutError;
@@ -146,6 +146,8 @@ pub struct Layout {
     pub movable: Vec<MovableMark>,
     /// The bars the layout arranger's rules leave too little room for.
     pub crowded: Vec<CrowdedBars>,
+    /// How the layout arranger came to each line; empty for the screen, which has none.
+    pub lines: Vec<ArrangedLine>,
 }
 
 /// Where one staff's systems, measures and beats are.

@@ -35,8 +35,8 @@ pub enum LastLine {
     Short,
 }
 
-/// A way to see the song that can have rules of its own; all tracks together have the song's. Tracks and score views go by their
-/// keys, so that the rules follow them.
+/// A way to see the song that can have rules of its own; all tracks together
+/// have the song's. Tracks and score views go by their keys, so that the rules follow them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LineView {
     Track(u64),
@@ -52,4 +52,14 @@ pub struct LineRules {
     pub even_grid: Option<bool>,
     pub start: Option<SectionStart>,
     pub last: Option<LastLine>,
+}
+
+/// A line that holds a number of bars set for it alone, whatever the rules say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HandLine {
+    /// The view it belongs to; `None` for all tracks.
+    pub view: Option<LineView>,
+    /// Which line of its section it is, from 0.
+    pub line: usize,
+    pub bars: u8,
 }

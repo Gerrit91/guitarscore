@@ -10,7 +10,7 @@ use crate::state::{TrackIdentity, match_tracks};
 /// The rules of the song's lines and its sections' own, and those of single views.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LinesState {
-    /// `None`: the song follows the line breaks of the file.
+    /// `None`: nobody has set any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub song: Option<RulesState>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -90,6 +90,10 @@ pub struct RulesState {
     pub start: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<String>,
+    /// Lines (from 1) with a number of bars of their own. In the rules of a whole song or view,
+    /// those before the first section.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub by_hand: Vec<(usize, u8)>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -98,13 +102,23 @@ fn is_zero(value: &usize) -> bool {
 }
 
 impl RulesState {
-    fn of(rules: LineRules) -> Self {
+    fn of(rules: LineRules, hand: Vec<(usize, u8)>) -> Self {
         RulesState {
             bars: rules.bars.map(bars_id),
             even: rules.even_grid,
             start: rules.start.map(|start| start_id(start).to_owned()),
             last: rules.last.map(|last| last_id(last).to_owned()),
+            by_hand: hand
+                .into_iter()
+                .map(|(line, bars)| (line.saturating_add(1), bars))
+                .collect(),
         }
+    }
+
+    fn hand(&self) -> Vec<(usize, u8)> {
+        let own = self.by_hand.iter();
+        own.filter_map(|(line, bars)| Some((line.checked_sub(1)?, *bars)))
+            .collect()
     }
 
     /// The rules; a value this version does not know is left open.
@@ -136,20 +150,35 @@ fn sections(song: &Song) -> Vec<(MeasureIndex, String, usize)> {
 fn sections_of(song: &Song, scope: LineScope) -> Vec<SectionLines> {
     let own = sections(song).into_iter().filter_map(|(at, name, nth)| {
         let rules = song.section_line_rules(scope, at)?;
-        (rules != LineRules::default()).then(|| SectionLines {
+        let hand = song.hand_lines(scope, at);
+        (rules != LineRules::default() || !hand.is_empty()).then(|| SectionLines {
             name,
             nth,
             bar: at.get(),
-            rules: RulesState::of(rules),
+            rules: RulesState::of(rules, hand),
         })
     });
     own.collect()
+}
+
+/// The rules of the whole song or a view, with the lines set by hand before the first section.
+fn whole_of(song: &Song, scope: LineScope) -> Option<RulesState> {
+    let first = MeasureIndex::new(0);
+    let hand = match song.section(first) {
+        Some(_) => Vec::new(),
+        None => song.hand_lines(scope, first),
+    };
+    Some(RulesState::of(song.line_rules(scope)?, hand))
 }
 
 /// Puts the rules of `scope` into `song`. A section is the one of its name and number, or
 /// else the one at its bar (renamed); one that is gone takes its rules with it.
 fn apply(song: &mut Song, scope: LineScope, rules: &RulesState, own: &[SectionLines]) {
     let _ = song.set_line_rules(scope, Some(rules.rules()));
+    let first = MeasureIndex::new(0);
+    if song.section(first).is_none() && !rules.by_hand.is_empty() {
+        let _ = song.set_hand_lines(scope, first, &rules.hand());
+    }
     let there = sections(song);
     for state in own {
         let named = |place: &&(MeasureIndex, String, usize)| place.1 == state.name;
@@ -164,6 +193,9 @@ fn apply(song: &mut Song, scope: LineScope, rules: &RulesState, own: &[SectionLi
             });
         if let Some((at, ..)) = found {
             let _ = song.set_section_line_rules(scope, *at, state.rules.rules());
+            if !state.rules.by_hand.is_empty() {
+                let _ = song.set_hand_lines(scope, *at, &state.rules.hand());
+            }
         }
     }
 }
@@ -203,10 +235,10 @@ fn merged_view(
 impl LinesState {
     /// The rules of `song`, if it has any.
     pub fn of_song(song: &Song) -> Option<LinesState> {
-        let whole = song.line_rules(LineScope::Song);
+        let whole = whole_of(song, LineScope::Song);
         let names = song.score_views();
         let views = song.line_views().filter_map(|scope| {
-            let rules = song.line_rules(scope)?;
+            let rules = whole_of(song, scope)?;
             let view = match scope {
                 LineScope::Song => return None,
                 LineScope::Track(track) => LinesOf::Track {
@@ -217,7 +249,7 @@ impl LinesState {
             };
             Some(ViewLines {
                 view,
-                rules: RulesState::of(rules),
+                rules,
                 sections: sections_of(song, scope),
             })
         });
@@ -226,11 +258,11 @@ impl LinesState {
             return None;
         }
         Some(LinesState {
-            song: whole.map(RulesState::of),
             sections: match whole {
                 Some(_) => sections_of(song, LineScope::Song),
                 None => Vec::new(),
             },
+            song: whole,
             views,
         })
     }

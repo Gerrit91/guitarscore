@@ -118,13 +118,17 @@ pub struct Song {
     /// the song, so not in a share link.
     #[serde(skip)]
     pub multi_voice: bool,
-    /// GuitarScore addition: the rules the song's lines follow, or `None` for the line breaks
-    /// of the file (the app keeps them in the song's notes, a share link too).
+    /// GuitarScore addition: the rules the song's lines follow, or `None` while nobody
+    /// has set any: all is automatic then (the app keeps them in the song's notes, a share link too).
     #[serde(skip)]
     pub line_rules: Option<LineRules>,
     /// GuitarScore addition: what single views have instead.
     #[serde(skip)]
     pub view_line_rules: Vec<(LineView, LineRules)>,
+    /// GuitarScore addition: the lines before the first section with a number of bars of their
+    /// own.
+    #[serde(skip)]
+    pub hand_lines: Vec<HandLine>,
     /// GuitarScore addition: GP7's style sheet, kept so saving writes back what is not
     /// edited (the page setup is read from it and written into it).
     /// Not in a share link (its own entry of the `.gp` file, not the GPIF).
@@ -196,6 +200,7 @@ impl Default for Song {
             multi_voice: false,
             line_rules: None,
             view_line_rules: Vec::new(),
+            hand_lines: Vec::new(),
 
             triplet_feel: TripletFeel::None,
             current_measure_number: None,

@@ -395,6 +395,9 @@ impl Song {
                     view_line_rules: previous
                         .as_ref()
                         .map_or_else(Vec::new, |marker| marker.view_line_rules.clone()),
+                    hand_lines: previous
+                        .as_ref()
+                        .map_or_else(Vec::new, |marker| marker.hand_lines.clone()),
                 })
             };
             Ok(Change {

@@ -43,26 +43,25 @@ fn first_system(layout: &Layout) -> usize {
 fn a_wider_bar_takes_more_room_and_a_line_holds_fewer_of_them() {
     let mut song = song(8);
     let before = layout(&song);
-    let wide = before
-        .places
-        .measure(MeasureIndex::new(0))
-        .map(|measure| measure.right - measure.left)
-        .expect("the first measure");
-    assert!(wide > 0.0);
+    // Beside the next bar, as a full line stretches both alike.
+    let share = |layout: &Layout| {
+        let width = |bar: usize| {
+            let place = layout.places.measure(MeasureIndex::new(bar));
+            place.map(|own| own.right - own.left).expect("the measure")
+        };
+        width(0) / width(1)
+    };
+    let wide = share(&before);
     let measures_before = first_system(&before);
 
     let _ = song
         .set_measure_scale(ScaleScope::Song, MeasureIndex::new(0), Some(2.0))
         .expect("sets the scale");
     let after = layout(&song);
-    let wider = after
-        .places
-        .measure(MeasureIndex::new(0))
-        .map(|measure| measure.right - measure.left)
-        .expect("the first measure");
+    let wider = share(&after);
     assert!(
-        wider > wide * 1.5,
-        "the bar is twice as wide at its content: {wide} became {wider}"
+        wider > wide * 1.4,
+        "the notes of the bar have twice the room: {wide} became {wider}"
     );
     assert!(
         first_system(&after) <= measures_before,

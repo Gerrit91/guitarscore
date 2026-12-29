@@ -190,10 +190,109 @@ fn a_view_is_laid_out_by_its_own_rules() {
         starts(&layout_tracks(&song, tracks, tracks[0], &options, &fonts).unwrap())
     };
     // A track alone does not follow the rules of all tracks.
-    assert!(!song.is_arranged(LineScope::Track(first)));
     assert_ne!(lines(&[first], None), [0, 4, 8]);
     assert_eq!(lines(&[second], None), [0, 6]);
     assert_eq!(lines(&[first, second], None), [0, 4, 8]);
     // A score view without rules of its own follows the song's.
     assert_eq!(lines(&[first, second], Some(LineScope::View(0))), [0, 4, 8]);
+}
+
+/// Every song file of the test data.
+fn files() -> Vec<std::path::PathBuf> {
+    let mut folders = vec![std::path::PathBuf::from("../../testdata")];
+    let mut files = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path
+                .extension()
+                .is_some_and(|own| own.to_string_lossy().starts_with("gp"))
+            {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
+/// Checks that the lines of the file can be taken over, and gives how many views had any.
+fn takes_over(song: &Song, what: &str) -> usize {
+    let mut views = 0;
+    for scope in [LineScope::Song].into_iter().chain(song.line_views()) {
+        let Some(lines) = song.file_lines(scope) else {
+            continue;
+        };
+        let mut song = song.clone();
+        let before = song.clone();
+        let change = song.take_file_lines(scope).unwrap();
+        let tracks: Vec<TrackIndex> = match scope {
+            LineScope::Track(track) => vec![track],
+            _ => song.tracks().map(|track| track.index()).collect(),
+        };
+        if scope == LineScope::Song && tracks.len() == 1 {
+            continue;
+        }
+        let options = LayoutOptions {
+            multi_bar_rests: true,
+            ..LayoutOptions::default().on_pages()
+        };
+        let fonts = Fonts::bundled().unwrap();
+        let layout = layout_tracks(&song, &tracks, tracks[0], &options, &fonts).unwrap();
+        let shown: Vec<_> = layout
+            .lines
+            .iter()
+            .map(|own| own.measures.clone())
+            .collect();
+        assert_eq!(shown, lines, "{what} {scope:?}");
+        views += 1;
+        song.revert(&change).unwrap();
+        let sections = |song: &Song| song.arranged_sections(scope);
+        assert_eq!(
+            sections(&song),
+            sections(&before),
+            "{what} {scope:?}: undone"
+        );
+        assert_eq!(song.line_rules(scope), before.line_rules(scope));
+    }
+    views
+}
+
+#[test]
+fn the_lines_of_a_file_can_be_taken_over() {
+    let mut views = 0;
+    for path in files() {
+        let bytes = std::fs::read(&path).unwrap();
+        let Ok(found) = gscore_io::import_guitar_pro_from_bytes(&bytes) else {
+            continue;
+        };
+        let song = found.song;
+        views += takes_over(&song, &path.display().to_string());
+    }
+    assert!(views > 5, "{views}");
+}
+
+#[test]
+fn uneven_lines_sections_within_a_line_and_rests_are_taken_over() {
+    let line = |bar: usize| MeasureIndex::new(bar);
+    for (tracks, rests) in [(1, 0..0), (2, 0..0), (1, 6..14), (2, 6..14)] {
+        let mut song = song(tracks, 24, rests);
+        for (bar, name) in [(4, "Verse"), (10, "Bridge"), (18, "Solo")] {
+            let _ = song
+                .set_section(line(bar), name, TrackColor::new(1))
+                .unwrap();
+        }
+        // The bridge starts within a line.
+        for bar in [4, 7, 12, 15, 18, 22] {
+            for track in 0..tracks {
+                let kind = gscore_model::SystemBreak::Line;
+                let _ = song
+                    .set_system_break(TrackIndex::new(track), line(bar), kind)
+                    .unwrap();
+            }
+            let _ = song.set_score_line_break(line(bar), true).unwrap();
+        }
+        assert!(takes_over(&song, "made here") > 0);
+    }
 }

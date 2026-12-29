@@ -15,7 +15,7 @@ use gscore_layout::{
     ColorToken, DrawOp, Fonts, Glyph, Layout, LayoutOptions, Rgb, Theme, layout_track,
 };
 use gscore_model::{
-    BeatIndex, BeatPosition, Fret, MeasureIndex, NoteValue, StringNumber, SystemBreak, TrackIndex,
+    BeatIndex, BeatPosition, Fret, LineScope, MeasureIndex, NoteValue, StringNumber, TrackIndex,
     VoiceIndex, testing,
 };
 
@@ -136,7 +136,12 @@ fn a_tie_across_a_system_break_is_split_into_fragments() {
         .unwrap();
     let _ = song.set_note_tie(at(1, 0, 0), string(1), true).unwrap();
     let _ = song
-        .set_system_break(TrackIndex::new(0), MeasureIndex::new(1), SystemBreak::Line)
+        .set_line_bars(
+            LineScope::Track(TrackIndex::new(0)),
+            MeasureIndex::new(0),
+            0,
+            Some(1),
+        )
         .unwrap();
     let laid = common::layout(&song, 0);
     assert_eq!(laid.places.systems.len(), 2);
@@ -185,7 +190,12 @@ fn a_tie_into_a_new_line_gets_room_before_the_note() {
         }
         let _ = song.set_note_tie(at(1, 0, 0), string(1), tied).unwrap();
         let _ = song
-            .set_system_break(TrackIndex::new(0), MeasureIndex::new(1), SystemBreak::Line)
+            .set_line_bars(
+                LineScope::Track(TrackIndex::new(0)),
+                MeasureIndex::new(0),
+                0,
+                Some(1),
+            )
             .unwrap();
         common::layout(&song, 0)
     };
@@ -208,7 +218,9 @@ fn a_tie_into_a_new_line_gets_room_before_the_note() {
         .iter()
         .filter_map(|op| match op {
             DrawOp::Curve { from, to, .. } | DrawOp::Slur { from, to, .. }
-                if to.x > second.left - 2.0 && to.x < second.right =>
+                if to.x > second.left - 2.0
+                    && to.x < second.right
+                    && from.y > tied.places.systems[1].top - 2.0 =>
             {
                 Some(to.x.max(from.x))
             }

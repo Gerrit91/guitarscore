@@ -274,6 +274,11 @@ fn line_rules_text(song: &Song) -> Option<String> {
                 let title = song.section(at).map_or_else(String::new, |own| own.title);
                 rules.push(format!("\"{}\" {}", shorten(&title), text(own)));
             }
+            rules.extend(song.hand_lines(scope, at).into_iter().map(|(line, bars)| {
+                let line = line.saturating_add(1);
+                let bar = index.saturating_add(1);
+                format!("line {line} from bar {bar}: {bars} bars")
+            }));
         }
         said.push(rules.join("; "));
     }

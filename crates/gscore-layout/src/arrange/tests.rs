@@ -27,10 +27,11 @@ fn section(
         even_grid,
         start,
         last: LastLine::Auto,
+        hand: Vec::new(),
     }
 }
 
-type Found = (Vec<SystemPlan>, Vec<CrowdedBars>);
+type Found = Arranged;
 
 /// The lines of bars `widths`, `rests` as `(first, bars)`.
 fn lines(sections: &[ArrangedSection], widths: &[f32], rests: &[(usize, usize)]) -> Found {
@@ -225,4 +226,48 @@ fn odd_input_loses_no_bar() {
             }
         }
     }
+}
+
+/// The bars of each line, those set by hand negative, and which line of its section each is.
+fn told(found: &Found) -> Vec<(i32, usize)> {
+    let lines = found.2.iter().map(|line| {
+        let bars = i32::try_from(line.measures.len()).unwrap_or(0);
+        (if line.by_hand { -bars } else { bars }, line.line)
+    });
+    lines.collect()
+}
+
+#[test]
+fn a_line_set_by_hand_keeps_its_bars_and_the_others_follow_the_rules() {
+    let hand = |even: bool, bars: Option<u8>, hand: Vec<(usize, u8)>| {
+        let first = ArrangedSection {
+            hand,
+            ..section(0, bars, even, SectionStart::Line)
+        };
+        let sections = [first, section(12, Some(4), even, SectionStart::Line)];
+        lines(&sections, &[20.0; 16], &[])
+    };
+    for even in [false, true] {
+        // Counted again after it, and the section after them does not change.
+        let found = hand(even, Some(4), vec![(1, 5)]);
+        assert_eq!(told(&found), [(4, 0), (-5, 1), (3, 2), (4, 0)]);
+        assert_eq!(ends(&found), [4, 9, 12, 16]);
+        let found = hand(even, Some(4), vec![(0, 3), (1, 2)]);
+        assert_eq!(told(&found), [(-3, 0), (-2, 1), (4, 2), (3, 3), (4, 0)]);
+        // Lines there are none of are left out, and more bars than there are.
+        let found = hand(even, Some(4), vec![(2, 9), (7, 2)]);
+        assert_eq!(told(&found), [(4, 0), (4, 1), (-4, 2), (4, 0)]);
+    }
+    let found = hand(false, None, vec![(1, 2)]);
+    assert_eq!(told(&found)[1], (-2, 1));
+}
+
+#[test]
+fn a_line_set_by_hand_holds_a_rest_with_all_its_bars() {
+    let own = ArrangedSection {
+        hand: vec![(0, 5)],
+        ..section(0, Some(4), false, SectionStart::Line)
+    };
+    let found = lines(&[own], &[10.0; 9], &[(1, 4)]);
+    assert_eq!(told(&found), [(-5, 0), (4, 1)]);
 }

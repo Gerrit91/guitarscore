@@ -146,6 +146,9 @@ pub struct Marker {
     /// GuitarScore addition: what single views have instead.
     #[serde(skip)]
     pub view_line_rules: Vec<(LineView, LineRules)>,
+    /// GuitarScore addition: its lines with a number of bars of their own.
+    #[serde(skip)]
+    pub hand_lines: Vec<HandLine>,
 }
 
 impl Marker {
@@ -162,6 +165,7 @@ impl Default for Marker {
             letter: None,
             line_rules: LineRules::default(),
             view_line_rules: Vec::new(),
+            hand_lines: Vec::new(),
         }
     }
 }

@@ -2,7 +2,7 @@
 //! its sections. The lines are worked out from them when the song is laid out, so they still
 //! hold after bars were added or deleted.
 
-use gscore_gp::{LastLine, LineBars, LineRules, LineView, SectionStart};
+use gscore_gp::{HandLine, LastLine, LineBars, LineRules, LineView, SectionStart};
 
 use super::{Change, ChangeKind};
 use crate::error::ModelError;
@@ -11,7 +11,7 @@ use crate::position::{MeasureIndex, TrackIndex};
 use crate::song::Song;
 
 /// A section with the rules its lines follow, nothing left open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArrangedSection {
     /// Its first measure. The measures before the first section are one without a name.
     pub first: MeasureIndex,
@@ -23,6 +23,8 @@ pub struct ArrangedSection {
     pub start: SectionStart,
     /// What becomes of the bars left over at its end.
     pub last: LastLine,
+    /// The lines (from 0) that hold a number of bars set for them alone, in order.
+    pub hand: Vec<(usize, u8)>,
 }
 
 fn check(rules: &LineRules) -> Result<(), ModelError> {
@@ -96,19 +98,13 @@ impl Song {
         tracks.chain((0..self.score_views.len()).map(LineScope::View))
     }
 
-    /// The rules of the song's lines, or a view's own. `None` while the song follows the line
-    /// breaks of the file, and for a view without rules of its own.
+    /// The rules of the song's lines, or a view's own. `None` while nobody has set
+    /// any: a score view follows the song's then, and all else is automatic.
     pub fn line_rules(&self, scope: LineScope) -> Option<LineRules> {
         match self.line_view(scope).ok()? {
             None => self.inner().line_rules,
             Some(view) => of_view(&self.inner().view_line_rules, view),
         }
-    }
-
-    /// Whether `scope` shows lines worked out from rules: its own or those it inherits.
-    pub fn is_arranged(&self, scope: LineScope) -> bool {
-        let inherited = scope.inherits() && self.inner().line_rules.is_some();
-        inherited || self.line_rules(scope).is_some()
     }
 
     /// The rules `scope` has for the section that starts at `measure`. `None` when no section
@@ -122,9 +118,9 @@ impl Song {
         }
     }
 
-    /// Sets the rules of the song's lines or a view's own. `None` goes back to the file's line
-    /// breaks. A score view goes back to the song's rules, without what it has for sections;
-    /// elsewhere the sections keep theirs for when there are rules again.
+    /// Sets the rules of the song's lines or a view's own. With `None` all is automatic again,
+    /// but for what the sections have; a score view then goes back to the song's rules,
+    /// without what it has for sections.
     pub fn set_line_rules(
         &mut self,
         scope: LineScope,
@@ -134,16 +130,21 @@ impl Song {
             check(rules)?;
         }
         let view = self.line_view(scope)?;
+        let clears = rules.is_none() && scope.inherits();
         let change = self.edit_metadata(|inner| {
             let change = Change {
                 kind: ChangeKind::LineRules {
                     previous: inner.line_rules,
                     previous_views: inner.view_line_rules.clone(),
+                    previous_hand: inner.hand_lines.clone(),
                 },
             };
             match view {
                 None => inner.line_rules = rules,
                 Some(view) => set_of_view(&mut inner.view_line_rules, view, rules),
+            }
+            if clears {
+                inner.hand_lines.retain(|own| own.view != view);
             }
             Ok(change)
         })?;
@@ -156,6 +157,7 @@ impl Song {
                 let marker = header.marker.as_mut();
                 let own = |marker: &&mut gscore_gp::Marker| {
                     of_view(&marker.view_line_rules, view).is_some()
+                        || marker.hand_lines.iter().any(|own| own.view == Some(view))
                 };
                 if let Some(marker) = marker.filter(own) {
                     changes.push(Change {
@@ -165,6 +167,7 @@ impl Song {
                         },
                     });
                     set_of_view(&mut marker.view_line_rules, view, None);
+                    marker.hand_lines.retain(|own| own.view != Some(view));
                 }
             }
             Ok(())
@@ -172,8 +175,8 @@ impl Song {
         Ok(Change::batch(changes))
     }
 
-    /// Sets the rules `scope` has for the section that starts at `measure`. Where the file's
-    /// line breaks held, the usual rules then hold for the rest.
+    /// Sets the rules `scope` has for the section that starts at `measure`. The usual
+    /// rules then hold for the rest, if there were none.
     pub fn set_section_line_rules(
         &mut self,
         scope: LineScope,
@@ -200,6 +203,11 @@ impl Song {
                 kind: ChangeKind::Section { measure, previous },
             })
         })?;
+        self.with_rules(scope, change)
+    }
+
+    /// Sees to it that `scope` has rules, after `change` set something for it.
+    fn with_rules(&mut self, scope: LineScope, change: Change) -> Result<Change, ModelError> {
         if self.line_rules(scope).is_some() {
             return Ok(change);
         }
@@ -207,27 +215,109 @@ impl Song {
         Ok(Change::batch(vec![change, whole]))
     }
 
+    /// The lines of the section that starts at `measure` which hold a number of bars set for
+    /// them alone in `scope`, from 0 and in order. The first measure stands for the bars
+    /// before the first section, if none starts there. A score view does not inherit them:
+    /// with other tracks its lines are others.
+    pub fn hand_lines(&self, scope: LineScope, measure: MeasureIndex) -> Vec<(usize, u8)> {
+        let Ok(view) = self.line_view(scope) else {
+            return Vec::new();
+        };
+        let header = self.inner().measure_headers.get(measure.get());
+        let own = match header.and_then(|header| header.marker.as_ref()) {
+            Some(marker) => &marker.hand_lines,
+            None if measure.get() == 0 => &self.inner().hand_lines,
+            None => return Vec::new(),
+        };
+        let own = own.iter().filter(|own| own.view == view);
+        let mut lines: Vec<(usize, u8)> = own.map(|own| (own.line, own.bars)).collect();
+        lines.sort_unstable();
+        lines
+    }
+
+    /// Sets the lines that hold a number of bars of their own, all of a section at once (as
+    /// [`Song::hand_lines`] gives them).
+    pub fn set_hand_lines(
+        &mut self,
+        scope: LineScope,
+        measure: MeasureIndex,
+        lines: &[(usize, u8)],
+    ) -> Result<Change, ModelError> {
+        for (_, bars) in lines {
+            check(&LineRules {
+                bars: Some(LineBars::Number(*bars)),
+                ..LineRules::default()
+            })?;
+        }
+        let view = self.line_view(scope)?;
+        let set = |own: &mut Vec<HandLine>| {
+            own.retain(|own| own.view != view);
+            own.extend(
+                lines
+                    .iter()
+                    .map(|&(line, bars)| HandLine { view, line, bars }),
+            );
+        };
+        let change = self.edit_headers(|inner| {
+            let header = inner.measure_headers.get_mut(measure.get());
+            if let Some(marker) = header.and_then(|header| header.marker.as_mut()) {
+                let previous = Some(marker.clone());
+                set(&mut marker.hand_lines);
+                return Ok(Change {
+                    kind: ChangeKind::Section { measure, previous },
+                });
+            }
+            if measure.get() != 0 {
+                return Err(ModelError::Invalid(format!(
+                    "{measure}: no section starts there"
+                )));
+            }
+            let change = Change {
+                kind: ChangeKind::LineRules {
+                    previous: inner.line_rules,
+                    previous_views: inner.view_line_rules.clone(),
+                    previous_hand: inner.hand_lines.clone(),
+                },
+            };
+            set(&mut inner.hand_lines);
+            Ok(change)
+        })?;
+        self.with_rules(scope, change)
+    }
+
+    /// Gives one line of a section a number of bars of its own, or (`None`) takes it back.
+    pub fn set_line_bars(
+        &mut self,
+        scope: LineScope,
+        measure: MeasureIndex,
+        line: usize,
+        bars: Option<u8>,
+    ) -> Result<Change, ModelError> {
+        let mut lines = self.hand_lines(scope, measure);
+        lines.retain(|own| own.0 != line);
+        lines.extend(bars.map(|bars| (line, bars)));
+        self.set_hand_lines(scope, measure, &lines)
+    }
+
     /// Takes out all rules, of every view, before those kept in the song's notes are read.
     pub fn clear_line_rules(&mut self) {
         let _ = self.edit_metadata(|inner| {
             inner.line_rules = None;
             inner.view_line_rules.clear();
+            inner.hand_lines.clear();
             let markers = inner.measure_headers.iter_mut();
             for marker in markers.filter_map(|header| header.marker.as_mut()) {
                 marker.line_rules = LineRules::default();
                 marker.view_line_rules.clear();
+                marker.hand_lines.clear();
             }
             Ok(())
         });
     }
 
-    /// The sections with the rules their lines follow in the view `scope`, in order; empty
-    /// while it follows the line breaks of the file. What a score view leaves open for a section
+    /// The sections with the rules their lines follow in the view `scope`, in order. What a score view leaves open for a section
     /// follows the song's rules for that section, then the view's and the song's for all.
     pub fn arranged_sections(&self, scope: LineScope) -> Vec<ArrangedSection> {
-        if !self.is_arranged(scope) {
-            return Vec::new();
-        }
         let song = self.inner().line_rules.filter(|_| scope.inherits());
         let whole = self.line_rules(scope).unwrap_or_default();
         let mut sections = Vec::new();
@@ -264,6 +354,7 @@ impl Song {
                     .iter()
                     .find_map(|own| own.last)
                     .unwrap_or(LastLine::Auto),
+                hand: self.hand_lines(scope, first),
             });
         }
         sections

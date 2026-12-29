@@ -40,3 +40,7 @@ None needs the layout arranger, unless it says so.
 - Rare collisions: a slur with a *pp*, a flag down with another voice's eighth rest (tenor clef),
   a tempo mark with a beat text's note sign, a bar number with lyrics, two "let ring" side by side
   in a narrow even grid.
+- Moving notes to another voice can make a bar that is shorter than its time signature full, so
+  everything after it starts later. Seen with `move_to_voice track=2 from=1 to=12 strings=4,5,6
+  from_voice=3 to_voice=2` after 107 random edits (`another_voice_sounds_the_same_and_is_undone`,
+  with two more commands in the list of random edits, 2026-12-29).
