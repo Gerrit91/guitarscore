@@ -5,6 +5,10 @@ Updated 2026-12-24 (desktop recovery, save retries and backup safeguards, 2026-1
 media sync markers, tabs and app fixes; the notation, layout and mixer work up to Stems
 stays 2026-11-14).
 
+Guitar playback quality (2026-12-18) remains at M22. The
+[M22.2 plan](milestones/m22.2-guitar-synthesis.md) covers steel and electric timbre,
+intonation and transitions. Listening comparisons are pending.
+
 ## Implemented Features
 
 As of 2026-12-29, desktop recovery also handles a missing base with a valid

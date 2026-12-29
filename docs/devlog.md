@@ -11645,6 +11645,79 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   `test_merge.rs` and `test_diff.rs` now processes a frame first, then waits while busy.
   Tests: `cargo test -p gscore-app --test test_merge`, `--test test_diff`.
 
+## 2026-12-18 — M22.2 guitar synthesis plan
+
+- Planned [M22.2](milestones/m22.2-guitar-synthesis.md) around instrument character,
+  a comparison of resonators and hybrid excitation, and a first listening round
+  using existing recordings. No playback changes.
+
+## 2026-12-18 — M22.2 research
+
+- Reviewed [nine studies](milestones/m22.2-research-guitar-synthesis.md) from
+  2022–2026. Split the first experiment into reconstruction, prediction at omitted
+  frets and score playback. Judge dry, clean and driven electric separately.
+
+## 2026-12-18 — M22.2 first offline experiment
+
+- [Synthetic fret-5 control](milestones/m22.2-evaluation-first-listen.md), 36
+  M22 notes. Matching partial number worked better on steel, frequency on five of
+  six electric strings. Local listening renders only. No playback changes.
+
+## 2026-12-18 — M22.2 Studio 01
+
+- Repeated the [fret-5 experiment](milestones/m22.2-evaluation-first-listen.md)
+  against real DI. Verified 13 listening WAVs including three level-matched
+  comparisons. No production changes. Awaiting the maintainer's listening verdict.
+
+## 2026-12-18 — Steel 02
+
+- Steel verdict D over B, A and C buzzy. Replaced an unintended double attack in
+  the high E comparison with the sustained take. Verified matched levels and
+  isolated decay. Added a comparison of B with reference dynamics. Audio only
+  in the local listening pack, no production changes.
+
+## 2026-12-18 — Steel 03
+
+- D still preferred despite buzz. B sounded hammer-like even with the envelope
+  comparison available. Measured the high E and made an isolated third-harmonic
+  listening test with attack-only and sustained cuts. No playback changes.
+
+## 2026-12-18 — Steel 04
+
+- Neither third-harmonic cut resolved the piano quality. D still closer. Compared
+  simultaneous microphone and pickup recordings through separate signal paths
+  on high E and B. Verified two RMS-matched listening WAVs. No playback changes.
+
+## 2026-12-18 — M22.2 acoustic reference
+
+- Recorded the maintainer's choice of WA47 as the primary steel fitting and
+  listening target. Keep the piezo for diagnostics. No playback changes.
+
+## 2026-12-18 — Steel 05
+
+- Y (WA47) preferred, especially the pluck. Tested two possible sources of
+  B-string ringing separately and reconstructed the mic sustain on B and high E.
+  Verified identical attack samples. No production changes.
+
+## 2026-12-18 — Steel 06
+
+- Both mic reconstructions sounded identical to the maintainer. The unwanted
+  ring was near 329 Hz. Verified three reductions of the B-string note's
+  fundamental with the same attack, plus a matched reconstruction comparison.
+
+## 2026-12-18 — Steel 07
+
+- Kept the preferred −12 dB fundamental adjustment. Found 197.1 Hz on mic and
+  piezo, matching open G. Verified a three-way listening test of that resonance.
+- The maintainer chose −18 dB at 197.1 Hz for this take. Preserved the original
+  attack and recorded both settings as a note-specific listening reference.
+
+## 2026-12-18 — Steel 08
+
+- Predicted fret 5 from twelve WA47 takes. Pooling nearby partials reduced
+  median spectral error from 7.67 to 6.55 dB but worsened high E decay. Verified
+  three listening reels. No production changes.
+
 ## 2026-12-19 — Desktop recovery, save races and tuning
 
 - Design: the app hands the initial new song to the session writer. It serializes
