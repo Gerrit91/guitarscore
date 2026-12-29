@@ -863,7 +863,8 @@ impl GuitarScoreApp {
                 });
             }
             Window::FixedTempo => {
-                let bpm = (!on).then(|| self.tempo_at_cursor());
+                let song = self.document().map(|document| document.song().tempo());
+                let bpm = song.filter(|_| !on);
                 self.set_fixed_tempo(bpm);
             }
             Window::Notifications => self.inbox.open = true,

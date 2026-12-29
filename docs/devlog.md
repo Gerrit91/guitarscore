@@ -13303,9 +13303,13 @@ means when the tab is edited later.
 
 - Exported SVG pages have outlines (`outlines.rs`), each defined once: the first version named the
   fonts, and showed wrong signs where they are not installed.
-- The beat blink: the toolbar's icons are almost white at rest, so brightening them showed nothing.
-  While it blinks the icon is paler between the beats. Every bar of a longer count-in blinks.
-- Choosing a speed closes its menu again. A fixed tempo rests in the practice view and in a
+- The beat blink: a fade cannot be read as time (maintainer). The metronome's button lights up for
+  the first third of each beat and is off for the rest, brighter on a bar's first, in every bar of a
+  longer count-in too. The app wakes up for each change: with the still cursor it draws every 50 ms
+  only, and the light came that much late.
+- The speed is a percentage or one fixed tempo, not both, as in Guitar Pro 8: the menu lists both side
+  by side with the song's own tempo and a field for any other, and the toolbar's field takes
+  "90 bpm" and "80 %". Choosing one closes the menu. A fixed tempo rests in the practice view and in a
   comparison, where nothing shows it.
 - Songs pinned in two running apps keep their order; with 20 pinned the others' pins are off and
   say why.

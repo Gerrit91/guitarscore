@@ -327,6 +327,8 @@ fn a_recent_song_is_pinned_at_the_end_of_its_row() {
     assert_eq!(pinned, [testdata("basic/ornaments.gp")]);
     assert_eq!(harness.get_by_label("ornaments.gp").rect().top(), top);
     // A pinned one always shows it, and a click lets it go.
+    harness.get_by_label("Unpin ornaments.gp").hover();
+    harness.run();
     harness.get_by_label("Unpin ornaments.gp").click();
     harness.run();
     assert!(harness.state().settings().pinned_recent_files.is_empty());
@@ -6242,7 +6244,7 @@ fn choosing_a_speed_closes_its_menu() {
     harness.get_by_label("70 %").click();
     settle(&mut harness);
     assert!((harness.state().playback().speed() - 0.7).abs() < 1e-4);
-    assert!(harness.query_by_label("Fixed tempo").is_none());
+    assert!(harness.query_by_label("60 BPM").is_none());
 }
 
 #[test]
@@ -6252,25 +6254,47 @@ fn the_speed_menu_sets_a_fixed_tempo_per_tab_without_an_edit() {
     let undo = harness.state().document().unwrap().editor().undo_depth();
     harness.get_by_label("Speed steps").click();
     settle(&mut harness);
-    harness.get_by_label("Fixed tempo").click();
+    harness.get_by_label("60 BPM").click();
     settle(&mut harness);
-    assert_eq!(harness.state().playback().fixed_tempo(), Some(written));
-    harness.get_by_label("Fixed tempo in BPM").click();
-    harness.run();
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    harness.get_by_label("Fixed tempo in BPM").type_text("90");
-    harness.run();
-    harness.key_press(egui::Key::Enter);
+    assert_eq!(harness.state().playback().fixed_tempo(), Some(60));
+    assert!(
+        harness.query_by_label("60 BPM").is_none(),
+        "the menu closes"
+    );
+    // Any other is typed, at once: nothing has to be switched on first.
+    let type_into = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str, text: &str| {
+        harness.get_by_label(label).click();
+        harness.run();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        for letter in text.chars() {
+            harness.event(egui::Event::Text(letter.into()));
+            harness.run();
+        }
+        harness.key_press(egui::Key::Enter);
+        settle(harness);
+    };
+    type_into(&mut harness, "Playback speed", "70%");
+    assert_eq!(harness.state().playback().fixed_tempo(), None);
+    assert!((harness.state().playback().speed() - 0.7).abs() < 1e-4);
+    harness.get_by_label("Speed steps").click();
     settle(&mut harness);
+    harness.get_by_label(&format!("{written} BPM (the song's)"));
+    type_into(&mut harness, "Fixed tempo in BPM", "104");
+    assert_eq!(harness.state().playback().fixed_tempo(), Some(104));
+    assert!((harness.state().playback().speed() - 1.0).abs() < 1e-4);
+    assert!(
+        harness.query_by_label("60 BPM").is_none(),
+        "Enter closes it"
+    );
+    type_into(&mut harness, "Playback speed", "80 %");
+    type_into(&mut harness, "Playback speed", "90 bpm");
     assert_eq!(harness.state().playback().fixed_tempo(), Some(90));
     assert!(!harness.state().document().unwrap().is_dirty());
     assert_eq!(
         harness.state().document().unwrap().editor().undo_depth(),
         undo
     );
-    harness.key_press(egui::Key::Escape);
-    harness.run();
-    // The tempo readout shows what is heard: the fixed tempo with the speed on top.
+    // The tempo readout shows what is heard, also where the speed trainer raised it.
     harness.state_mut().set_playback_speed(0.5);
     harness.run();
     harness.get_by_label("= 45");

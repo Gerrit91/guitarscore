@@ -7,6 +7,7 @@ use std::sync::Arc;
 use egui::{RichText, Sense};
 use gscore_layout::{Layout as ScoreLayout, MusicFontChoice, Theme};
 
+use super::icons::Icon;
 use crate::canvas::{self, Arrangement, POINTS_PER_SPACE};
 use gscore_edit::{ActionId, Keymap};
 
@@ -421,7 +422,7 @@ fn song_table(
 /// Why no other song can be pinned.
 const PINS_FULL: &str = "No more songs can be pinned: unpin another one first";
 
-/// The pin at the end of a row.
+/// The pin at the end of a row: crossed out under the pointer where a click lets it go.
 fn pin_button(
     ui: &mut egui::Ui,
     path: &Path,
@@ -430,10 +431,10 @@ fn pin_button(
     actions: &mut RecentActions,
 ) {
     let name = path.file_name().unwrap_or(path.as_os_str());
-    let (verb, tip) = if is_pinned {
-        ("Unpin", "Unpin from the top")
+    let (verb, tip, does) = if is_pinned {
+        ("Unpin", "Unpin from the top", Icon::Unpin)
     } else {
-        ("Pin", "Pin to the top")
+        ("Pin", "Pin to the top", Icon::Pin)
     };
     let label = format!("{verb} {}", name.to_string_lossy());
     let pin = ui
@@ -442,7 +443,7 @@ fn pin_button(
             if !is_pinned {
                 ui.multiply_opacity(0.6);
             }
-            super::icons::compact_button(ui, super::icons::Icon::Pin, &label, tip)
+            super::icons::compact_button(ui, (Icon::Pin, does), &label, tip)
         })
         .inner;
     if pin.on_disabled_hover_text(PINS_FULL).clicked() {

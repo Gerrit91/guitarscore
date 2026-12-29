@@ -2215,7 +2215,7 @@ impl GuitarScoreApp {
             Run::Bars(first, last) => {
                 self.select_measures(MeasureSelection::on(track, first).to(last));
             }
-            Run::Speed(speed) => self.set_playback_speed(speed),
+            Run::Speed(speed) => self.play_at_speed(speed),
             Run::FixedTempo(bpm) => self.set_fixed_tempo(bpm),
         }
     }

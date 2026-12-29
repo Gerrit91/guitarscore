@@ -235,13 +235,26 @@ struct Lead {
     passed: bool,
 }
 
-/// How bright the toolbar's metronome or count-in icon is on the beat.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The light on the toolbar's metronome or count-in button right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BeatBlink {
-    /// Whether the count-in icon blinks instead of the metronome icon.
+    /// Whether the count-in's button blinks instead of the metronome's.
     pub count_in: bool,
-    /// From 0 (rest) to 1 (the start of the first beat of a bar).
-    pub brightness: f32,
+    /// Whether it is lit.
+    pub light: BeatLight,
+    /// How long until it goes on or off.
+    pub left: Duration,
+}
+
+/// A light that is on for the first part of every beat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BeatLight {
+    /// Between two beats.
+    Off,
+    /// On a beat.
+    Beat,
+    /// On the first beat of a bar.
+    First,
 }
 
 /// The speeds the toolbar lists, in steps of 10 % (any other can be typed).
@@ -2443,9 +2456,9 @@ impl Playback {
         self.song_position(output)
     }
 
-    /// How strongly the toolbar's metronome (or, during a count-in, its count-in) icon
-    /// brightens on the beat heard right now, or `None` when nothing plays or blinking is
-    /// switched off. It follows the player's display position, as the cursor does.
+    /// The light of the toolbar's metronome (or, during a count-in, its count-in) button for
+    /// the beat heard right now, or `None` when nothing plays or blinking is switched off. It
+    /// follows the player's display position, as the cursor does.
     pub fn beat_blink(&self, enabled: bool) -> Option<BeatBlink> {
         if !enabled || self.state() != PlayState::Playing {
             return None;
@@ -2454,24 +2467,34 @@ impl Playback {
             .player
             .as_ref()
             .map_or(0, |a| a.player().display_position());
+        let until = |tempo: &gscore_play::TempoMap, tick: u64, ticks: u64| {
+            let end = tempo.micros_at(tick.saturating_add(ticks));
+            let micros = end.saturating_sub(tempo.micros_at(tick)) as f64;
+            // A little more, so that the light has changed when the time is over.
+            Duration::from_micros((micros / f64::from(self.speed.max(0.01))) as u64 + 500)
+        };
         if let Some(lead) = self.lead.as_ref().filter(|lead| !lead.passed) {
             // Each of its bars starts anew.
             let (_, bar) = beat_and_bar(lead.signature);
-            let tick = output
-                .min(lead.bar.saturating_sub(1))
-                .checked_rem(bar)
-                .unwrap_or(0);
+            let output = output.min(lead.bar.saturating_sub(1));
+            let tick = output.checked_rem(bar).unwrap_or(0);
+            let (light, ticks) = beat_light(lead.signature, tick);
+            let clicks = self.heard_clicks(&lead.clicks);
             return Some(BeatBlink {
                 count_in: true,
-                brightness: beat_pulse(lead.signature, tick, 0, 0),
+                light,
+                left: until(&clicks.tempo, output, ticks),
             });
         }
         let sequence = self.sequence.as_ref()?;
         let tick = self.song_position(output);
         let span = sequence.measure_at(tick)?;
+        let within = tick.saturating_sub(span.start).saturating_add(span.lead);
+        let (light, ticks) = beat_light(span.signature, within);
         Some(BeatBlink {
             count_in: false,
-            brightness: beat_pulse(span.signature, tick, span.start, span.lead),
+            light,
+            left: until(&sequence.tempo, tick, ticks),
         })
     }
 
@@ -2792,29 +2815,24 @@ fn beat_and_bar(signature: TimeSignature) -> (u64, u64) {
     (beat, beat.saturating_mul(u64::from(signature.numerator())))
 }
 
-/// How strongly a beat at `tick` (counted from `start`, plus a pickup's `lead` ticks)
-/// brightens: full at the beat, fading smoothly to nothing at its end, and stronger on the
-/// first beat of a bar than on the others.
-fn beat_pulse(signature: TimeSignature, tick: u64, start: u64, lead: u64) -> f32 {
-    /// How strong a beat other than the bar's first is, against it.
-    const OTHER_BEAT: f32 = 0.65;
+/// The light at `tick` of a bar in `signature`, and for how many ticks it stays so: on for the
+/// first third of every beat, off for the rest.
+fn beat_light(signature: TimeSignature, tick: u64) -> (BeatLight, u64) {
     let (beat, bar) = beat_and_bar(signature);
-    if beat == 0 || bar == 0 {
-        return 0.0;
-    }
-    let offset = tick
-        .saturating_sub(start)
-        .saturating_add(lead)
-        .min(bar.saturating_sub(1));
-    let beat_index = offset.checked_div(beat).unwrap_or(0);
-    let within = offset.checked_rem(beat).unwrap_or(0);
-    let phase = (within as f64 / beat as f64).clamp(0.0, 1.0) as f32;
-    let left = (1.0 - phase).clamp(0.0, 1.0);
-    let fade = left * left;
-    if beat_index == 0 {
-        fade
+    let tick = tick.min(bar.saturating_sub(1));
+    let (Some(index), Some(within)) = (tick.checked_div(beat), tick.checked_rem(beat)) else {
+        return (BeatLight::Off, 0);
+    };
+    let lit = beat / 3;
+    if within >= lit {
+        (BeatLight::Off, beat.saturating_sub(within))
     } else {
-        fade * OTHER_BEAT
+        let light = if index == 0 {
+            BeatLight::First
+        } else {
+            BeatLight::Beat
+        };
+        (light, lit.saturating_sub(within))
     }
 }
 
@@ -3331,117 +3349,70 @@ mod tests {
         }
     }
 
-    /// The metronome's icon follows the beat heard, also through a time signature change,
-    /// a count-in and half speed.
+    /// The metronome's light goes on and off with the beat heard, also through a time
+    /// signature change, a count-in and at half speed.
     #[test]
-    fn the_metronome_icon_blinks_on_the_beat_heard() {
-        fn tick(playback: &mut Playback, at: u64) {
+    fn the_metronome_blinks_on_the_beat_heard() {
+        use BeatLight::{Beat, First, Off};
+        fn light(playback: &mut Playback, at: u64) -> BeatBlink {
             match &mut playback.player {
                 Some(Active::Test(player)) => player.tick = at,
                 _ => panic!("the test player"),
             }
+            playback.beat_blink(true).unwrap()
         }
-        let song = gscore_model::testing::song(&[&[64, 59, 55, 50, 45, 40]], 3).unwrap();
-        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
-        playback.play_pause(&song, None).unwrap();
+        let new = || playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
         let quarter = u64::from(PPQ);
-        tick(&mut playback, 0);
-        let first_blink = playback.beat_blink(true).unwrap();
-        assert!(!first_blink.count_in);
-        let first = first_blink.brightness;
-        assert!(first > 0.99, "{first}");
-        tick(&mut playback, quarter / 2);
-        let half = playback.beat_blink(true).unwrap().brightness;
-        tick(&mut playback, quarter);
-        let second = playback.beat_blink(true).unwrap().brightness;
-        tick(&mut playback, quarter * 4);
-        let next_bar = playback.beat_blink(true).unwrap().brightness;
-        assert!(second < first, "{second} < {first}");
-        assert!(half < second, "{half} < {second}");
-        assert!(second > half * 2.0, "the fade is smooth");
-        assert!((next_bar - first).abs() < 1e-4, "the next bar starts again");
-        // Stopped, or with blinking switched off, nothing lights up.
-        playback.stop().unwrap();
-        assert!(playback.beat_blink(true).is_none());
-        playback.play_pause(&song, None).unwrap();
-        assert!(playback.beat_blink(false).is_none());
-
-        // 6/8: six eighth-note beats, the first stronger.
-        let six_eight = gscore_model::testing::song_with_notes(&[
-            (8, &[gscore_model::testing::TestNote::new(1, 0)]),
-            (8, &[gscore_model::testing::TestNote::new(1, 0)]),
-            (8, &[gscore_model::testing::TestNote::new(1, 0)]),
-            (8, &[gscore_model::testing::TestNote::new(1, 0)]),
-            (8, &[gscore_model::testing::TestNote::new(1, 0)]),
-            (8, &[gscore_model::testing::TestNote::new(1, 0)]),
-        ])
-        .unwrap();
-        let mut six_eight = six_eight;
-        let _ = six_eight
-            .set_time_signature_here(MeasureIndex::new(0), 6, 8)
-            .unwrap();
-        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
-        playback.play_pause(&six_eight, None).unwrap();
         let eighth = quarter / 2;
-        tick(&mut playback, 0);
-        let first = playback.beat_blink(true).unwrap().brightness;
-        tick(&mut playback, eighth);
-        let second = playback.beat_blink(true).unwrap().brightness;
-        tick(&mut playback, eighth * 2);
-        let third = playback.beat_blink(true).unwrap().brightness;
-        assert!(first > 0.99, "{first}");
-        assert!((second - 0.65).abs() < 1e-4, "{second}");
-        assert!((third - 0.65).abs() < 1e-4, "{third}");
-
-        // A change of time signature: the bar after is counted in 6/8.
-        let mut changing = gscore_model::testing::song(&[&[64, 59, 55, 50, 45, 40]], 2).unwrap();
-        let _ = changing
+        let mut song = gscore_model::testing::song(&[&[64, 59, 55, 50, 45, 40]], 3).unwrap();
+        let _ = song
             .set_time_signature_here(MeasureIndex::new(1), 6, 8)
             .unwrap();
-        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
-        playback.play_pause(&changing, None).unwrap();
-        tick(&mut playback, quarter * 4 + eighth);
-        let after_change = playback.beat_blink(true).unwrap().brightness;
-        assert!(
-            (after_change - 0.65).abs() < 1e-4,
-            "an eighth-note beat starts here: {after_change}"
-        );
-
-        // Half speed: the heard position moves half as far in the same wall time.
-        let sequence = Arc::clone(playback.sequence().unwrap());
-        let mut scheduler = gscore_play::Scheduler::new(sequence);
-        scheduler.set_tempo_scale(0.5, 0);
-        scheduler.advance(500_000);
-        let slowed = scheduler.position();
-        assert_eq!(slowed, quarter / 2, "half a beat after half a second");
-        tick(&mut playback, slowed);
-        let slowed_brightness = playback.beat_blink(true).unwrap().brightness;
-        assert!(slowed_brightness < 0.5, "{slowed_brightness}");
-
-        // During the count-in the count-in icon blinks instead.
-        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
-        playback.set_count_in(&song, true).unwrap();
+        let mut playback = new();
         playback.play_pause(&song, None).unwrap();
-        tick(&mut playback, 0);
-        let counted = playback.beat_blink(true).unwrap();
-        assert!(counted.count_in);
-        assert!(counted.brightness > 0.99, "{}", counted.brightness);
-        tick(&mut playback, quarter);
-        let counted = playback.beat_blink(true).unwrap();
-        assert!(counted.count_in);
-        assert!((counted.brightness - 0.65).abs() < 1e-4);
-        assert!(playback.beat_blink(false).is_none());
+        let bar = quarter * 4;
+        for (at, expected) in [
+            (0, First),
+            (quarter / 3 - 1, First),
+            (quarter / 3, Off),
+            (quarter - 1, Off),
+            (quarter, Beat),
+            (quarter * 3 + 10, Beat),
+            // Six eighths from here.
+            (bar - 1, Off),
+            (bar, First),
+            (bar + eighth, Beat),
+            (bar + eighth * 5, Beat),
+            (bar + eighth * 6, First),
+        ] {
+            let blink = light(&mut playback, at);
+            assert_eq!((blink.light, blink.count_in), (expected, false), "at {at}");
+        }
+        // The screen is drawn again when the light changes: at 120 BPM after a third of half
+        // a second, at half speed after twice that.
+        let near = |blink: BeatBlink, millis: u64| {
+            let off = blink.left.as_micros().abs_diff(u128::from(millis) * 1000);
+            assert!(off < 1500, "{:?} for {millis} ms", blink.left);
+        };
+        near(light(&mut playback, 0), 167);
+        near(light(&mut playback, quarter / 3), 333);
+        playback.set_speed(0.5).unwrap();
+        near(light(&mut playback, 0), 333);
+        // Stopped, or switched off, nothing blinks.
+        assert_eq!(playback.beat_blink(false), None);
+        playback.stop().unwrap();
+        assert_eq!(playback.beat_blink(true), None);
 
-        // Every bar of a longer count-in.
-        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        // During a count-in its own button blinks, in every bar.
+        let mut playback = new();
         playback.set_count_in_bars(2);
         playback.set_count_in(&song, true).unwrap();
         playback.play_pause(&song, None).unwrap();
-        for (beat, strength) in [(4, 1.0), (5, 0.65), (7, 0.65)] {
-            tick(&mut playback, quarter * beat);
-            let counted = playback.beat_blink(true).unwrap();
-            assert!(counted.count_in);
-            assert!((counted.brightness - strength).abs() < 1e-4, "beat {beat}");
+        for (beat, expected) in [(0, First), (1, Beat), (4, First), (5, Beat), (7, Beat)] {
+            let blink = light(&mut playback, quarter * beat);
+            assert_eq!((blink.light, blink.count_in), (expected, true), "{beat}");
+            near(blink, 167);
+            assert_eq!(light(&mut playback, quarter * beat + eighth).light, Off);
         }
     }
 

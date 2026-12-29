@@ -1653,36 +1653,21 @@ impl GuitarScoreApp {
         self.settings.playback_speed = self.playback.speed();
     }
 
-    /// The written tempo at the cursor, in quarters per minute.
-    pub(super) fn tempo_at_cursor(&mut self) -> u32 {
-        let Some(tab) = self.tabs.get_mut(self.active) else {
-            return 120;
-        };
-        let document = &mut tab.document;
-        let timeline = document.timeline();
-        let song = document.song();
-        let cursor = document.editor().cursor();
-        let at = BeatPosition {
-            staff: cursor.staff,
-            track: cursor.track,
-            measure: cursor.measure,
-            voice: cursor.voice,
-            beat: cursor.beat,
-        };
-        let tick = timeline
-            .as_deref()
-            .and_then(|timeline| timeline.tick_of(song, at))
-            .unwrap_or(0);
-        timeline
-            .as_deref()
-            .map_or_else(|| song.tempo(), |timeline| timeline.bpm_at(tick))
+    /// Plays at `speed` of the written tempo, no longer at a fixed one.
+    pub(super) fn play_at_speed(&mut self, speed: f32) {
+        self.set_fixed_tempo(None);
+        self.set_playback_speed(speed);
     }
 
-    /// Sets the active tab's fixed tempo (or `None`: the written tempo). Not saved and
-    /// not an edit, so no undo step and no unsaved mark.
+    /// Plays the active tab at one tempo throughout (or with `None` as written). Not saved and
+    /// not an edit, so no undo step and no unsaved mark. The speed in percent goes back to
+    /// 100 %: the tempo chosen is the one heard.
     pub fn set_fixed_tempo(&mut self, bpm: Option<u32>) {
         let (low, high) = crate::playback::FIXED_TEMPO_RANGE;
         let bpm = bpm.map(|bpm| bpm.clamp(low, high));
+        if bpm.is_some() {
+            self.set_playback_speed(1.0);
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
