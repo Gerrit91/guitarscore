@@ -96,7 +96,9 @@ Each release has a `SHA256SUMS` file. Run the command for your system in the dow
 
 | Document | Contents |
 |---|---|
-| [Usage reference](docs/usage.md) | Every feature in detail: keyboard, editing, sound, plugins, export and the `gscore-cli` command-line tool |
+| [Getting started](docs/getting-started.md) | The first steps, with pictures |
+| [Manual](docs/manual/README.md) | Writing, sound, practising, printing, files and shortcuts |
+| [Command line](docs/cli.md) | `gscore-cli` for scripts, conversion and comparing |
 | [Guitar Pro parity](docs/parity.md) | Which Guitar Pro features are supported |
 | [Known gaps](docs/gaps.md) | Current limitations |
 | [Browser build](docs/web.md) | Building and hosting the web version |
@@ -105,7 +107,7 @@ Each release has a `SHA256SUMS` file. Run the command for your system in the dow
 
 ## Project status
 
-GuitarScore is in active development and approaching version 1.0. It handles everyday
+GuitarScore is in active development. It handles everyday
 editing and practice, but does not cover every Guitar Pro feature yet.
 [Bug reports](https://github.com/Gerrit91/guitarscore/issues) are welcome, ideally with a
 file that shows the problem.

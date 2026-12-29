@@ -361,7 +361,7 @@ amount on a dynamic, two long tempo marks at the right margin.
   "download now, install later" policy. A package-managed or read-only copy only links to
   the release page.
 - The Linux `.tar.gz` path is covered by unit tests but not by a real release yet; an
-  update test (`GSCORE_UPDATE_TEST_VERSION`, docs/usage.md) covers it with the latest
+  update test (`GSCORE_UPDATE_TEST_VERSION`, docs/cli.md) covers it with the latest
   release's own files.
 
 ## Tests

@@ -1,0 +1,38 @@
+# Tracks and tunings
+
+![The track grid](../media/manual/tracks.png)
+
+| To | Do |
+|---|---|
+| Add a track | `Ctrl+Alt+N`, or **+** above the grid |
+| Rename, color, change properties | The pencil beside the track's name |
+| Note who plays it | **Played by** in the same window |
+| Go to a bar | Click it in the grid |
+| Go to another track | `Ctrl+↑` `Ctrl+↓` |
+
+## Tuning and capo
+
+Click **Tuning…** in the track panel. The save button there keeps a tuning of your own for every
+song.
+
+Songs in a low tuning or with a capo can be read as if in standard: **Settings › Page layout › Read
+other tunings and capos as standard**.
+
+## Transposing
+
+**Tools › Transpose…** moves the song or one track:
+
+| Choice | What changes |
+|---|---|
+| **Change the tunings** | The strings; frets stay |
+| **Change the fingerings** | The frets; tuning stays |
+| **Only the sound** | Playback; the page stays |
+
+The tuning fork in the toolbar does the last one quickly.
+**In the key** moves by steps of the scale, such as a third up. With notes selected, only the
+selection can be moved.
+
+## Transposing instruments
+
+For a trumpet or saxophone, choose **Reads: in Bb** (or Eb, F) in the track's properties.
+**Concert tone** in the key signature window shows every staff as it sounds.

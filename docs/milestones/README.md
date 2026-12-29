@@ -12,7 +12,7 @@ One file per milestone; the list with each one's status is below.
   with its checklist; done rounds stay as the record, their leftovers move to milestones.
 - `backlog.md`: ideas without a milestone.
 - Reference docs that describe a feature as it is, for users and agents
-  (`docs/play-along.md`, `docs/automation.md`, `docs/usage.md`, `docs/web.md`), stay in
+  (`docs/play-along.md`, `docs/automation.md`, `docs/manual/`, `docs/web.md`), stay in
   `docs/`.
 
 When a milestone changes status, update its file and its row below.

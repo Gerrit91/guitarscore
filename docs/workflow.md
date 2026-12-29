@@ -4,7 +4,7 @@ The maintainer's spec of the actions used constantly in Guitar Pro (moved here f
 `AGENTS.md` section 7 on 2026-12-18). Each is a named command in `gscore-edit`; the ids are
 the ones the keymap binds keys to. **Do not guess keys.** Leave the key column empty until
 the maintainer fills it in. The built-in keymap (`crates/gscore-edit/src/keymap.rs`) is
-the source of the keys; `docs/usage.md` lists them for users.
+the source of the keys; `docs/manual/keyboard.md` lists them for users.
 
 | Command id | What it does | Default key | Notes |
 |---|---|---|---|
