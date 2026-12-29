@@ -1,0 +1,142 @@
+# M34: The layout arranger
+
+**Status:** designed with the maintainer on 2026-12-29, nothing built yet.
+
+The bars per line are set per section of the song, not by line breaks. The lines are worked out
+from these rules after every edit.
+
+## Why not line breaks, as Guitar Pro has them
+
+Guitar Pro 7 offers forced line breaks, prevented line breaks and a number of bars per line for
+the whole track or from the current system on. All of these fix a result, not a wish:
+
+- **They go stale.** Add or delete a bar before a break and the break makes no sense any more. A
+  different paper size leaves half-empty lines.
+- **They ripple.** One more bar on a line takes it from the next line, which then has to be filled
+  up as well, perhaps to the end of the score.
+- **They cannot be seen.** Nothing on the page says why a line ends where it does.
+- **They are several tools for one question**, and one overrides the other.
+- **There are two sets of them**, one per track and one for the view with all tracks.
+
+A text document has the same trouble with forced line breaks, and the same answer: what stays
+through every edit is its structure, the sections and paragraphs. A song's structure is its
+sections. A rule for a section still holds when bars come and go, and since a section starts on a
+new line, an edit in the verse changes the lines of the verse only.
+
+## The arranger
+
+A window with one row for the whole song and one per section. A row without a value of its own
+follows the row for the whole song. The score changes at once behind the window.
+
+| Section | Bars per line | Even grid | Starts |
+|---|---|---|---|
+| **Whole song** | auto, or a number | off | on a new line |
+| Solo | 3 | as the song | as the song |
+
+- **Bars per line.** *Auto* fits as many as read well. A *number* is taken literally.
+- **Even grid** ("static width" in the discussion). Every bar has the same width: with 4 bars per
+  line each is a quarter of the line, so the bar lines stand below each other. Off by default, as
+  a dense bar gets no more room than an empty one.
+- **Starts.** *Flows on*, *new line* or *new page*. The default is a new line without the even
+  grid, and flowing on with it. A section with a number of its own always starts on a new line,
+  since one line cannot follow two numbers.
+- **The same for every section of that name**: a shortcut, as each row is set by itself.
+- **A song without sections** has the first row only, and a hint that sections give more control.
+
+### Leftover bars
+
+- *Auto*: a single leftover bar joins the line before it.
+- *A number*: it does not. The user wants that many bars per line, so the leftover has a line of
+  its own.
+- With the even grid the leftover keeps its place in the grid, with empty room after it. Without
+  it, lines are stretched to the full width, but a section's last line is not when it is mostly
+  empty, as the song's last line is treated today.
+
+### Crowded lines
+
+A number is kept even when the notes get crowded. The section's row says so; the user decides.
+
+### Multi-bar rests
+
+They may break the rules above, because they make a part clear to read. Maintainer: 16 bars' rest
+at 4 bars per line look right on a line of their own; squeezed into one bar's place they are too
+dense.
+
+- A rest of at least as many bars as fit on a line has a line of its own.
+- Proposed, not decided: a shorter one takes as many places as it has bars, so 2 bars' rest at 4
+  per line take half a line.
+- Open: what counts as a full line with *auto*.
+- Open: whether a section that is only a multi-bar rest needs a new line of its own.
+- Proposed: the lines stay as they are while the cursor opens a rest for writing.
+
+Turning multi-bar rests on or off works the lines out again. With fixed breaks it spoils them.
+
+### One bar more or fewer on a line
+
+The one exception made by hand, in design mode: a line gets one bar more or fewer, and the rest of
+its section is counted again. It is kept as "line 2 of the solo has 5 bars", so edits in other
+sections do not touch it. It is orange in design mode, as everything changed by hand, and listed
+below its section in the arranger, where it can be taken away. It applies to the view it was made
+in, as moved marks do, because a track with multi-bar rests has other lines than all tracks
+together.
+
+### Tracks
+
+One set of rules for the song, used in every view. A track can override a section: a solo that is
+dense for the guitar is not for the bass.
+
+### What goes
+
+- *Prevent line break* and *bars per line from a bar on* were built on 2026-12-29 and taken out
+  again before they reached `main`. Files from Guitar Pro 5 with a prevented break keep it as
+  before.
+- The bars per line window gives way to the arranger.
+- New line breaks by hand are not needed any more. Those of existing files are kept until the
+  arranger is used.
+
+## Working together with Guitar Pro
+
+Guitar Pro 7 keeps the lines in a file as the number of bars on each: `ScoreSystemsLayout`
+(`"4 4 2"`) for all tracks, `SystemsLayout` for each track, and a default number beside each. It
+has no page breaks and no rules per section.
+
+- **Opening.** A Guitar Pro file looks as it did: its lines are used as they are. Nothing is
+  guessed or changed until the arranger is used. It then replaces them, in one undo step.
+- **Saving.** We write both: the rules, for GuitarScore, and the lines they lead to in Guitar
+  Pro's own fields. Guitar Pro should then show the same lines, for the full score and for every
+  track.
+- **Where the rules are kept**: to be decided, in attributes as our page breaks are now or in our
+  part of the notes as moved marks are. They have to survive a save in Guitar Pro if at all
+  possible.
+- **Edited in Guitar Pro in between.** When the lines in the file are not the ones our rules
+  lead to, someone changed them there. Proposed: the lines in the file win, and the arranger
+  offers to apply the rules again.
+- **Not carried over**: the even grid, if Guitar Pro has no such setting, and new pages. The save
+  notes say so, as for everything else a format lacks.
+- Guitar Pro 3 to 5 files have line breaks per bar; they get the resulting ones.
+- Share links and MusicXML: the link carries the rules, MusicXML the resulting line and page
+  breaks.
+
+To check in Guitar Pro 7: that it shows the saved lines as they are, also when they are crowded;
+how it counts a multi-bar rest in `SystemsLayout`; and what it leaves of our rules after a save.
+
+## Steps
+
+1. [ ] The rules in the model, with commands, undo, saving, diff and merge.
+2. [ ] The lines worked out from them: auto, a number, starts, leftovers, the even grid,
+   multi-bar rests.
+3. [ ] The window with the live score, and a warning on crowded rows. First version to try.
+4. [ ] Guitar Pro's own fields written from the rules, and changes made there noticed.
+5. [ ] One bar more or fewer on a line, in design mode.
+6. [ ] Overrides per track.
+7. [ ] The bars per line window and the break commands taken out of the menus.
+
+Squeezing a line below its natural width was built for *Prevent line break* and can be used again
+for step 2: commit `dbc275d5`, `crates/gscore-layout/src/system.rs`.
+
+## Done when
+
+- A song's layout is set in one window, and adding or deleting bars never leaves a line that makes
+  no sense.
+- A song from Guitar Pro looks the same here until the arranger is used, and a song arranged here
+  has the same lines in Guitar Pro 7.
