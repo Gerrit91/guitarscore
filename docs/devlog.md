@@ -13244,7 +13244,12 @@ batch so one undo restores the selection's marks.
 - Open: writing the lines into Guitar Pro's own fields.
 
 A track alone can inherit the layout of all tracks (`set_line_rules for=track1 inherit=true`), and
-*Reset layout* takes out everything set for a view; rules put back by hand leave nothing behind.
-The page break tile is a switch without a window; page breaks are listed among the changes by
+the arrow in a view's row takes out everything set for it; rules put back by hand leave nothing
+behind. The page break tile is a switch without a window; page breaks are listed among the changes by
 hand, and with several tracks shown one goes from all of them. Crowded notes are orange in the
 score while lines are arranged.
+
+Crowded is now judged by the real gap between neighboring notes, not by how much a line is
+squeezed: `Layout::crowded_notes` names the places where they touch, and only those are orange and
+only their bars are listed. *Make it fit* follows, so it allows more bars on a line than before.
+The list of views shows a track's color and instrument instead of its number.

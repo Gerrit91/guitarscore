@@ -23,11 +23,12 @@ use gscore_model::{Song, StaffIndex, SystemBreak, TrackIndex, TrackView};
 
 pub use self::draw::name_room;
 use self::draw::{
-    Drawn, Group, GroupJoin, System, draw_barline_links, draw_group, draw_part, draw_system_join,
+    Drawn, Group, GroupJoin, System, crowded_notes, draw_barline_links, draw_group, draw_part,
+    draw_system_join,
 };
 use self::part::Part;
 use self::split::split_system;
-use crate::arrange;
+use crate::arrange::{self, CrowdedNotes};
 use crate::draw::{Point, Rect};
 use crate::marks::{self, Rows};
 use crate::measure::{MeasureLayout, RestRun};
@@ -324,7 +325,7 @@ pub(crate) fn layout_with(
     if let Some(first) = starts.first_mut() {
         *first += indent;
     }
-    let (plans, crowded, lines) = if sections.is_empty() {
+    let (plans, fewer, lines) = if sections.is_empty() {
         let plans = break_systems(
             &widths,
             options.line_width(),
@@ -761,6 +762,17 @@ pub(crate) fn layout_with(
     for drawn in &mut drawn {
         marks.append(&mut drawn.marks);
     }
+    // Only the layout arranger's lines: others are as the file or the screen has them.
+    let crowded_notes: Vec<CrowdedNotes> = if sections.is_empty() {
+        Vec::new()
+    } else {
+        parts
+            .iter()
+            .zip(&drawn)
+            .flat_map(|(part, drawn)| crowded_notes(part, drawn))
+            .collect()
+    };
+    let crowded = arrange::crowded_bars(&plans, fewer, &crowded_notes);
     let movable = parts.first().map_or_else(Vec::new, |part| {
         let bar = |track, staff, measure| {
             parts
@@ -809,6 +821,7 @@ pub(crate) fn layout_with(
         marks,
         movable,
         crowded,
+        crowded_notes,
         lines,
     })
 }

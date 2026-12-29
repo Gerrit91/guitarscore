@@ -206,44 +206,39 @@ pub(crate) fn paint(
     );
 }
 
-/// Bars whose music is painted in a color of its own.
-pub(crate) struct MarkedBars {
+/// Notes that are painted in a color of their own.
+pub(crate) struct MarkedNotes {
     areas: Vec<gscore_layout::Rect>,
     theme: Theme,
 }
 
-/// How far above and below the staves of a marked bar its notes still belong to it, in staff
-/// spaces.
+/// How far above and below the staves something still belongs to the marked notes on them, in
+/// staff spaces.
 const MARKED_AROUND: f32 = 3.0;
+/// How far a line (a stem's beam, a ledger line) may reach beyond its marked notes.
+const MARKED_BESIDE: f32 = 0.5;
 
-impl MarkedBars {
-    /// The crowded bars of `layout`; `None` without any. Voices that `theme` grays out stay
+impl MarkedNotes {
+    /// The crowded notes of `layout`; `None` without any. Voices that `theme` grays out stay
     /// gray.
     pub(crate) fn crowded(layout: &Layout, theme: &Theme) -> Option<Self> {
-        let bars = too_close(&layout.crowded);
-        if bars.is_empty() {
-            return None;
-        }
-        let staves: Vec<&gscore_layout::Places> = if layout.tracks.is_empty() {
-            vec![&layout.places]
-        } else {
-            layout.tracks.iter().map(|own| &own.places).collect()
+        let area = |own: &gscore_layout::CrowdedNotes| {
+            let staves = layout.tracks.iter();
+            let places = staves
+                .filter(|places| places.track == own.track && places.staff == own.staff)
+                .map(|places| &places.places)
+                .next()
+                .unwrap_or(&layout.places);
+            let bar = places.measure_rect(own.measure)?;
+            Some(gscore_layout::Rect {
+                origin: Point::new(own.left, bar.origin.y - MARKED_AROUND),
+                width: own.right - own.left,
+                height: bar.height + 2.0 * MARKED_AROUND,
+            })
         };
-        let mut areas = Vec::new();
-        for places in staves {
-            for &bar in &bars {
-                let (Some(rect), Some(place)) = (places.measure_rect(bar), places.measure(bar))
-                else {
-                    continue;
-                };
-                // Without the clef and the signatures before the first note.
-                let left = (place.content - 1.5).max(rect.origin.x);
-                areas.push(gscore_layout::Rect {
-                    origin: Point::new(left, rect.origin.y - MARKED_AROUND),
-                    width: rect.origin.x + rect.width - left,
-                    height: rect.height + 2.0 * MARKED_AROUND,
-                });
-            }
+        let areas: Vec<_> = layout.crowded_notes.iter().filter_map(area).collect();
+        if areas.is_empty() {
+            return None;
         }
         let dark = u16::from(theme.paper.0) < 128;
         let ink = if dark { CROWDED_DARK } else { CROWDED_LIGHT };
@@ -252,49 +247,52 @@ impl MarkedBars {
             notation: ink,
             ..theme.clone()
         };
-        Some(MarkedBars { areas, theme })
+        Some(MarkedNotes { areas, theme })
     }
 
+    /// Whether `op` belongs to the marked notes: all of it, so that a beam or a slur on to
+    /// others keeps its color.
     fn holds(&self, op: &DrawOp) -> bool {
-        let at = match op {
-            DrawOp::Line { from, .. } | DrawOp::Curve { from, .. } | DrawOp::Slur { from, .. } => {
-                *from
+        let (from, to) = match op {
+            DrawOp::Line { from, to, .. }
+            | DrawOp::Curve { from, to, .. }
+            | DrawOp::Slur { from, to, .. } => (*from, *to),
+            DrawOp::Rect { rect, .. } => (
+                rect.origin,
+                Point::new(rect.origin.x + rect.width, rect.origin.y),
+            ),
+            DrawOp::Polygon { points, .. } => {
+                let Some(&first) = points.first() else {
+                    return false;
+                };
+                points.iter().fold((first, first), |(left, right), &at| {
+                    (
+                        if at.x < left.x { at } else { left },
+                        if at.x > right.x { at } else { right },
+                    )
+                })
             }
-            DrawOp::Rect { rect, .. } => rect.origin,
-            DrawOp::Polygon { points, .. } => match points.first() {
-                Some(first) => *first,
-                None => return false,
-            },
             DrawOp::Glyph { at, .. }
             | DrawOp::Text { at, .. }
-            | DrawOp::VerticalText { at, .. } => *at,
+            | DrawOp::VerticalText { at, .. } => (*at, *at),
             DrawOp::Mark(_) => return false,
         };
         self.areas.iter().any(|area| {
-            (area.origin.x..=area.origin.x + area.width).contains(&at.x)
-                && (area.origin.y..=area.origin.y + area.height).contains(&at.y)
+            let across = area.origin.x - MARKED_BESIDE..=area.origin.x + area.width + MARKED_BESIDE;
+            let middle = f32::midpoint(from.x, to.x);
+            across.contains(&from.x)
+                && across.contains(&to.x)
+                && (area.origin.x..=area.origin.x + area.width).contains(&middle)
+                && (area.origin.y..=area.origin.y + area.height).contains(&from.y)
         })
     }
-}
-
-/// The bars whose notes are too close together. Of a line that also names single bars (an even
-/// grid) only those are: its others have room.
-fn too_close(crowded: &[gscore_layout::CrowdedBars]) -> Vec<gscore_model::MeasureIndex> {
-    let within = |line: &std::ops::Range<usize>, own: &std::ops::Range<usize>| {
-        own.len() < line.len() && line.contains(&own.start)
-    };
-    let named = |line| crowded.iter().any(|own| within(line, &own.measures));
-    let own = crowded.iter().filter(|own| !named(&own.measures));
-    own.flat_map(|own| own.measures.clone())
-        .map(gscore_model::MeasureIndex::new)
-        .collect()
 }
 
 /// The ink of crowded notes, on light and on dark paper.
 const CROWDED_LIGHT: Rgb = Rgb(0xd9, 0x7a, 0x06);
 const CROWDED_DARK: Rgb = Rgb(0xf0, 0xa8, 0x3c);
 
-/// [`paint`], with the music of `marked` bars in their own color.
+/// [`paint`], with the `marked` notes in their own color.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_marked(
     painter: &Painter,
@@ -306,7 +304,7 @@ pub(crate) fn paint_marked(
     visible: Rect,
     surface: Surface,
     music: MusicFontChoice,
-    marked: Option<&MarkedBars>,
+    marked: Option<&MarkedNotes>,
 ) {
     let scale = POINTS_PER_SPACE * zoom;
     let pixels_per_point = painter.ctx().pixels_per_point();
@@ -605,19 +603,6 @@ pub(crate) fn color(rgb: Rgb) -> Color32 {
 mod arrangement_tests {
     use super::*;
 
-    #[test]
-    fn of_an_even_line_only_the_crowded_bars_are_marked() {
-        let bars = |measures, fewer| gscore_layout::CrowdedBars { measures, fewer };
-        let marked = |crowded: &[gscore_layout::CrowdedBars]| -> Vec<usize> {
-            too_close(crowded).iter().map(|bar| bar.get()).collect()
-        };
-        let line = bars(2..6, true);
-        assert_eq!(marked(std::slice::from_ref(&line)), [2, 3, 4, 5]);
-        assert_eq!(
-            marked(&[bars(4..5, false), line, bars(8..10, false)]),
-            [4, 8, 9]
-        );
-    }
     use gscore_layout::{Fonts, LayoutOptions, layout_track};
     use gscore_model::TrackIndex;
     use gscore_model::testing::{self, GUITAR_6};
@@ -754,6 +739,7 @@ mod tests {
             header_texts: Vec::new(),
             movable: Vec::new(),
             crowded: Vec::new(),
+            crowded_notes: Vec::new(),
             lines: Vec::new(),
             marks: Vec::new(),
         }

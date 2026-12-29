@@ -4,7 +4,9 @@
 #![allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 #![allow(unused_crate_dependencies)]
 
-use gscore_layout::{Fonts, Layout, LayoutOptions, layout_tracks};
+mod common;
+
+use gscore_layout::{CrowdedBars, Fonts, Layout, LayoutOptions, layout_tracks};
 use gscore_model::testing::{self, GUITAR_6};
 use gscore_model::{
     BeatIndex, BeatPosition, Fret, LineBars, LineRules, LineScope, MeasureIndex, SectionStart,
@@ -294,5 +296,32 @@ fn uneven_lines_sections_within_a_line_and_rests_are_taken_over() {
             let _ = song.set_score_line_break(line(bar), true).unwrap();
         }
         assert!(takes_over(&song, "made here") > 0);
+    }
+}
+
+/// Notes that touch are named, not their whole line; a line that is only squeezed names none.
+#[test]
+fn only_notes_that_touch_are_crowded() {
+    let mut song = common::open("basic/ornaments.gp");
+    let scope = scope_of(&song);
+    let mut lay_out = |bars| {
+        let _ = song
+            .set_line_rules(scope, Some(rules(Some(bars), true)))
+            .unwrap();
+        laid_out(&song, |_| {})
+    };
+    let roomy = lay_out(4);
+    assert_eq!((roomy.crowded, roomy.crowded_notes), (vec![], vec![]));
+    // Bar 5 has eight wide numbers with slides, the bars around it have room.
+    let tight = lay_out(8);
+    let bar = CrowdedBars {
+        measures: 4..5,
+        fewer: false,
+    };
+    assert_eq!(tight.crowded, [bar]);
+    let place = tight.places.measure(MeasureIndex::new(4)).unwrap();
+    for notes in &tight.crowded_notes {
+        assert_eq!(notes.measure, place.measure);
+        assert!(place.left < notes.left && notes.left < notes.right);
     }
 }

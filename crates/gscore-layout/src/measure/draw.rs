@@ -586,6 +586,37 @@ impl MeasureLayout {
         (xs, end)
     }
 
+    /// Where notes stand too close together to read well, as `(left, right)`, in the measure
+    /// drawn from `x`. Only a line without the room its notes need has any.
+    pub(crate) fn crowded_places(&self, x: f32, stretch: f32) -> Vec<(f32, f32)> {
+        // Less than this is not seen.
+        const SLACK: f32 = 0.01;
+        if stretch >= 0.0 {
+            return Vec::new();
+        }
+        let (xs, end) = self.column_positions(x, stretch);
+        let next = xs.iter().copied().skip(1).chain([end]);
+        let close: Vec<bool> = self
+            .columns
+            .iter()
+            .zip(xs.iter().zip(next))
+            .map(|(column, (at, next))| next - at < column.readable - SLACK)
+            .collect();
+        let mut places: Vec<(f32, f32)> = Vec::new();
+        let mut before = false;
+        for ((column, at), close) in self.columns.iter().zip(&xs).zip(close) {
+            let (left, right) = (at - column.ink.0, at + column.ink.1);
+            match places.last_mut() {
+                // Too close to the one before it: one place with it.
+                Some(place) if before => place.1 = place.1.max(right),
+                _ if close => places.push((left, right)),
+                _ => {}
+            }
+            before = close;
+        }
+        places
+    }
+
     /// Walks the columns from `x`, giving each column's start to `visit` and returning where
     /// the measure ends: no allocation, for the widths a line is broken from.
     pub(crate) fn walk(&self, x: f32, stretch: f32, mut visit: impl FnMut(f32)) -> f32 {

@@ -644,7 +644,7 @@ impl GuitarScoreApp {
                 };
                 let painter = ui.painter_at(rect);
                 let marked = show_crowded
-                    .then(|| canvas::MarkedBars::crowded(&layout, theme))
+                    .then(|| canvas::MarkedNotes::crowded(&layout, theme))
                     .flatten();
                 canvas::paint_marked(
                     &painter,

@@ -2,9 +2,10 @@
 //! bars a line holds, whether they are equally wide, where a section starts) instead of from
 //! line breaks.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
-use gscore_model::{ArrangedSection, LastLine, MeasureIndex};
+use gscore_model::{ArrangedSection, LastLine, MeasureIndex, StaffIndex, TrackIndex};
 
 use crate::options::LayoutOptions;
 use crate::system::{LAST_SYSTEM_STRETCH_FROM, MeasureWidth, SystemPlan, justify};
@@ -12,19 +13,67 @@ use crate::system::{LAST_SYSTEM_STRETCH_FROM, MeasureWidth, SystemPlan, justify}
 /// Below this the notes keep so little of the room they need that nothing can be read, and
 /// the signs alone may not fit: then a line holds fewer bars than its rule says.
 const LEAST_SQUEEZE: f32 = -0.75;
-/// Notes this little below the room they need are not called crowded yet.
-const CROWDED_BELOW: f32 = -0.03;
 /// A rest of this many bars has a line of its own on an upright A4 page, where the bars per
 /// line are not said.
 const OWN_LINE_REST: f32 = 4.0;
 
-/// Bars whose notes are closer together than they need.
+/// Bars with notes too close together to read well.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CrowdedBars {
-    /// The bars (indices from 0): a line, or one bar of an even grid.
+    /// The bars (indices from 0), all on one line.
     pub measures: Range<usize>,
     /// Even so, the lines hold fewer bars than their rule says.
     pub fewer: bool,
+}
+
+/// Neighboring notes on a track's staves that stand too close together.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CrowdedNotes {
+    /// The track.
+    pub track: TrackIndex,
+    /// Its staff.
+    pub staff: StaffIndex,
+    /// The bar.
+    pub measure: MeasureIndex,
+    /// Where they start on the page.
+    pub left: f32,
+    /// Where they end.
+    pub right: f32,
+}
+
+/// The crowded bars of `plans`: every line of `fewer`, and on the others the neighboring bars
+/// with crowded `notes` together.
+pub(crate) fn crowded_bars(
+    plans: &[SystemPlan],
+    fewer: Vec<Range<usize>>,
+    notes: &[CrowdedNotes],
+) -> Vec<CrowdedBars> {
+    let bars: BTreeSet<usize> = notes.iter().map(|own| own.measure.get()).collect();
+    let mut found: Vec<CrowdedBars> = Vec::new();
+    for plan in plans {
+        if fewer.contains(&plan.measures) {
+            found.push(CrowdedBars {
+                measures: plan.measures.clone(),
+                fewer: true,
+            });
+            continue;
+        }
+        let mut before = false;
+        for bar in plan.measures.clone() {
+            let own = bars.contains(&bar);
+            let end = bar.saturating_add(1);
+            match found.last_mut() {
+                Some(last) if own && before => last.measures.end = end,
+                _ if own => found.push(CrowdedBars {
+                    measures: bar..end,
+                    fewer: false,
+                }),
+                _ => {}
+            }
+            before = own;
+        }
+    }
+    found
 }
 
 /// A line as it was worked out.
@@ -135,8 +184,8 @@ fn room(all: &Arrangement<'_>, first: usize) -> f32 {
     all.line_width - all.prefixes.get(first).copied().unwrap_or_default() - indent
 }
 
-/// The lines, the crowded bars, and how each line came about.
-pub(crate) type Arranged = (Vec<SystemPlan>, Vec<CrowdedBars>, Vec<ArrangedLine>);
+/// The lines, those that hold fewer bars than their rule says, and how each line came about.
+pub(crate) type Arranged = (Vec<SystemPlan>, Vec<Range<usize>>, Vec<ArrangedLine>);
 
 /// The section whose rules the line starting at `first` follows.
 fn followed(sections: &[ArrangedSection], first: usize) -> Option<&ArrangedSection> {
@@ -149,7 +198,7 @@ pub(crate) fn arrange(all: &Arrangement<'_>) -> Arranged {
     let starts = line_starts(all.sections, all.pages, count);
     // The same on every line, so that the bar lines of the whole song stand below each other.
     let margin = all.prefixes.iter().copied().fold(0.0, f32::max);
-    let (mut plans, mut crowded) = (Vec::new(), Vec::new());
+    let (mut plans, mut fewer) = (Vec::new(), Vec::new());
     let mut told: Vec<ArrangedLine> = Vec::new();
     let mut first = 0;
     while first < count {
@@ -165,9 +214,9 @@ pub(crate) fn arrange(all: &Arrangement<'_>) -> Arranged {
         let last = ending.map_or(LastLine::Auto, |own| own.last);
         let even = rules.is_some_and(|own| own.even_grid);
         let by_rule = |units: &[Unit], number: Option<usize>, last: LastLine| {
-            let (mut plans, mut crowded) = (Vec::new(), Vec::new());
+            let (mut plans, mut fewer) = (Vec::new(), Vec::new());
             if even {
-                grid(all, units, number, last, margin, &mut plans, &mut crowded);
+                grid(all, units, number, last, margin, &mut plans, &mut fewer);
             } else {
                 let mut lines = match number {
                     Some(number) => numbered(all, units, number, last),
@@ -182,10 +231,10 @@ pub(crate) fn arrange(all: &Arrangement<'_>) -> Arranged {
                     only.short = true;
                 }
                 for line in &lines {
-                    justified(all, line, &mut plans, &mut crowded);
+                    justified(all, line, &mut plans, &mut fewer);
                 }
             }
-            (plans, crowded)
+            (plans, fewer)
         };
         let section = rules.map_or(MeasureIndex::new(0), |own| own.first);
         // After a page break the section's lines are counted on.
@@ -202,22 +251,22 @@ pub(crate) fn arrange(all: &Arrangement<'_>) -> Arranged {
                 Some((at, bars)) if at == line => {
                     let own = by_hand(all, left, usize::from(bars));
                     let places = own.iter().map(|unit| unit.places).sum();
-                    let (plans, crowded) = by_rule(&own, Some(places), LastLine::Stretch);
-                    (plans, crowded, true)
+                    let (plans, fewer) = by_rule(&own, Some(places), LastLine::Stretch);
+                    (plans, fewer, true)
                 }
                 // As many lines by the rules as there are before the next one set by hand.
                 next => {
-                    let (mut plans, crowded) = by_rule(left, number, last);
+                    let (mut plans, fewer) = by_rule(left, number, last);
                     let count = next.map_or(usize::MAX, |next| next.0.saturating_sub(line));
                     plans.truncate(count);
-                    (plans, crowded, false)
+                    (plans, fewer, false)
                 }
             };
             let Some(reached) = found.last().map(|plan| plan.measures.end) else {
                 break;
             };
             let kept = squeezed.into_iter();
-            crowded.extend(kept.filter(|own| own.measures.start < reached));
+            fewer.extend(kept.filter(|own| own.start < reached));
             for plan in found {
                 told.push(ArrangedLine {
                     measures: plan.measures.clone(),
@@ -233,7 +282,7 @@ pub(crate) fn arrange(all: &Arrangement<'_>) -> Arranged {
         }
         first = end;
     }
-    (plans, crowded, told)
+    (plans, fewer, told)
 }
 
 /// The units of `units` that a line set to `bars` bars takes: at least one, and no more than
@@ -457,7 +506,7 @@ fn justified(
     all: &Arrangement<'_>,
     line: &Line,
     plans: &mut Vec<SystemPlan>,
-    crowded: &mut Vec<CrowdedBars>,
+    fewer: &mut Vec<Range<usize>>,
 ) {
     let Some(measures) = span(&line.units) else {
         return;
@@ -472,11 +521,8 @@ fn justified(
     } else {
         fill(&width, room)
     };
-    if stretch < CROWDED_BELOW || line.fewer {
-        crowded.push(CrowdedBars {
-            measures: measures.clone(),
-            fewer: line.fewer,
-        });
+    if line.fewer {
+        fewer.push(measures.clone());
     }
     plans.push(SystemPlan {
         measures,
@@ -498,7 +544,7 @@ fn grid(
     last: LastLine,
     margin: f32,
     plans: &mut Vec<SystemPlan>,
-    crowded: &mut Vec<CrowdedBars>,
+    fewer: &mut Vec<Range<usize>>,
 ) {
     let across = all.line_width - margin;
     // The least any bar is squeezed with so many bars on a line.
@@ -519,7 +565,7 @@ fn grid(
             .find(|&bars| least(bars) >= squeeze)
             .unwrap_or(1)
     };
-    let (bars, fewer) = match number {
+    let (bars, fits_fewer) = match number {
         Some(number) => {
             let bars = most(number, LEAST_SQUEEZE);
             (bars, bars < number)
@@ -584,19 +630,10 @@ fn grid(
                 let extra = if at == 0 { before } else { 0.0 };
                 let width = sum(all.drawn.get(unit.measures.clone()).unwrap_or_default());
                 let stretch = fill(&width, cell * *places as f32 + extra);
-                if stretch < CROWDED_BELOW {
-                    crowded.push(CrowdedBars {
-                        measures: unit.measures.clone(),
-                        fewer: false,
-                    });
-                }
                 each.extend(unit.measures.clone().map(|_| stretch));
             }
-            if fewer {
-                crowded.push(CrowdedBars {
-                    measures: measures.clone(),
-                    fewer,
-                });
+            if fits_fewer {
+                fewer.push(measures.clone());
             }
             plans.push(SystemPlan {
                 measures,

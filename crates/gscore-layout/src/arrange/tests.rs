@@ -111,8 +111,9 @@ fn the_last_line_can_be_chosen() {
         let short = four(even, LastLine::Short, &[10.0; 9]);
         let kept = if even { 2.5 } else { 1.0 };
         assert!((short.0[2].stretch - kept).abs() < 1e-4);
-        // Crowded, and it says so.
-        assert!(!four(even, LastLine::Join, &[48.0; 9]).1.is_empty());
+        // Even where its notes are squeezed.
+        let squeezed = four(even, LastLine::Join, &[48.0; 9]);
+        assert!(squeezed.0[1].stretch < 0.0);
         assert_eq!(ends(&four(even, LastLine::Join, &[10.0; 11])), [4, 11]);
     }
 }
@@ -145,20 +146,16 @@ fn every_section_follows_its_own_rules() {
 }
 
 #[test]
-fn crowded_lines_are_kept_and_named() {
+fn crowded_lines_are_kept() {
     // Four bars of 60 whose notes need 30 each: 120 on 100.
     let found = lines(&[section(0, Some(4), false, NEW)], &[60.0; 4], &[]);
     assert_eq!(ends(&found), [4]);
     assert!((found.0[0].stretch + 20.0 / 120.0).abs() < 1e-5);
-    let named = CrowdedBars {
-        measures: 0..4,
-        fewer: false,
-    };
-    assert_eq!(found.1, [named]);
+    assert!(found.1.is_empty());
     // Nothing could be read: fewer bars, and it says so.
     let found = lines(&[section(0, Some(32), false, NEW)], &[60.0; 32], &[]);
     assert!(ends(&found).len() > 1);
-    assert!(found.1[0].fewer);
+    assert!(!found.1.is_empty());
     assert!(found.0.iter().all(|plan| plan.stretch >= LEAST_SQUEEZE));
 }
 
@@ -192,14 +189,44 @@ fn an_even_grid_has_equal_bars_on_every_line() {
             assert!((wide - expected).abs() < 1e-4, "bar {at}: {wide}");
         }
     }
-    // Only the bar that is too dense for its place is named.
+    // Only the bar that is too dense for its place is squeezed.
     let found = lines(
         &[section(0, Some(4), true, FLOWS)],
         &[10.0, 60.0, 10.0, 10.0],
         &[],
     );
-    assert_eq!(found.1.len(), 1);
-    assert_eq!(found.1[0].measures, 1..2);
+    let squeezed = found.0[0].each.iter().map(|factor| *factor < 0.0);
+    assert_eq!(squeezed.collect::<Vec<_>>(), [false, true, false, false]);
+}
+
+#[test]
+fn crowded_bars_are_named_by_line() {
+    let notes = |bar| CrowdedNotes {
+        track: TrackIndex::new(0),
+        staff: StaffIndex::new(0),
+        measure: MeasureIndex::new(bar),
+        left: 0.0,
+        right: 1.0,
+    };
+    let plan = |measures| SystemPlan {
+        measures,
+        stretch: 1.0,
+        each: Vec::new(),
+    };
+    let plans = [plan(0..4), plan(4..8), plan(8..12)];
+    // Neighbors together, but not over a line's end; a line with fewer bars is whole.
+    let fewer = std::iter::once(8..12).collect();
+    let found = crowded_bars(&plans, fewer, &[1, 3, 4, 5, 5, 9].map(notes));
+    let named = |measures, fewer| CrowdedBars { measures, fewer };
+    assert_eq!(
+        found,
+        [
+            named(1..2, false),
+            named(3..4, false),
+            named(4..6, false),
+            named(8..12, true),
+        ]
+    );
 }
 
 #[test]

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::part::Part;
 use super::{NAME_GAP, NAME_SIZE};
+use crate::arrange::CrowdedNotes;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::glyph::Glyph;
 use crate::marks::{self, MeasureMarks, Rows};
@@ -79,6 +80,25 @@ impl Drawn {
             marks: Vec::new(),
         }
     }
+}
+
+/// The notes of a drawn track that stand too close together.
+pub(super) fn crowded_notes(part: &Part<'_>, drawn: &Drawn) -> Vec<CrowdedNotes> {
+    let places = drawn.measure_x.iter().zip(&drawn.measure_stretch);
+    let measures = part.measures.iter().zip(places).zip(&drawn.measure_tops);
+    measures
+        .filter(|(_, tops)| tops.is_some())
+        .flat_map(|((measure, (&x, &stretch)), _)| {
+            let own = measure.crowded_places(x, stretch).into_iter();
+            own.map(|(left, right)| CrowdedNotes {
+                track: part.track,
+                staff: part.staff,
+                measure: measure.index(),
+                left,
+                right,
+            })
+        })
+        .collect()
 }
 
 /// Draws one track's staves of one system: lines, clef, measures, marks and barlines.

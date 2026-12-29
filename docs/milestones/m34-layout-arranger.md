@@ -37,8 +37,8 @@ in that view only.
 
 Both tables work alike: the last row adds something, and a row's own buttons stand at its right.
 Only the whole song and the sections that differ have a row; others are added with **+**. A trash
-can takes a row's own values out again, and *Reset layout* all of them, with the lines set by hand. A score view also shows the sections it inherits.
-The score changes at once, and a click on a section shows it there.
+can takes a row's own values out again, and the arrow in the view's row all of them, with the
+lines set by hand. A score view also shows the sections it inherits. The score changes at once, and a click on a section shows it there.
 
 | All tracks | Bars per line | Even grid | Section start | Last line |
 |---|---|---|---|---|
@@ -75,7 +75,8 @@ in a table of their own below the rules, each with its section and a button *Mak
 on one shows it in the score. *Make it fit* gives the
 section the most bars per line that leave none crowded: the score is laid out with one number
 after the other as it is shown. If even one bar is too many, the section becomes automatic.
-While the window or the design mode is open the crowded notes are orange in the score. The score
+Notes are crowded where they touch their neighbors; that a line is squeezed is not enough.
+While the window or the design mode is open just these notes are orange in the score. The score
 keeps its shortcuts meanwhile, but for a name being typed.
 
 ### Multi-bar rests
