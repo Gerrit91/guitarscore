@@ -720,6 +720,9 @@ fn a_score_view_is_built_in_its_dialog_and_shown() {
         let _ = editor.undo().unwrap();
     }
     harness.run();
+    // Its row is below those in sight.
+    harness.get_by_label("Rhythm section").scroll_to_me();
+    harness.run_steps(8);
     click(&mut harness, "Rhythm section");
     // Each change is one undo step.
     click(&mut harness, "Edit");
@@ -736,7 +739,8 @@ fn a_score_view_is_built_in_its_dialog_and_shown() {
         .get_all_by_label("All tracks")
         .next()
         .expect("the dialog's entry")
-        .click();
+        .click_accesskit();
+    harness.run();
     harness.run();
     tick(&mut harness, "6. Drumkit");
     let shown: Vec<bool> = harness

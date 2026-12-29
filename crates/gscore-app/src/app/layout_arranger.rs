@@ -2,7 +2,7 @@
 //! sections hold, whether they are equally wide, where a section starts and what becomes of
 //! the bars left over at its end. All tracks together have the song's rules, and a score view
 //! takes them over where it has none of its own; a track alone does so if told to. Only sections
-//! that differ have a row, and below a row its crowded bars can be listed. Every choice is one
+//! that differ have a row; the crowded bars are listed in a table of their own. Every choice is one
 //! undoable edit and shows in the score at once. Lines that got a number of bars by hand (in
 //! the design mode, or taken over from the file) are listed below their section. The views and
 //! layouts window shows it.
@@ -75,10 +75,9 @@ fn rows(song: &Song, scope: LineScope) -> Vec<Row> {
     found
 }
 
-/// The crowded bars for which `among` holds.
-fn crowded_in(crowded: &[CrowdedBars], among: impl Fn(usize) -> bool) -> Vec<&CrowdedBars> {
-    let all = crowded.iter();
-    let mut own: Vec<_> = all.filter(|own| own.measures.clone().any(&among)).collect();
+/// The crowded bars in their order, a line before the bars of it.
+fn in_order(crowded: &[CrowdedBars]) -> Vec<&CrowdedBars> {
+    let mut own: Vec<_> = crowded.iter().collect();
     own.sort_by_key(|own| (own.measures.start, std::cmp::Reverse(own.measures.end)));
     own
 }
@@ -261,15 +260,11 @@ pub(super) struct LineTable<'a> {
 pub(super) struct Opened {
     /// The sections that got a row and may have no rules yet.
     added: Vec<MeasureIndex>,
-    /// The rows whose crowded bars are listed: a section's first bar, `None` the whole song.
-    crowded: Vec<Option<MeasureIndex>>,
     /// The rows whose lines changed by hand are listed, by the bar these are counted from.
     by_hand: Vec<MeasureIndex>,
     /// The section just added: its row comes into sight.
     new_row: Option<MeasureIndex>,
-    /// A list of crowded bars was just opened: it comes into sight.
-    new_list: bool,
-    /// So was one of changes by hand.
+    /// A list of changes by hand was just opened: it comes into sight.
     new_by_hand: bool,
 }
 
@@ -337,7 +332,7 @@ impl LineTable<'_> {
         };
         let add_rows = |ui: &mut egui::Ui| {
             let rect = table::cells_row(ui);
-            let (name, [cells @ .., said, trash]) = table::cut(rect, NAME_WIDTH, COLUMNS);
+            let (name, [cells @ .., _, trash]) = table::cut(rect, NAME_WIDTH, COLUMNS);
             paint_text(ui, name, "Whole song", 12.0, style::tokens(ui).text);
             let mut rules = whole;
             let from_all = [(ALL, songs)];
@@ -345,20 +340,6 @@ impl LineTable<'_> {
             if choices(ui, cells, "Whole song", &mut rules, follows) {
                 answer.command = Some(self.set_whole(rules));
             }
-            let unlisted = |bar| {
-                !listed
-                    .iter()
-                    .any(|row| (row.at.get()..row.end).contains(&bar))
-            };
-            let crowded = crowded_in(self.crowded, unlisted);
-            crowded_cell(
-                ui,
-                said,
-                (None, "Whole song"),
-                &crowded,
-                opened,
-                &mut answer,
-            );
             let open = LineRules {
                 inherit: whole.inherit,
                 ..none
@@ -370,7 +351,6 @@ impl LineTable<'_> {
                 }
             }
             table::line_under(ui, rect);
-            crowded_rows(ui, None, &crowded, &places, opened, &mut answer);
             // The bars before the first section have no row of their own.
             let start = MeasureIndex::new(0);
             if places.first().is_none_or(|first| first.0 != start) {
@@ -385,7 +365,7 @@ impl LineTable<'_> {
                 let view = [(ALL, row.songs), (WHOLE, whole), (ALL, songs)];
                 let song = [(WHOLE, whole)];
                 let follows = if inherits { &view[..] } else { &song[..] };
-                self.section_row(ui, row, (follows, &places), opened, &mut answer);
+                self.section_row(ui, row, follows, opened, &mut answer);
             }
         };
         // Without the row that adds a section there is room for another.
@@ -403,11 +383,23 @@ impl LineTable<'_> {
         answer
     }
 
+    /// Shows the crowded bars, as many as `visible` rows at once.
+    pub(super) fn show_crowded(&self, ui: &mut egui::Ui, visible: usize) -> Answer {
+        let sections = rows(self.song, self.scope).into_iter();
+        let places: Vec<Place> = sections.map(|row| (row.at, row.end, row.name)).collect();
+        let mut answer = Answer::default();
+        crowded_title(ui, self.crowded);
+        table::surface(ui, "layout_crowded_table", visible, |ui| {
+            crowded_rows(ui, self.crowded, &places, &mut answer);
+        });
+        answer
+    }
+
     fn section_row(
         &self,
         ui: &mut egui::Ui,
         row: &Row,
-        (follows, places): (&[Follows], &[Place]),
+        follows: &[Follows],
         opened: &mut Opened,
         answer: &mut Answer,
     ) {
@@ -439,14 +431,10 @@ impl LineTable<'_> {
         if choices(ui, cells, &name, &mut rules, follows) {
             answer.command = Some(self.set_section(row.at, rules));
         }
-        let bars = row.at.get()..row.end;
-        let crowded = crowded_in(self.crowded, |bar| bars.contains(&bar));
-        let (said, all) = said.split_left_right_at_x(said.left() + 92.0);
-        crowded_cell(ui, said, (Some(row.at), &name), &crowded, opened, answer);
         if row.rules != LineRules::default() && !row.others.is_empty() {
             let name = format!("Use the layout of {name} for all");
             let id = ("layout_for_all", bar);
-            let use_all = cell_button(ui, all, id, "Use for all", tokens.text_weak, &name);
+            let use_all = cell_button(ui, said, id, "Use for all", tokens.text_weak, &name);
             let tip = format!("Gives every section named “{}” this layout", row.name);
             if use_all.on_hover_text(tip).clicked() {
                 let commands = row.others.iter().map(|&at| Command::SetSectionLineRules {
@@ -474,7 +462,6 @@ impl LineTable<'_> {
             }
         }
         table::line_under(ui, rect);
-        crowded_rows(ui, Some(row.at), &crowded, places, opened, answer);
         self.hand_rows(ui, (row.at, row.end), &name, opened, answer);
     }
 
@@ -691,65 +678,29 @@ fn disclosure(ui: &egui::Ui, cell: Rect, open: bool, color: egui::Color32) {
     ui.painter().add(arrow);
 }
 
-/// Says that a row has crowded bars. A click lists them below it and shows the first.
-fn crowded_cell(
-    ui: &egui::Ui,
-    cell: Rect,
-    (at, name): (Option<MeasureIndex>, &str),
-    crowded: &[&CrowdedBars],
-    opened: &mut Opened,
-    answer: &mut Answer,
-) {
-    let Some(first) = crowded.first() else {
-        return;
-    };
-    let open = opened.crowded.contains(&at);
-    let color = style::tokens(ui).solo;
-    disclosure(ui, cell, open, color);
-    let text = format!("Crowded ({})", crowded.len());
-    let id = ("layout_crowded", at.map(MeasureIndex::get));
-    let click = cell_button(ui, cell, id, "", color, &format!("Crowded bars of {name}"));
-    let text_cell = cell.with_min_x(cell.left() + 13.0);
-    paint_text(ui, text_cell, &text, 12.0, color);
-    let tip = if open {
-        "Hide the crowded bars"
-    } else {
-        "Too many notes for the width of the line: they are squeezed closer together than reads \
-         well. The score shows them in orange. Fewer bars per line help. Click to list these bars \
-         and to go to the first"
-    };
-    if click.on_hover_text(tip).clicked() {
-        if open {
-            opened.crowded.retain(|own| *own != at);
-        } else {
-            opened.crowded.push(at);
-            opened.new_list = true;
-            answer.go_to = Some(MeasureIndex::new(first.measures.start));
-        }
-    }
-}
-
 /// A section: its first bar, the bar after its last one, and its name.
 type Place = (MeasureIndex, usize, String);
 
 /// The columns of a crowded place: its section, what is wrong, and the button.
 const CROWDED_COLUMNS: [f32; 3] = [150.0, 300.0, 90.0];
 
-/// The crowded bars of the row `at`, if they are listed: a click on one shows it, and its
-/// section can get a rule that makes it fit.
-fn crowded_rows(
-    ui: &mut egui::Ui,
-    at: Option<MeasureIndex>,
-    crowded: &[&CrowdedBars],
-    places: &[Place],
-    opened: &mut Opened,
-    answer: &mut Answer,
-) {
-    if !opened.crowded.contains(&at) {
-        return;
-    }
-    let new = std::mem::take(&mut opened.new_list);
-    for (index, own) in crowded.iter().enumerate() {
+/// The columns' title of the crowded bars.
+fn crowded_title(ui: &mut egui::Ui, crowded: &[CrowdedBars]) {
+    let size = vec2(ui.available_width(), table::row_height(ui));
+    let (rect, title) = ui.allocate_exact_size(size, Sense::hover());
+    let color = style::tokens(ui).solo;
+    let text = format!("Crowded ({})", crowded.len());
+    paint_text(ui, rect.shrink2(vec2(11.0, 0.0)), &text, 12.0, color);
+    title.on_hover_text(
+        "Too many notes for the width of the line: they are squeezed closer together than reads \
+         well. The score shows them in orange. Fewer bars per line help",
+    );
+}
+
+/// The rows of the crowded bars: a click on one shows it, and its section can get a rule that
+/// makes it fit.
+fn crowded_rows(ui: &mut egui::Ui, crowded: &[CrowdedBars], places: &[Place], answer: &mut Answer) {
+    for own in in_order(crowded) {
         let place = range_text(&own.measures);
         let why = if own.fewer {
             "Fewer bars than chosen: more do not fit on the line"
@@ -758,25 +709,17 @@ fn crowded_rows(
         };
         let tokens = style::tokens(ui);
         let rect = table::cells_row(ui);
-        if new && index < 2 {
-            ui.scroll_to_rect(rect, None);
-        }
         let (bars, [section, said, fit]) = table::cut(rect, NAME_WIDTH, CROWDED_COLUMNS);
         let start = own.measures.start;
         let show = rect.with_max_x(fit.left());
         let name = format!("Show crowded {}", place.to_lowercase());
-        let id = (
-            "layout_crowded_bars",
-            at.map(MeasureIndex::get),
-            &own.measures,
-        );
+        let id = ("layout_crowded_bars", &own.measures);
         let click = cell_button(ui, show, id, "", tokens.text, &name);
         let ink = if click.hovered() {
             tokens.accent
         } else {
             tokens.text
         };
-        let bars = bars.with_min_x(bars.left() + 18.0);
         paint_text(ui, bars, &place, 12.0, ink);
         paint_text(ui, said, why, 11.5, tokens.text_weak);
         if click.on_hover_text("Show it in the score").clicked() {
@@ -788,7 +731,7 @@ fn crowded_rows(
             paint_text(ui, section, title, 12.0, tokens.text_weak);
             let bar = first.get().saturating_add(1);
             let name = format!("Make {title} (bar {bar}) fit, for {}", place.to_lowercase());
-            let id = ("layout_fit", at.map(MeasureIndex::get), &own.measures);
+            let id = ("layout_fit", &own.measures);
             let click = cell_button(ui, fit, id, "Make it fit", tokens.accent, &name);
             let tip = format!(
                 "Gives “{title}” a layout with as many bars per line as fit without crowding"

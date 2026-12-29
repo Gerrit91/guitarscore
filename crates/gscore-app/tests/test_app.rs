@@ -7430,21 +7430,21 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
         .click();
     harness.run();
     assert_eq!(bars(&song(&harness)), [Some(2), Some(3), Some(2)]);
-    assert!(harness.query_by_label_contains("Crowded bars of").is_none());
+    assert!(
+        harness
+            .query_by_label_contains("Show crowded bar")
+            .is_none()
+    );
     // More than can be read: it is kept and the row says so.
     choose(&mut harness, "Add a section", "Solo (bar 3)");
     choose(&mut harness, "Solo (bar 3): bars per line", "16");
     choose(&mut harness, "Solo (bar 3): even grid", "On");
     harness.run();
-    // A click lists the crowded bars and shows the first, one on another shows that.
+    // The crowded bars are listed below, and a click shows one.
     let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
         let document = harness.state().document().unwrap();
         document.editor().cursor().measure.get()
     };
-    let list = "Crowded bars of Solo (bar 3)";
-    harness.get_by_label(list).click();
-    harness.run();
-    harness.run();
     let bars_listed = |harness: &Harness<'static, GuitarScoreApp>| {
         harness
             .query_all_by_label_contains("Show crowded bar")
@@ -7453,7 +7453,8 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
     assert!(bars_listed(&harness) > 1);
     let first = cursor(&harness);
     let second = harness.get_all_by_label_contains("Show crowded bar").nth(1);
-    second.unwrap().click();
+    // The list chosen from last is still closing: not a click with the pointer.
+    second.unwrap().click_accesskit();
     harness.run();
     harness.run();
     assert!(cursor(&harness) > first);
@@ -7472,15 +7473,18 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
     harness.run();
     harness.run();
     assert!(bars_listed(&harness) > 1);
-    harness.get_by_label(list).click();
-    harness.run();
-    assert_eq!(bars_listed(&harness), 0);
     assert_eq!(bars(&song(&harness))[1], Some(16));
-    // Undoing each step ends as it began.
-    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    // The score has the keys while the window is open: the cursor moves, and undoing each step
+    // ends as it began.
+    let at = cursor(&harness);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::ArrowRight);
+    harness.run();
+    assert_eq!(cursor(&harness), at + 1);
     for _ in 0..5 {
-        let _ = editor.undo().unwrap();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        harness.run();
     }
+    harness.get_by_label("Whole song: bars per line");
     let after = song(&harness);
     assert_eq!(after.line_rules(LineScope::Song), None);
     for at in [0, 2, 10].map(gscore_model::MeasureIndex::new) {
@@ -7558,7 +7562,7 @@ fn one_view_has_lines_of_its_own_and_a_section_is_shown_with_a_click() {
         top(&harness, "Resize window bottom-right corner"),
     );
     let screen = harness.ctx.content_rect();
-    let edge = egui::pos2(screen.center().x, screen.bottom() - 390.0);
+    let edge = egui::pos2(screen.center().x, screen.bottom() - 430.0);
     harness.drag_at(edge);
     harness.run();
     for step in 1..=5 {

@@ -70,12 +70,13 @@ even grid. **Last line** is *auto*, *stretch*, *join line before* or *leave shor
 
 ### Crowded lines
 
-A number is kept even when the notes get crowded; the user decides. The section's row says so, or
-the whole song's row for sections without one. A click there goes to the first crowded bars and
-lists them all below the row, each with its section and a button *Make it fit*. It gives the
+A number is kept even when the notes get crowded; the user decides. All crowded bars are listed
+in a table of their own below the rules, each with its section and a button *Make it fit*. A click
+on one shows it in the score. *Make it fit* gives the
 section the most bars per line that leave none crowded: the score is laid out with one number
 after the other as it is shown. If even one bar is too many, the section becomes automatic.
-While the window or the design mode is open the crowded notes are orange in the score.
+While the window or the design mode is open the crowded notes are orange in the score. The score
+keeps its shortcuts meanwhile, but for a name being typed.
 
 ### Multi-bar rests
 

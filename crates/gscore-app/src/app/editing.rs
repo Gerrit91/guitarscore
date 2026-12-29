@@ -89,7 +89,6 @@ impl GuitarScoreApp {
             || self.transpose.is_some()
             || self.about.is_some()
             || self.history.is_some()
-            || self.score_views.is_some()
             || self.new_song_dialog.is_some()
             || self.save_template.is_some()
             || !self.midi_imports.is_empty()

@@ -28,7 +28,7 @@ use super::tab::Tab;
 use super::table;
 
 /// The room for the window's contents: low, so that the score behind stays in sight.
-const SIZE: egui::Vec2 = vec2(972.0, 350.0);
+const SIZE: egui::Vec2 = vec2(972.0, 390.0);
 const MIN_SIZE: egui::Vec2 = vec2(620.0, 260.0);
 /// The room kept below the window.
 const BELOW: f32 = 40.0;
@@ -690,13 +690,13 @@ fn view_list(
     table::titles(ui, &[(header.shrink2(vec2(9.0, 0.0)), "Views")]);
     let row = |ui: &mut egui::Ui, entry: Entry, name: &str, hint: &str| {
         let scope = entry.lines();
-        let detail = if entry == Entry::All {
+        // What is not usual for a track; a score view has always been set up by hand.
+        let detail = if !matches!(entry, Entry::Track(_)) {
             None
         } else if song.has_own_lines(scope) {
             Some("own layout")
         } else {
-            let told = matches!(entry, Entry::Track(_)) && song.inherits_lines(scope);
-            told.then_some("as All tracks")
+            song.inherits_lines(scope).then_some("as All tracks")
         };
         let row = table::Row {
             label: name,
@@ -784,7 +784,7 @@ fn view_list(
 /// How many rows of a table fit in the room left, when `below` stays free.
 fn rows_in(ui: &egui::Ui, below: f32) -> usize {
     let rows = (ui.available_height() - below) / table::row_height(ui);
-    (rows.floor().max(3.0)) as usize
+    (rows.floor().max(2.0)) as usize
 }
 
 /// The selected entry: its name, its tracks and whether empty staves are left out.
@@ -1014,11 +1014,24 @@ fn layout_editor(
         });
     }
     ui.add_space(2.0);
-    let visible = rows_in(ui, table::row_height(ui) * 2.0 + 26.0);
-    let answer = table.show(ui, visible, opened);
-    edits.extend(answer.command.map(Edit::Layout));
-    edits.extend(answer.go_to.map(Edit::GoTo));
-    edits.extend(answer.fit.map(|(section, end)| Edit::Fit(section, end)));
+    let row = table::row_height(ui);
+    let visible = rows_in(ui, row * 2.0 + 26.0);
+    // The crowded bars have a table of their own: it takes up to half of the room.
+    let listed = table.crowded.len().min((visible / 2).max(2));
+    let visible = if listed == 0 {
+        visible
+    } else {
+        rows_in(ui, row * (3.0 + listed as f32) + 40.0)
+    };
+    let mut answers = vec![table.show(ui, visible, opened)];
+    if listed > 0 {
+        answers.push(table.show_crowded(ui, listed));
+    }
+    for answer in answers {
+        edits.extend(answer.command.map(Edit::Layout));
+        edits.extend(answer.go_to.map(Edit::GoTo));
+        edits.extend(answer.fit.map(|(section, end)| Edit::Fit(section, end)));
+    }
 }
 
 /// One track: whether it is in, its instrument and name, its staves, and its place.
