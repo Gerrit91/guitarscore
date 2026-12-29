@@ -207,11 +207,61 @@ fn a_track_alone_stands_by_itself() {
     let deleted = song.delete_track(TrackIndex::new(1)).unwrap();
     assert!(song.line_rules(guitar).is_none());
     song.revert(&deleted).unwrap();
-    // Off and on again, the sections still have theirs.
-    let _ = song.set_line_rules(guitar, None).unwrap();
-    assert_eq!(bars(&song, guitar), [None, Some(2)]);
-    let _ = song.set_line_rules(guitar, Some(number(5))).unwrap();
+    // Reset, nothing is left of it; undone all is back.
+    let _ = song.set_line_bars(guitar, solo, 0, Some(3)).unwrap();
+    let reset = song.set_line_rules(guitar, None).unwrap();
+    assert_eq!(bars(&song, guitar), [None, None]);
+    assert!(!song.has_own_lines(guitar));
+    song.revert(&reset).unwrap();
+    assert_eq!(bars(&song, guitar), [Some(6), Some(2)]);
+    assert_eq!(song.hand_lines(guitar, solo), [(0, 3)]);
+}
+
+#[test]
+fn a_track_alone_inherits_if_it_is_told_to() {
+    let (mut song, solo) = with_solo();
+    let guitar = LineScope::Track(TrackIndex::new(1));
+    let _ = song.set_line_rules(SONG, Some(number(4))).unwrap();
+    let _ = song.set_section_line_rules(SONG, solo, number(3)).unwrap();
+    let inherit = LineRules {
+        inherit: true,
+        ..LineRules::default()
+    };
+    let told = song.set_line_rules(guitar, Some(inherit)).unwrap();
+    assert_eq!(bars(&song, guitar), [Some(4), Some(3)]);
+    assert!(!song.has_own_lines(guitar));
+    // What all tracks get later holds too, and its own comes first.
+    let _ = song.set_line_rules(SONG, Some(number(5))).unwrap();
+    let own = song
+        .set_section_line_rules(guitar, solo, number(2))
+        .unwrap();
     assert_eq!(bars(&song, guitar), [Some(5), Some(2)]);
+    song.revert(&own).unwrap();
+    assert_eq!(song.line_rules(guitar), Some(inherit));
+    song.revert(&told).unwrap();
+    assert_eq!(bars(&song, guitar), [None, None]);
+}
+
+#[test]
+fn rules_put_back_leave_nothing_behind() {
+    let (mut song, solo) = with_solo();
+    for scope in [
+        SONG,
+        LineScope::Track(TrackIndex::new(1)),
+        LineScope::View(0),
+    ] {
+        let none = LineRules::default();
+        let _ = song.set_line_rules(scope, Some(number(6))).unwrap();
+        let _ = song.set_line_rules(scope, Some(none)).unwrap();
+        assert_eq!(song.line_rules(scope), None);
+        let _ = song.set_section_line_rules(scope, solo, number(2)).unwrap();
+        let _ = song.set_line_bars(scope, solo, 1, Some(3)).unwrap();
+        let _ = song.set_section_line_rules(scope, solo, none).unwrap();
+        assert!(song.has_own_lines(scope));
+        let _ = song.set_line_bars(scope, solo, 1, None).unwrap();
+        assert!(!song.has_own_lines(scope));
+        assert_eq!(song.line_rules(scope), None);
+    }
 }
 
 #[test]

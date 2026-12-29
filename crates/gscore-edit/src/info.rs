@@ -1392,7 +1392,15 @@ const LINE_ON: ParamInfo = ParamInfo {
     name: "on",
     required: false,
     default: Some("true"),
-    help: "false for automatic lines again, or for a score view the song's rules",
+    help: "false to take out everything set for it, also for its sections and by hand: automatic \
+           lines again, or for a score view the song's rules",
+};
+const LINE_INHERIT: ParamInfo = ParamInfo {
+    name: "inherit",
+    required: false,
+    default: Some("false"),
+    help: "For a track alone: true to take what is left out from the song's rules, as a score \
+           view always does",
 };
 
 pub(crate) const SET_LINE_RULES: CommandInfo = CommandInfo {
@@ -1402,7 +1410,13 @@ pub(crate) const SET_LINE_RULES: CommandInfo = CommandInfo {
     help: "Sets how many bars every line holds, whether they are equally wide and where sections \
            start. The lines are worked out from these rules after every edit.",
     params: &[
-        LINE_FOR, LINE_BARS, LINE_EVEN, LINE_START, LINE_LAST, LINE_ON,
+        LINE_FOR,
+        LINE_BARS,
+        LINE_EVEN,
+        LINE_START,
+        LINE_LAST,
+        LINE_INHERIT,
+        LINE_ON,
     ],
 };
 

@@ -52,6 +52,9 @@ pub struct LineRules {
     pub even_grid: Option<bool>,
     pub start: Option<SectionStart>,
     pub last: Option<LastLine>,
+    /// In the rules of a track alone: what they and the sections leave open is as for all
+    /// tracks. Score views always do so.
+    pub inherit: bool,
 }
 
 /// A line that holds a number of bars set for it alone, whatever the rules say.

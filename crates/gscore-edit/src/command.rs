@@ -509,8 +509,8 @@ pub enum Command {
         /// Whether a line starts there.
         on: bool,
     },
-    /// Set the rules the lines of the song or of one view follow (`None`: all is
-    /// automatic again, for a score view as the song's rules say).
+    /// Set the rules the lines of the song or of one view follow (`None`: nothing is set for
+    /// it any more, also not for its sections or by hand).
     SetLineRules {
         /// The whole song or a view.
         scope: LineScope,
@@ -993,6 +993,9 @@ fn line_rules_text(rules: LineRules) -> String {
     }
     if let Some(last) = rules.last {
         text.push_str(&format!(" last={}", last_id(last)));
+    }
+    if rules.inherit {
+        text.push_str(" inherit=true");
     }
     text
 }

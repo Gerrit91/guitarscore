@@ -41,21 +41,13 @@ fn check(rules: &LineRules) -> Result<(), ModelError> {
 /// What rules hold for: the whole song, or one way to see it that differs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum LineScope {
-    /// All tracks shown together, and a score view as far as it has no rules of its own.
+    /// All tracks shown together, and whatever inherits their rules.
     #[default]
     Song,
     /// A track alone.
     Track(TrackIndex),
     /// A score view, by its place.
     View(usize),
-}
-
-impl LineScope {
-    /// Whether it takes over the rules of all tracks where it has none of its own. A score
-    /// view does; a track alone has other needs than several together, and stands by itself.
-    pub fn inherits(self) -> bool {
-        matches!(self, LineScope::View(_))
-    }
 }
 
 fn of_view(rules: &[(LineView, LineRules)], view: LineView) -> Option<LineRules> {
@@ -118,9 +110,37 @@ impl Song {
         }
     }
 
-    /// Sets the rules of the song's lines or a view's own. With `None` all is automatic again,
-    /// but for what the sections have; a score view then goes back to the song's rules,
-    /// without what it has for sections.
+    /// Whether `scope` takes over the rules of all tracks where it has none of its own. A
+    /// score view does; a track alone has other needs than several together, and does so only
+    /// if it is told to.
+    pub fn inherits_lines(&self, scope: LineScope) -> bool {
+        match scope {
+            LineScope::Song => false,
+            LineScope::View(_) => true,
+            LineScope::Track(_) => self.line_rules(scope).is_some_and(|rules| rules.inherit),
+        }
+    }
+
+    /// Whether anything is set for `scope`: a rule, for all or for a section, or a line by
+    /// hand.
+    pub fn has_own_lines(&self, scope: LineScope) -> bool {
+        let sets = |rules: LineRules| {
+            let open = LineRules {
+                inherit: rules.inherit,
+                ..LineRules::default()
+            };
+            rules != open
+        };
+        self.line_rules(scope).is_some_and(sets)
+            || (0..self.measure_count()).map(MeasureIndex::new).any(|at| {
+                self.section_line_rules(scope, at).is_some_and(sets)
+                    || !self.hand_lines(scope, at).is_empty()
+            })
+    }
+
+    /// Sets the rules of the song's lines or a view's own. With `None` nothing is set for it
+    /// any more, neither for its sections nor by hand: all is automatic again, or for a score
+    /// view as for all tracks.
     pub fn set_line_rules(
         &mut self,
         scope: LineScope,
@@ -130,8 +150,25 @@ impl Song {
             check(rules)?;
         }
         let view = self.line_view(scope)?;
-        let clears = rules.is_none() && scope.inherits();
-        let change = self.edit_metadata(|inner| {
+        let rules = rules.map(|rules| LineRules {
+            inherit: rules.inherit && matches!(scope, LineScope::Track(_)),
+            ..rules
+        });
+        let mut changes = vec![self.put_line_rules(view, rules)?];
+        if rules.is_none() {
+            self.clear_sections(view, &mut changes)?;
+        }
+        self.settle_rules(scope, changes)
+    }
+
+    /// Writes the rules for the whole song or view alone; `None` also takes out the lines by
+    /// hand before the first section.
+    fn put_line_rules(
+        &mut self,
+        view: Option<LineView>,
+        rules: Option<LineRules>,
+    ) -> Result<Change, ModelError> {
+        self.edit_metadata(|inner| {
             let change = Change {
                 kind: ChangeKind::LineRules {
                     previous: inner.line_rules,
@@ -143,36 +180,41 @@ impl Song {
                 None => inner.line_rules = rules,
                 Some(view) => set_of_view(&mut inner.view_line_rules, view, rules),
             }
-            if clears {
+            if rules.is_none() {
                 inner.hand_lines.retain(|own| own.view != view);
             }
             Ok(change)
-        })?;
-        let (Some(view), None, true) = (view, rules, scope.inherits()) else {
-            return Ok(change);
-        };
-        let mut changes = vec![change];
+        })
+    }
+
+    /// Takes out what the sections have for `view`.
+    fn clear_sections(
+        &mut self,
+        view: Option<LineView>,
+        changes: &mut Vec<Change>,
+    ) -> Result<(), ModelError> {
         self.edit_headers(|inner| {
             for (index, header) in inner.measure_headers.iter_mut().enumerate() {
-                let marker = header.marker.as_mut();
-                let own = |marker: &&mut gscore_gp::Marker| {
-                    of_view(&marker.view_line_rules, view).is_some()
-                        || marker.hand_lines.iter().any(|own| own.view == Some(view))
+                let Some(marker) = header.marker.as_mut() else {
+                    continue;
                 };
-                if let Some(marker) = marker.filter(own) {
+                let previous = marker.clone();
+                match view {
+                    None => marker.line_rules = LineRules::default(),
+                    Some(view) => set_of_view(&mut marker.view_line_rules, view, None),
+                }
+                marker.hand_lines.retain(|own| own.view != view);
+                if *marker != previous {
                     changes.push(Change {
                         kind: ChangeKind::Section {
                             measure: MeasureIndex::new(index),
-                            previous: Some(marker.clone()),
+                            previous: Some(previous),
                         },
                     });
-                    set_of_view(&mut marker.view_line_rules, view, None);
-                    marker.hand_lines.retain(|own| own.view != Some(view));
                 }
             }
             Ok(())
-        })?;
-        Ok(Change::batch(changes))
+        })
     }
 
     /// Sets the rules `scope` has for the section that starts at `measure`. The usual
@@ -184,6 +226,10 @@ impl Song {
         rules: LineRules,
     ) -> Result<Change, ModelError> {
         check(&rules)?;
+        let rules = LineRules {
+            inherit: false,
+            ..rules
+        };
         let view = self.line_view(scope)?;
         let change = self.edit_headers(|inner| {
             let header = inner.measure_headers.get_mut(measure.get());
@@ -203,21 +249,33 @@ impl Song {
                 kind: ChangeKind::Section { measure, previous },
             })
         })?;
-        self.with_rules(scope, change)
+        self.settle_rules(scope, vec![change])
     }
 
-    /// Sees to it that `scope` has rules, after `change` set something for it.
-    fn with_rules(&mut self, scope: LineScope, change: Change) -> Result<Change, ModelError> {
-        if self.line_rules(scope).is_some() {
-            return Ok(change);
+    /// Sees to it that `scope` has rules if anything is set for it, and none if nothing is
+    /// any more, after `changes`.
+    fn settle_rules(
+        &mut self,
+        scope: LineScope,
+        mut changes: Vec<Change>,
+    ) -> Result<Change, ModelError> {
+        let none = LineRules::default();
+        let own = self.has_own_lines(scope);
+        let settled = match self.line_rules(scope) {
+            None if own => Some(Some(none)),
+            Some(rules) if rules == none && !own => Some(None),
+            _ => None,
+        };
+        if let Some(rules) = settled {
+            let view = self.line_view(scope)?;
+            changes.push(self.put_line_rules(view, rules)?);
         }
-        let whole = self.set_line_rules(scope, Some(LineRules::default()))?;
-        Ok(Change::batch(vec![change, whole]))
+        Ok(Change::batch(changes))
     }
 
     /// The lines of the section that starts at `measure` which hold a number of bars set for
     /// them alone in `scope`, from 0 and in order. The first measure stands for the bars
-    /// before the first section, if none starts there. A score view does not inherit them:
+    /// before the first section, if none starts there. No view inherits them:
     /// with other tracks its lines are others.
     pub fn hand_lines(&self, scope: LineScope, measure: MeasureIndex) -> Vec<(usize, u8)> {
         let Ok(view) = self.line_view(scope) else {
@@ -282,7 +340,7 @@ impl Song {
             set(&mut inner.hand_lines);
             Ok(change)
         })?;
-        self.with_rules(scope, change)
+        self.settle_rules(scope, vec![change])
     }
 
     /// Gives one line of a section a number of bars of its own, or (`None`) takes it back.
@@ -315,10 +373,14 @@ impl Song {
         });
     }
 
-    /// The sections with the rules their lines follow in the view `scope`, in order. What a score view leaves open for a section
-    /// follows the song's rules for that section, then the view's and the song's for all.
+    /// The sections with the rules their lines follow in the view `scope`, in order. What a
+    /// view that inherits leaves open for a section follows the song's rules for that section,
+    /// then the view's and the song's for all.
     pub fn arranged_sections(&self, scope: LineScope) -> Vec<ArrangedSection> {
-        let song = self.inner().line_rules.filter(|_| scope.inherits());
+        let song = self
+            .inner()
+            .line_rules
+            .filter(|_| self.inherits_lines(scope));
         let whole = self.line_rules(scope).unwrap_or_default();
         let mut sections = Vec::new();
         for index in 0..self.measure_count() {

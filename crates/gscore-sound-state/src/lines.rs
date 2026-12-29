@@ -90,6 +90,9 @@ pub struct RulesState {
     pub start: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<String>,
+    /// Of a track alone: what is left open is as for all tracks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub inherit: bool,
     /// Lines (from 1) with a number of bars of their own. In the rules of a whole song or view,
     /// those before the first section.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -108,6 +111,7 @@ impl RulesState {
             even: rules.even_grid,
             start: rules.start.map(|start| start_id(start).to_owned()),
             last: rules.last.map(|last| last_id(last).to_owned()),
+            inherit: rules.inherit,
             by_hand: hand
                 .into_iter()
                 .map(|(line, bars)| (line.saturating_add(1), bars))
@@ -128,6 +132,7 @@ impl RulesState {
             even_grid: self.even,
             start: self.start.as_deref().and_then(start_of),
             last: self.last.as_deref().and_then(last_of),
+            inherit: self.inherit,
         }
     }
 }

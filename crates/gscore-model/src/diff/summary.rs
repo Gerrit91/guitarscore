@@ -245,7 +245,11 @@ fn line_rules_text(song: &Song) -> Option<String> {
         let last = rules
             .last
             .map(|last| format!("last line: {}", crate::line_rule_ids::last_id(last)));
-        let said: Vec<String> = [bars, grid, start, last].into_iter().flatten().collect();
+        let inherit = rules.inherit.then(|| "else as all tracks".to_owned());
+        let said: Vec<String> = [bars, grid, start, last, inherit]
+            .into_iter()
+            .flatten()
+            .collect();
         if said.is_empty() {
             "as usual".to_owned()
         } else {

@@ -743,9 +743,13 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
                 .contains_key("on")
                 .then(|| bool_arg(args, "on"))
                 .transpose()?;
-            let rules = line_rules_arg(args)?;
+            let mut rules = line_rules_arg(args)?;
+            let scope = line_scope_arg(args)?;
+            if args.values.contains_key("inherit") {
+                rules.inherit = bool_arg(args, "inherit")?;
+            }
             Ok(Command::SetLineRules {
-                scope: line_scope_arg(args)?,
+                scope,
                 rules: on.unwrap_or(true).then_some(rules),
             })
         }
@@ -1592,6 +1596,7 @@ fn line_rules_arg(args: &mut Args) -> Result<LineRules, ParseError> {
         even_grid,
         start,
         last,
+        inherit: false,
     })
 }
 
