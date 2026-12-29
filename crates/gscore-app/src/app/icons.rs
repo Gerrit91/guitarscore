@@ -66,6 +66,8 @@ pub(crate) enum Icon {
     FitWidth,
     /// Open (a folder).
     Open,
+    /// Pin a song to the top of the recent ones (a pushpin).
+    Pin,
     /// Undo (an arrow curving left).
     Undo,
     /// Redo (an arrow curving right).
@@ -198,6 +200,11 @@ const TOOLBAR_SHRINK: f32 = 3.5;
 /// A square icon button with a tooltip and an accessibility label.
 pub(crate) fn button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
     sized_button(ui, icon, label, tip, BUTTON, 6.0)
+}
+
+/// A compact icon button for small lists (the pins in the recent songs table).
+pub(crate) fn compact_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
+    sized_button(ui, icon, label, tip, vec2(20.0, 18.0), 4.0)
 }
 
 /// A [`button`] for the toolbar, with a larger drawn icon but the same layout size.
@@ -1048,6 +1055,18 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 vec![at(0.06, 0.9), at(0.24, 0.44), at(0.98, 0.44), at(0.8, 0.9)],
                 stroke,
             ));
+        }
+        Icon::Pin => {
+            // A pushpin: its round head at the upper right and a slanted needle down to the left.
+            let head = center + vec2(size * 0.16, -size * 0.18);
+            painter.circle_filled(head, size * 0.17, color);
+            painter.line_segment(
+                [
+                    head + vec2(-size * 0.10, size * 0.10),
+                    center + vec2(-size * 0.34, size * 0.34),
+                ],
+                Stroke::new((stroke.width * 1.1).max(1.0), color),
+            );
         }
         Icon::Undo | Icon::Redo => {
             let right = matches!(icon, Icon::Redo);

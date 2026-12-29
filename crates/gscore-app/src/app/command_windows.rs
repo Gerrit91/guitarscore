@@ -762,7 +762,7 @@ impl GuitarScoreApp {
             Window::UnlinkAudio => self.ask_unlink_recording(),
             Window::UnlinkVideo => self.unlink_video(),
             Window::ClearRecent => {
-                self.settings.recent_files.clear();
+                self.settings.clear_recent_files();
                 self.save_settings();
             }
             Window::Theme(theme) => self.view.theme = theme,

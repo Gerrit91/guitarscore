@@ -55,10 +55,32 @@ impl GuitarScoreApp {
                     let mut chosen = None;
                     let mut clear = false;
                     paged_menu::submenu(ui, "Open Recent", |ui| {
-                        if self.settings.recent_files.is_empty() {
+                        if !self.settings.has_recent_files() {
                             ui.label("No recent files");
                         }
+                        for path in &self.settings.pinned_recent_files {
+                            let name = path.file_name().map_or_else(
+                                || path.display().to_string(),
+                                |name| name.to_string_lossy().into_owned(),
+                            );
+                            if ui
+                                .button(name)
+                                .on_hover_text(path.display().to_string())
+                                .clicked()
+                            {
+                                chosen = Some(path.clone());
+                                ui.close();
+                            }
+                        }
+                        if !self.settings.pinned_recent_files.is_empty()
+                            && !self.settings.recent_files.is_empty()
+                        {
+                            ui.separator();
+                        }
                         for path in &self.settings.recent_files {
+                            if self.settings.is_recent_pinned(path) {
+                                continue;
+                            }
                             let name = path.file_name().map_or_else(
                                 || path.display().to_string(),
                                 |name| name.to_string_lossy().into_owned(),
@@ -85,7 +107,7 @@ impl GuitarScoreApp {
                         }
                     });
                     if clear {
-                        self.settings.recent_files.clear();
+                        self.settings.clear_recent_files();
                         self.save_settings();
                     }
                     if let Some(path) = chosen {

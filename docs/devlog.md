@@ -13201,3 +13201,13 @@ batch so one undo restores the selection's marks.
   its own. `every_sign.txt` has one of each sign; a test moves every one of them alone.
 - Bars per line: the number for a whole track is called a maximum, and the window says when it
   changes nothing.
+
+## 2026-12-29 — Pinned recent files
+
+- Recent songs can be pinned on the start screen (a pin at the end of a row, shown on hover
+  for an unpinned song) or by right-clicking the row ("Pin" / "Unpin"). Pinned songs come
+  first in pinned order, then the others, newest first; in File › Open Recent a separator
+  follows the pinned ones.
+- Pinned songs are kept apart (up to 20), do not count towards the 20 recent files, stay on
+  "Clear recent files" and stay in the browser's list when the copy is gone. The settings
+  file merges them like the recent list; a file from before has none.
