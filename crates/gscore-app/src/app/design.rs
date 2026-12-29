@@ -100,6 +100,8 @@ pub(super) struct Overlay<'a> {
     /// The track whose bar width changes; `None` when several tracks are shown, where the
     /// bars are the song's and every track follows them.
     pub(super) scope: Option<TrackIndex>,
+    /// The lines are worked out from the layout arranger's rules.
+    pub(super) arranged: bool,
     /// The marks on the page that can be moved, of every track shown.
     pub(super) movable: &'a [MovableMark],
     /// Whether the staff's tablature carries the rhythm.
@@ -375,7 +377,7 @@ pub(super) fn overlay(
         // row of them would run off the paper and out of reach).
         let end = Pos2::new(right + 9.0, top - HANDLE_RISE * scale - 20.0);
         // The layout arranger's lines follow its rules, not breaks.
-        let arranged = design.song.line_rules().is_some();
+        let arranged = design.arranged;
         for (index, label) in ["+", "-", "x"].iter().enumerate() {
             if arranged && *label != "x" {
                 continue;
@@ -1020,6 +1022,7 @@ mod tests {
             track: TrackIndex::new(0),
             staff: StaffIndex::new(0),
             scope: Some(TrackIndex::new(0)),
+            arranged: false,
             movable: &[],
             tab_stems: false,
         }

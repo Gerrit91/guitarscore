@@ -520,7 +520,7 @@ impl GuitarScoreApp {
                         top_menu(ui, title, |ui| {
                             if let Some(tab) = self.tabs.get(self.active) {
                                 let several = tab.shown_tracks().len() > 1;
-                                page_menu::with_target(&tab.document, several, |target| {
+                                page_menu::with_target(&tab.document, several, tab.is_arranged(), |target| {
                                     page_menu::section(
                                         ui,
                                         section,
@@ -573,17 +573,6 @@ impl GuitarScoreApp {
                         .clicked()
                     {
                         self.open_fingering();
-                        ui.close();
-                    }
-                    if ui
-                        .add_enabled(has_document, egui::Button::new("Layout arranger…"))
-                        .on_hover_text(
-                            "How many bars the lines of the song and of its sections hold, and \
-                             where a section starts",
-                        )
-                        .clicked()
-                    {
-                        self.open_layout_arranger();
                         ui.close();
                     }
                     if ui

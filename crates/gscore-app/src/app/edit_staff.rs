@@ -641,7 +641,7 @@ pub(super) fn section(
                     } => {
                         let arranged = dialog == Dialog::Bars && snapshot.arranged;
                         let tip = if arranged {
-                            "The layout arranger sets the bars per line (Tools menu)"
+                            "The layout arranger sets the bars per line (score view menu)"
                         } else {
                             tip
                         };

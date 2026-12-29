@@ -281,6 +281,7 @@ impl GuitarScoreApp {
         let sound = tab.sound();
         let shown = tab.shown_score(false).tracks;
         let several = shown.len() > 1;
+        let arranged = tab.is_arranged();
         let document = &mut tab.document;
         let grid = document.grid();
         let cursor = document.editor().cursor();
@@ -515,6 +516,7 @@ impl GuitarScoreApp {
                 document: &tab.document,
                 keymap: &self.keymap,
                 several,
+                arranged,
             },
             strips::Buses {
                 reverb: reverb_bus,

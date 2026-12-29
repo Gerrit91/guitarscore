@@ -1,29 +1,19 @@
-//! Tools › Layout arranger…: how many bars the lines of the song and of each of its sections
-//! hold, whether they are equally wide, and where a section starts. Every choice is one
-//! undoable edit and shows in the score at once.
+//! The layout arranger's table: how many bars the lines of the song and of each of its
+//! sections hold, whether they are equally wide, where a section starts and what becomes of
+//! the bars left over at its end; for every view, or for one that differs. Every choice is
+//! one undoable edit and shows in the score at once. The score views window shows it.
 
-use egui::{Margin, RichText, vec2};
+use egui::{RichText, vec2};
 use gscore_edit::Command;
 use gscore_layout::CrowdedBars;
-use gscore_model::{LineBars, LineRules, MeasureIndex, SectionStart, Song};
+use gscore_model::{LastLine, LineBars, LineRules, LineScope, MeasureIndex, SectionStart, Song};
 
-use super::GuitarScoreApp;
 use super::style;
-use crate::state::ScoreView;
 
-const WIDTH: f32 = 620.0;
-const NAME_WIDTH: f32 = 170.0;
-const CHOICE_WIDTH: f32 = 104.0;
+const NAME_WIDTH: f32 = 160.0;
+const CHOICE_WIDTH: f32 = 112.0;
 /// The numbers of bars offered.
 const MOST_OFFERED: u8 = 16;
-
-/// The open window.
-#[derive(Debug, Default)]
-pub(super) struct LayoutArranger {
-    /// Where the window is; `None` until its first frame.
-    pos: Option<egui::Pos2>,
-    error: Option<String>,
-}
 
 /// A section's row.
 struct Row {
@@ -36,11 +26,12 @@ struct Row {
     crowded: Option<String>,
 }
 
-fn rows(song: &Song, crowded: &[CrowdedBars]) -> Vec<Row> {
+fn rows(song: &Song, scope: LineScope, crowded: &[CrowdedBars]) -> Vec<Row> {
     let mut found: Vec<Row> = Vec::new();
     for index in 0..song.measure_count() {
         let at = MeasureIndex::new(index);
-        if let (Some(section), Some(rules)) = (song.section(at), song.section_line_rules(at)) {
+        if let (Some(section), Some(rules)) = (song.section(at), song.section_line_rules(scope, at))
+        {
             found.push(Row {
                 at,
                 name: section.title,
@@ -107,6 +98,18 @@ fn start_text(start: SectionStart) -> &'static str {
     }
 }
 
+fn last_text(last: LastLine) -> &'static str {
+    match last {
+        LastLine::Auto => "Auto",
+        LastLine::Stretch => "Stretch",
+        LastLine::Join => "Join line before",
+        LastLine::Short => "Leave short",
+    }
+}
+
+/// Rules that hold where a row has none, and what choosing to follow them is called.
+type Follows = (&'static str, LineRules);
+
 /// A list to choose a rule from. `own` is the row's, `usual` what holds without one, written
 /// weakly; `follow` names that choice. Returns whether it was changed.
 fn choice<T: Copy + PartialEq>(
@@ -146,22 +149,35 @@ fn choice<T: Copy + PartialEq>(
     *own != before
 }
 
-/// The three lists of a row. `song` holds the song's rules for a section's row.
-fn choices(ui: &mut egui::Ui, name: &str, rules: &mut LineRules, song: Option<LineRules>) -> bool {
-    let follow = song.map(|_| "As the song");
-    let song = song.unwrap_or_default();
+/// The lists of a row. `follows`: whose rules hold where the row says nothing, the first that
+/// says something; empty for the song's own row.
+fn choices(ui: &mut egui::Ui, name: &str, rules: &mut LineRules, follows: &[Follows]) -> bool {
+    fn followed<T>(
+        follows: &[Follows],
+        rule: impl Fn(&LineRules) -> Option<T>,
+    ) -> (Option<&'static str>, Option<T>) {
+        let mut said = follows
+            .iter()
+            .filter_map(|(name, rules)| Some((*name, rule(rules)?)));
+        match said.next() {
+            Some((name, value)) => (Some(name), Some(value)),
+            None => (follows.last().map(|own| own.0), None),
+        }
+    }
     let numbers = (1..=MOST_OFFERED).map(LineBars::Number);
     let numbers: Vec<LineBars> = [LineBars::Auto].into_iter().chain(numbers).collect();
+    let (follow, usual) = followed(follows, |rules| rules.bars);
     let mut changed = choice(
         ui,
         &format!("{name}: bars per line"),
         &mut rules.bars,
-        song.bars.unwrap_or(LineBars::Auto),
+        usual.unwrap_or(LineBars::Auto),
         follow,
         &numbers,
         bars_text,
     );
-    let grid = song.even_grid.unwrap_or(false);
+    let (follow, grid) = followed(follows, |rules| rules.even_grid);
+    let grid = grid.unwrap_or(false);
     changed |= choice(
         ui,
         &format!("{name}: even grid"),
@@ -171,16 +187,17 @@ fn choices(ui: &mut egui::Ui, name: &str, rules: &mut LineRules, song: Option<Li
         &[false, true],
         |on| grid_text(on).to_owned(),
     );
-    let usual = if rules.even_grid.unwrap_or(grid) {
+    let start = if rules.even_grid.unwrap_or(grid) {
         SectionStart::FlowsOn
     } else {
         SectionStart::Line
     };
+    let (follow, usual) = followed(follows, |rules| rules.start);
     changed |= choice(
         ui,
-        &format!("{name}: starts"),
+        &format!("{name}: section start"),
         &mut rules.start,
-        song.start.unwrap_or(usual),
+        usual.unwrap_or(start),
         follow,
         &[
             SectionStart::FlowsOn,
@@ -189,188 +206,187 @@ fn choices(ui: &mut egui::Ui, name: &str, rules: &mut LineRules, song: Option<Li
         ],
         |start| start_text(start).to_owned(),
     );
+    let (follow, usual) = followed(follows, |rules| rules.last);
+    changed |= choice(
+        ui,
+        &format!("{name}: last line"),
+        &mut rules.last,
+        usual.unwrap_or(LastLine::Auto),
+        follow,
+        &[
+            LastLine::Auto,
+            LastLine::Stretch,
+            LastLine::Join,
+            LastLine::Short,
+        ],
+        |last| last_text(last).to_owned(),
+    );
     changed
 }
 
-impl GuitarScoreApp {
-    /// Opens the layout arranger (or brings it up again).
-    pub(super) fn open_layout_arranger(&mut self) {
-        let _ = self
-            .layout_arranger
-            .get_or_insert_with(LayoutArranger::default);
-    }
+/// The table of a view's rules: a row for the whole song and one for each section. It stands
+/// alone, so any window or panel can show it.
+pub(super) struct LineTable<'a> {
+    pub(super) song: &'a Song,
+    /// Whose rules are set: the song's or a view's.
+    pub(super) scope: LineScope,
+    /// The bars too close together in the score as it is shown.
+    pub(super) crowded: &'a [CrowdedBars],
+    /// The cursor's bar, whose section is marked.
+    pub(super) bar: MeasureIndex,
+}
 
-    /// The layout arranger, while it is open.
-    pub(super) fn show_layout_arranger(&mut self, ctx: &egui::Context) {
-        let Some(mut window) = self.layout_arranger.take() else {
-            return;
-        };
-        let Some(tab) = self.tabs.get(self.active) else {
-            return;
-        };
-        let song = tab.document.song();
-        let arranged = song.line_rules();
-        let on_pages = self.view.score_view.on_pages();
-        let rows = rows(song, if on_pages { &tab.crowded } else { &[] });
+/// What was done in the table.
+#[derive(Debug, Default)]
+pub(super) struct Answer {
+    pub(super) command: Option<Command>,
+    /// The bar whose section was clicked.
+    pub(super) go_to: Option<MeasureIndex>,
+}
+
+impl LineTable<'_> {
+    pub(super) fn show(&self, ui: &mut egui::Ui) -> Answer {
+        let rows = rows(self.song, self.scope, self.crowded);
         // Without sections the song's own row says it, as for bars before the first one.
         let first = rows
             .first()
-            .map_or(song.measure_count(), |row| row.at.get());
-        let song_crowded = on_pages
-            .then(|| crowded_text(&tab.crowded, 0..first))
-            .flatten();
-        let mut command = None;
-        let mut close = false;
-        let mut show_pages = false;
-        let title = "Layout arranger";
-        // At the bottom, so that the lines it changes stay in sight.
-        let height = (150.0 + 34.0 * rows.len() as f32).min(620.0);
-        let screen = ctx.content_rect();
-        let pos = *window.pos.get_or_insert_with(|| {
-            let centered = style::centered_window_pos(ctx, vec2(WIDTH + 32.0, height));
-            let low = screen.bottom() - height - 60.0;
-            egui::pos2(centered.x, low.max(centered.y))
-        });
-        egui::Window::new(title)
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
-            .current_pos(pos)
-            .frame(style::window_frame(ctx))
-            .show(ctx, |ui| {
-                if style::window_title_bar(ui, title, &mut window.pos) {
-                    close = true;
+            .map_or(self.song.measure_count(), |row| row.at.get());
+        let crowded = crowded_text(self.crowded, 0..first);
+        let own = self.song.line_rules(self.scope).unwrap_or_default();
+        let global = self.song.line_rules(LineScope::Song).unwrap_or_default();
+        let is_view = self.scope != LineScope::Song;
+        let mut answer = Answer::default();
+        let weak = style::tokens(ui).text_weak;
+        egui::Grid::new("layout arranger")
+            .num_columns(6)
+            .spacing(vec2(10.0, 8.0))
+            .show(ui, |ui| {
+                for (head, tip) in [
+                    ("", ""),
+                    ("Bars per line", "How many bars each line holds"),
+                    ("Even grid", "All bars of a line are equally wide"),
+                    (
+                        "Section start",
+                        "Whether a section goes on in the line before it or starts a new one",
+                    ),
+                    (
+                        "Last line",
+                        "The bars left over at a section's end. Auto: up to half a line of them \
+                         join the line before if they are not crowded there; others fill their \
+                         own line",
+                    ),
+                    ("", ""),
+                ] {
+                    let head = ui.label(RichText::new(head).color(weak).size(12.0));
+                    if !tip.is_empty() {
+                        head.on_hover_text(tip);
+                    }
                 }
-                close |= style::dialog_body(ui, Margin::symmetric(16, 12), |ui| {
-                    ui.set_width(WIDTH);
-                    let mut on = arranged.is_some();
-                    let switch = ui
-                        .checkbox(&mut on, "Arrange the lines by these rules")
-                        .on_hover_text(
-                            "The lines are worked out from the rules below after every edit. \
-                             Off, the line breaks of the file count again.",
-                        );
-                    if switch.changed() {
-                        command = Some(Command::SetLineRules {
-                            rules: on.then(LineRules::default),
-                        });
-                    }
-                    ui.add_space(8.0);
-                    let weak = style::tokens(ui).text_weak;
-                    egui::ScrollArea::vertical()
-                        .max_height((ctx.content_rect().height() - 260.0).clamp(120.0, 420.0))
-                        .show(ui, |ui| {
-                            egui::Grid::new("layout arranger")
-                                .num_columns(5)
-                                .spacing(vec2(12.0, 8.0))
-                                .show(ui, |ui| {
-                                    for head in ["", "Bars per line", "Even grid", "Starts", ""] {
-                                        ui.label(RichText::new(head).color(weak).size(12.0));
-                                    }
-                                    ui.end_row();
-                                    name_cell(ui, "Whole song", None);
-                                    let mut rules = arranged.unwrap_or_default();
-                                    if choices(ui, "Whole song", &mut rules, None) {
-                                        command =
-                                            Some(Command::SetLineRules { rules: Some(rules) });
-                                    }
-                                    crowded_cell(ui, song_crowded.as_deref());
-                                    ui.end_row();
-                                    for row in &rows {
-                                        let found = section_row(ui, row, arranged);
-                                        command = found.or(command.take());
-                                    }
-                                });
-                        });
-                    ui.add_space(6.0);
-                    let hint = |ui: &mut egui::Ui, text: &str| {
-                        ui.label(RichText::new(text).color(weak).size(12.0));
+                ui.end_row();
+                let _ = name_cell(ui, "Whole song", None);
+                let mut rules = own;
+                let follows = [("As Global", global)];
+                let follows = if is_view { &follows[..] } else { &[] };
+                if choices(ui, "Whole song", &mut rules, follows) {
+                    answer.command = Some(Command::SetLineRules {
+                        scope: self.scope,
+                        rules: Some(rules),
+                    });
+                }
+                crowded_cell(ui, crowded.as_deref());
+                ui.end_row();
+                for (at, row) in rows.iter().enumerate() {
+                    let next = rows.get(at.saturating_add(1));
+                    let here = row.at <= self.bar && next.is_none_or(|next| self.bar < next.at);
+                    let songs = self.song.section_line_rules(LineScope::Song, row.at);
+                    // As the lines are worked out: the first that says something counts.
+                    let view = [
+                        ("As Global", songs.unwrap_or_default()),
+                        ("As the whole song", own),
+                        ("As Global", global),
+                    ];
+                    let follows = if is_view {
+                        &view[..]
+                    } else {
+                        &[("As the whole song", own)]
                     };
-                    if rows.is_empty() {
-                        hint(
-                            ui,
-                            "With sections in the song, each can have rules of its own.",
-                        );
-                    }
-                    if !on_pages {
-                        ui.horizontal(|ui| {
-                            hint(
-                                ui,
-                                "The score is shown for the screen, which has no lines to arrange.",
-                            );
-                            show_pages = ui.button("Show pages").clicked();
-                        });
-                    }
-                    if let Some(error) = &window.error {
-                        ui.colored_label(ui.visuals().error_fg_color, error);
-                    }
-                });
+                    self.section_row(ui, row, here, follows, &mut answer);
+                }
             });
-        if show_pages {
-            self.view.score_view = ScoreView::PageVertical;
+        if rows.is_empty() {
+            let hint = "With sections in the song, each can have rules of its own.";
+            ui.label(RichText::new(hint).color(weak).size(12.0));
         }
-        if let Some(command) = command {
-            window.error = self.run_command_from_window(command).err();
-            // The score behind has the new lines, and what is crowded, in the next frame.
-            ctx.request_repaint();
-        }
-        if !close {
-            self.layout_arranger = Some(window);
-        }
+        answer
     }
-}
 
-fn section_row(ui: &mut egui::Ui, row: &Row, song: Option<LineRules>) -> Option<Command> {
-    let bar = row.at.get().saturating_add(1);
-    name_cell(ui, &row.name, Some(bar));
-    let mut rules = row.rules;
-    let mut command = None;
-    // Names may come twice: the bar tells the lists apart.
-    let name = format!("{} (bar {bar})", row.name);
-    if choices(ui, &name, &mut rules, Some(song.unwrap_or_default())) {
-        command = Some(Command::SetSectionLineRules {
-            measure: row.at,
+    fn section_row(
+        &self,
+        ui: &mut egui::Ui,
+        row: &Row,
+        here: bool,
+        follows: &[Follows],
+        answer: &mut Answer,
+    ) {
+        let bar = row.at.get().saturating_add(1);
+        if name_cell(ui, &row.name, Some((bar, here))) {
+            answer.go_to = Some(row.at);
+        }
+        let mut rules = row.rules;
+        // Names may come twice: the bar tells the lists apart.
+        let name = format!("{} (bar {bar})", row.name);
+        let set = |measure, rules| Command::SetSectionLineRules {
+            scope: self.scope,
+            measure,
             rules,
-        });
-    }
-    ui.horizontal(|ui| {
-        crowded_cell(ui, row.crowded.as_deref());
-        if !row.others.is_empty()
-            && ui
-                .small_button("Use for all")
-                .on_hover_text(format!(
-                    "Gives every section named “{}” these rules",
-                    row.name
-                ))
-                .clicked()
-        {
-            let commands = row
-                .others
-                .iter()
-                .map(|&measure| Command::SetSectionLineRules {
-                    measure,
-                    rules: row.rules,
-                });
-            command = Some(Command::Batch {
-                commands: commands.collect(),
-            });
+        };
+        if choices(ui, &name, &mut rules, follows) {
+            answer.command = Some(set(row.at, rules));
         }
-    });
-    ui.end_row();
-    command
+        ui.horizontal(|ui| {
+            crowded_cell(ui, row.crowded.as_deref());
+            if !row.others.is_empty()
+                && ui
+                    .small_button("Use for all")
+                    .on_hover_text(format!(
+                        "Gives every section named “{}” these rules",
+                        row.name
+                    ))
+                    .clicked()
+            {
+                let commands = row.others.iter().map(|&at| set(at, row.rules));
+                answer.command = Some(Command::Batch {
+                    commands: commands.collect(),
+                });
+            }
+        });
+        ui.end_row();
+    }
 }
 
-fn name_cell(ui: &mut egui::Ui, name: &str, bar: Option<usize>) {
+/// A name, that of a section with its bar and whether the cursor is in it. Returns whether
+/// the section was clicked.
+fn name_cell(ui: &mut egui::Ui, name: &str, section: Option<(usize, bool)>) -> bool {
     ui.horizontal(|ui| {
         ui.set_width(NAME_WIDTH);
-        if let Some(bar) = bar {
-            let weak = style::tokens(ui).text_weak;
-            ui.label(RichText::new(name));
-            ui.label(RichText::new(format!("bar {bar}")).color(weak).size(12.0));
-        } else {
+        let Some((bar, here)) = section else {
             ui.label(RichText::new(name).strong());
-        }
-    });
+            return false;
+        };
+        let weak = style::tokens(ui).text_weak;
+        let size = ui.spacing().interact_size.y;
+        let bar = RichText::new(format!("bar {bar}")).size(12.0);
+        let bar = if here { bar } else { bar.color(weak) };
+        let button = egui::Button::selectable(here, name)
+            .right_text(bar)
+            .truncate()
+            .min_size(vec2(NAME_WIDTH, size));
+        let clicked = ui.add_sized([NAME_WIDTH, size], button);
+        clicked
+            .on_hover_text("Show this section in the score")
+            .clicked()
+    })
+    .inner
 }
 
 fn crowded_cell(ui: &mut egui::Ui, crowded: Option<&str>) {

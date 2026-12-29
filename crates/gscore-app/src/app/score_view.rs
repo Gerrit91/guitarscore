@@ -6,8 +6,8 @@
 
 use gscore_edit::{ActionId, Command, Cursor};
 use gscore_model::{
-    BeatIndex, BeatKind, Duration, MeasureIndex, Song, SystemBreak, TrackIndex, TrackStaves,
-    VoiceIndex,
+    BeatIndex, BeatKind, Duration, LineScope, MeasureIndex, Song, SystemBreak, TrackIndex,
+    TrackStaves, VoiceIndex,
 };
 
 /// The tracks a tab's score shows.
@@ -32,6 +32,8 @@ pub(crate) struct ShownScore {
     /// Whether empty staves are left out: the view's own choice; `None` for the program's
     /// setting (one track, or all tracks).
     pub(crate) hide_empty_staves: Option<bool>,
+    /// Whose rules its lines follow.
+    pub(crate) lines: LineScope,
 }
 
 impl ScoreTracks {
@@ -64,6 +66,7 @@ impl ScoreTracks {
                         .map(|entry| (entry.track, entry.staves))
                         .collect(),
                     hide_empty_staves: Some(view.hide_empty_staves),
+                    ..ShownScore::default()
                 },
                 None => ShownScore {
                     tracks: all(),
@@ -71,6 +74,7 @@ impl ScoreTracks {
                 },
             },
         };
+        shown.lines = self.lines(song, cursor);
         shown.tracks.retain(|&track| track < count);
         let missing = !shown.tracks.contains(&cursor);
         if (cursor_shown || shown.tracks.is_empty()) && missing && cursor < count {
@@ -84,6 +88,17 @@ impl ScoreTracks {
             shown.tracks.push(0);
         }
         shown
+    }
+
+    /// Whose rules the score's lines follow with the cursor on `cursor`.
+    pub(crate) fn lines(&self, song: &Song, cursor: usize) -> LineScope {
+        match self {
+            ScoreTracks::Cursor => LineScope::Track(TrackIndex::new(cursor)),
+            ScoreTracks::View(index) if *index < song.score_views().len() => {
+                LineScope::View(*index)
+            }
+            ScoreTracks::All | ScoreTracks::View(_) => LineScope::AllTracks,
+        }
     }
 
     /// The tracks to lay out on screen, top to bottom (the cursor's among them).
@@ -171,12 +186,23 @@ impl super::GuitarScoreApp {
             super::icons::toolbar_button(ui, super::icons::Icon::Eye, "Score view", &tip);
         let mut chosen = None;
         let mut edit = false;
+        let mut arrange = false;
         let view = &mut self.view;
         egui::Popup::menu(&response)
             // The switches stay open while ticked; a view chosen closes the menu.
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
-                ui.set_min_width(MENU_WIDTH);
+                // As wide as its longest name; the rows fill whatever they are given.
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let longest = entries
+                    .iter()
+                    .map(|(_, name)| {
+                        let ink = egui::Color32::PLACEHOLDER;
+                        let text = ui.painter().layout_no_wrap(name.clone(), font.clone(), ink);
+                        text.size().x + CHECK_ROOM + 8.0
+                    })
+                    .fold(MENU_WIDTH, f32::max);
+                ui.set_width(longest);
                 for (choice, name) in &entries {
                     if check_row(ui, name, *choice == current).clicked() {
                         chosen = Some(*choice);
@@ -207,12 +233,25 @@ impl super::GuitarScoreApp {
                     edit = true;
                     ui.close();
                 }
+                if check_row(ui, "Layout arranger…", false)
+                    .on_hover_text(
+                        "How many bars the lines of the song and of its sections hold, and \
+                         where a section starts",
+                    )
+                    .clicked()
+                {
+                    arrange = true;
+                    ui.close();
+                }
             });
         if let Some(choice) = chosen {
             self.choose_score_tracks(choice);
         }
         if edit {
             self.open_score_views();
+        }
+        if arrange {
+            self.open_layout_arranger();
         }
     }
 
@@ -277,11 +316,23 @@ impl super::GuitarScoreApp {
         if ui
             .button("Score views…")
             .on_hover_text(
-                "Build views of the score: which tracks, in what order, with which staves",
+                "Build views of the score: which tracks, in what order, with which staves, and \
+                 how many bars a line holds",
             )
             .clicked()
         {
             self.open_score_views();
+            ui.close();
+        }
+        if ui
+            .button("Layout arranger…")
+            .on_hover_text(
+                "How many bars the lines of the song and of its sections hold, and where a \
+                 section starts",
+            )
+            .clicked()
+        {
+            self.open_layout_arranger();
             ui.close();
         }
     }

@@ -388,6 +388,7 @@ impl GuitarScoreApp {
             } else {
                 gscore_layout::EmptyStaves::Shown
             },
+            line_scope: Some(score.lines),
             track_staves: score.staves,
             multi_bar_rests: self.view.multi_bar_rests,
             // An empty bar the cursor is in stays a bar of its own, not part of a
@@ -396,6 +397,7 @@ impl GuitarScoreApp {
             ..options
         };
         let shown = score.tracks;
+        let arranged = tab.is_arranged();
         // The voices are told apart on the page being edited, never in print.
         let voices = !practice && super::voices::told_apart(tab, &shown);
         let one = voices && !tab.document.song().multi_voice();
@@ -411,7 +413,8 @@ impl GuitarScoreApp {
             .shown_look
             .as_ref()
             .is_some_and(|before| *before != look)
-            && tab.shown_cursor.is_some_and(|(shown, _)| shown == cursor);
+            && tab.shown_cursor.is_some_and(|(shown, _)| shown == cursor)
+            || std::mem::take(&mut tab.line_to_top);
         tab.shown_look = Some(look);
         let options = gscore_layout::LayoutOptions {
             mark_voices: voices,
@@ -979,6 +982,7 @@ impl GuitarScoreApp {
                         } else {
                             Some(cursor.track)
                         },
+                        arranged,
                         movable: &layout.movable,
                         tab_stems,
                     };
@@ -1047,7 +1051,7 @@ impl GuitarScoreApp {
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
                             super::paged_menu::body(ui, |ui| {
-                                page_menu::with_target(document, several, |target| {
+                                page_menu::with_target(document, several, arranged, |target| {
                                     page_menu::show(
                                         ui,
                                         target,

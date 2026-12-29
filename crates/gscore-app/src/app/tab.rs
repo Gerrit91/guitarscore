@@ -157,6 +157,8 @@ pub(super) struct Tab {
     pub(super) page_info: Option<(usize, usize)>,
     /// The most bars on one line, while pages are shown.
     pub(super) fullest_line: Option<usize>,
+    /// The view goes to the cursor's line, as the first in it, once.
+    pub(super) line_to_top: bool,
     /// The bars on the shown pages that the layout arranger leaves too little room.
     pub(super) crowded: Vec<gscore_layout::CrowdedBars>,
     /// The place last handed to the recovery journal, so an unchanged one is not sent
@@ -307,6 +309,13 @@ impl Tab {
             .resolve(self.document.song(), self.track, cursor_shown)
     }
 
+    /// Whether the lines of the score as it is shown are worked out from the layout arranger's
+    /// rules.
+    pub(super) fn is_arranged(&self) -> bool {
+        let song = self.document.song();
+        song.is_arranged(self.score.lines(song, self.track))
+    }
+
     /// Whether another program changed the document's file since it was opened or saved
     /// here: a save asks first.
     #[cfg(not(target_arch = "wasm32"))]
@@ -367,6 +376,7 @@ impl Tab {
             grid_rows: None,
             page_info: None,
             fullest_line: None,
+            line_to_top: false,
             crowded: Vec::new(),
             recorded_place: None,
             song_text: None,

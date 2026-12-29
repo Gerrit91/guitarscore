@@ -148,6 +148,7 @@ pub(super) fn section(
 pub(super) fn with_target<R>(
     document: &crate::document::Document,
     several: bool,
+    arranged: bool,
     show: impl FnOnce(&MenuTarget<'_>) -> R,
 ) -> R {
     let editor = document.editor();
@@ -169,7 +170,7 @@ pub(super) fn with_target<R>(
             several,
         ),
         bars_per_system: track.and_then(|track| track.bars_per_system()),
-        arranged: document.song().line_rules().is_some(),
+        arranged,
     })
 }
 

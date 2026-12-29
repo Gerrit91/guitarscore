@@ -494,7 +494,7 @@ impl PaletteSnapshot {
             double_bar: song.double_bar(measure).unwrap_or(false),
             system_break: measure_view.map_or(SystemBreak::None, |view| view.system_break()),
             bars_per_system: track.and_then(|track| track.bars_per_system()),
-            arranged: song.line_rules().is_some(),
+            arranged: song.is_arranged(gscore_model::LineScope::Track(cursor.track)),
             feel: song.feel(measure).unwrap_or_default(),
             fermata: song.fermata_at(measure, fermata_at),
             fermata_at,
@@ -554,6 +554,7 @@ impl PaletteSnapshot {
         let score = tab.shown_score(true);
         self.together = score.tracks.len() > 1;
         self.fullest_line = tab.fullest_line;
+        self.arranged = tab.is_arranged();
         let own = score.staves.iter().find(|(at, _)| *at == self.lyric_track);
         if let Some((at, staves)) = own
             && let Some(track) = tab.document.song().track(*at)

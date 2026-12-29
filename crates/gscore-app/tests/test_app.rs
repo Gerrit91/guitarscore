@@ -7248,7 +7248,7 @@ fn a_maximum_of_bars_per_line_says_when_it_changes_nothing() {
 
 #[test]
 fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
-    use gscore_model::LineBars;
+    use gscore_model::{LineBars, LineScope};
     let mut harness = wide_app_with(Some(testdata("basic/ornaments.gp")));
     let editor = harness.state_mut().document_mut().unwrap().editor_mut();
     for line in [
@@ -7264,7 +7264,7 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
         harness.state().document().unwrap().editor().song().clone()
     };
     let before = song(&harness);
-    harness.get_by_label("Tools").click();
+    harness.get_by_label("Score view").click();
     harness.run();
     harness.get_by_label("Layout arranger…").click();
     harness.run();
@@ -7276,13 +7276,13 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
         harness.run();
     };
     let bars = |song: &gscore_model::Song| -> Vec<Option<u8>> {
-        song.arranged_sections()
+        song.arranged_sections(LineScope::Song)
             .iter()
             .map(|own| own.bars)
             .collect()
     };
     choose(&mut harness, "Whole song: bars per line", "3");
-    let rules = song(&harness).line_rules().unwrap();
+    let rules = song(&harness).line_rules(LineScope::Song).unwrap();
     assert_eq!(rules.bars, Some(LineBars::Number(3)));
     choose(&mut harness, "Verse (bar 1): bars per line", "2");
     assert_eq!(bars(&song(&harness)), [Some(2), Some(3), Some(3)]);
@@ -7306,14 +7306,66 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
         .get_by_label("Arrange the lines by these rules")
         .click();
     harness.run();
-    assert_eq!(song(&harness).line_rules(), None);
+    assert_eq!(song(&harness).line_rules(LineScope::Song), None);
     let editor = harness.state_mut().document_mut().unwrap().editor_mut();
     for _ in 0..6 {
         let _ = editor.undo().unwrap();
     }
     let after = song(&harness);
-    assert_eq!(after.line_rules(), None);
+    assert_eq!(after.line_rules(LineScope::Song), None);
     for at in [0, 2, 10].map(gscore_model::MeasureIndex::new) {
-        assert_eq!(after.section_line_rules(at), before.section_line_rules(at));
+        assert_eq!(
+            after.section_line_rules(LineScope::Song, at),
+            before.section_line_rules(LineScope::Song, at)
+        );
     }
+}
+
+#[test]
+fn one_view_has_lines_of_its_own_and_a_section_is_shown_with_a_click() {
+    use gscore_model::{LineScope, TrackIndex};
+    let mut harness = wide_app_with(Some(testdata("basic/multi_staff.gp")));
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for line in [
+        "set_section measure=1 title=Verse color=4080C0",
+        "set_section measure=6 title=Solo color=4080C0",
+        "set_line_rules bars=4",
+    ] {
+        let command = gscore_edit::parse_line(line).unwrap().unwrap();
+        editor.execute_command(command).unwrap();
+    }
+    harness.run();
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).click();
+        harness.run();
+        harness.run();
+    };
+    let song = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().song().clone()
+    };
+    click(&mut harness, "Score view");
+    click(&mut harness, "Layout arranger…");
+    // A track alone: the score shows it, and it can differ in one section.
+    let list = harness.get_all_by_label_contains("5. ").next().unwrap();
+    list.click();
+    harness.run();
+    let track = harness.state().document().unwrap().editor().cursor().track;
+    assert_eq!(track, TrackIndex::new(4));
+    click(&mut harness, "Solo (bar 6): bars per line");
+    harness.get_by_label("2").click_accesskit();
+    harness.run();
+    let after = song(&harness);
+    let bars = |scope| -> Vec<Option<u8>> {
+        let sections = after.arranged_sections(scope);
+        sections.iter().map(|own| own.bars).collect()
+    };
+    // The song has a section of its own between the two.
+    assert_eq!(bars(LineScope::Track(track)), [Some(4), Some(4), Some(2)]);
+    assert_eq!(bars(LineScope::Song), [Some(4); 3]);
+    // The section's name leads to it.
+    click(&mut harness, "Solo bar 6");
+    let cursor = harness.state().document().unwrap().editor().cursor();
+    assert_eq!((cursor.track, cursor.measure.get()), (track, 5));
+    click(&mut harness, "Follow Global");
+    assert!(song(&harness).line_rules(LineScope::Track(track)).is_none());
 }

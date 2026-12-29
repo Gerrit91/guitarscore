@@ -695,6 +695,15 @@ fn click(harness: &mut Harness<'static, GuitarScoreApp>, label: &str) {
     harness.run();
 }
 
+/// Clicks a track's box in the score views window; the list beside it has its name too.
+fn tick(harness: &mut Harness<'static, GuitarScoreApp>, label: &str) {
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::CheckBox, label)
+        // Also where the list has to be scrolled.
+        .click_accesskit();
+    harness.run();
+}
+
 #[test]
 fn a_score_view_is_built_in_its_dialog_and_shown() {
     let _gpu = common::lock_gpu();
@@ -705,9 +714,9 @@ fn a_score_view_is_built_in_its_dialog_and_shown() {
     click(&mut harness, "New view");
     assert_eq!(view_tracks(&harness), [vec![0, 1, 2, 3, 4, 5]]);
     // Three guitars out, the drums above the bass: the score follows each step.
-    click(&mut harness, "2. Rhythm Guitar");
-    click(&mut harness, "3. Crunch Guitar");
-    click(&mut harness, "4. Crunch Guitar");
+    tick(&mut harness, "2. Rhythm Guitar");
+    tick(&mut harness, "3. Crunch Guitar");
+    tick(&mut harness, "4. Crunch Guitar");
     assert_eq!(view_tracks(&harness), [vec![0, 4, 5]]);
     click(&mut harness, "Move 6. Drumkit up");
     assert_eq!(view_tracks(&harness), [vec![0, 5, 4]]);
@@ -741,7 +750,7 @@ fn a_score_view_is_built_in_its_dialog_and_shown() {
         .expect("the dialog's entry")
         .click();
     harness.run();
-    click(&mut harness, "6. Drumkit");
+    tick(&mut harness, "6. Drumkit");
     let shown: Vec<bool> = harness
         .state()
         .document()

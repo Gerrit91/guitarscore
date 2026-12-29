@@ -350,7 +350,7 @@ impl GuitarScoreApp {
             .get(self.active)
             .is_some_and(|tab| !tab.is_diff() && !tab.is_merge() && !tab.document.is_read_only());
         let mut close = false;
-        let mut chosen_music = None;
+        let mut chosen = super::settings_page::PageAnswer::default();
         // Where its usual size does not fit (a phone), it covers the screen (in the
         // practice view always, the drawer floating over it) and is neither moved nor
         // resized. Its content keeps the window's width, centred, and its bottom stays
@@ -404,7 +404,7 @@ impl GuitarScoreApp {
                 let tab = window.tab;
                 if tab == SettingsTab::Page {
                     let has_song = self.document().is_some();
-                    chosen_music = page_tab(
+                    chosen = page_tab(
                         ui,
                         &mut window.page,
                         &mut window.lines,
@@ -455,11 +455,12 @@ impl GuitarScoreApp {
         if window.tab != SettingsTab::Audio || !window.show_inputs {
             window.inputs.stop();
         }
-        if let Some(music) = chosen_music {
+        if let Some(music) = chosen.music {
             self.set_music_font(music);
         }
         // A number changes with every pixel of a drag and every digit typed: the song takes
         // it when it is let go or its field is left, as one undo step.
+        close |= chosen.arrange;
         let settled = close || !(ctx.egui_is_using_pointer() || ctx.text_edit_focused());
         if editable {
             self.apply_song_settings(&mut window, settled);
@@ -468,6 +469,9 @@ impl GuitarScoreApp {
             self.save_settings();
         } else {
             self.settings_window = Some(window);
+        }
+        if chosen.arrange {
+            self.open_layout_arranger();
         }
     }
 
