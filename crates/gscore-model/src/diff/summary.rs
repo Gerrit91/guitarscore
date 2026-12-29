@@ -1,10 +1,10 @@
 //! Layout, score view, media and file metadata summaries.
 
-use crate::Song;
 use crate::compare::shorten;
 use crate::diff::Summary;
 use crate::page::{BarNumbers, PageSetup, PaperSize, SystemBreak, TabRhythm};
 use crate::position::MeasureIndex;
+use crate::{LineBase, LineScope, Song};
 
 use super::{BarAlignment, describe, media};
 
@@ -178,6 +178,7 @@ fn layout_text(song: &Song) -> String {
             song_widths.join(", ")
         }
     ));
+    parts.extend(line_rules_text(song));
     for track in song.tracks() {
         let bars_per_line = track
             .bars_per_system()
@@ -226,6 +227,76 @@ fn layout_text(song: &Song) -> String {
         ));
     }
     parts.join("; ")
+}
+
+/// The rules of the song's and its sections' lines, if there are any.
+fn line_rules_text(song: &Song) -> Option<String> {
+    let text = |rules: crate::LineRules| {
+        let bars = rules.bars.map(|bars| {
+            let bars = crate::line_rule_ids::bars_id(bars);
+            format!("{bars} bars per line")
+        });
+        let grid = rules
+            .even_grid
+            .map(|on| format!("even grid {}", on_off(on)));
+        let start = rules
+            .start
+            .map(|start| format!("starts: {}", crate::line_rule_ids::start_id(start)));
+        let last = rules
+            .last
+            .map(|last| format!("last line: {}", crate::line_rule_ids::last_id(last)));
+        let said: Vec<String> = [bars, grid, start, last].into_iter().flatten().collect();
+        if said.is_empty() {
+            "as usual".to_owned()
+        } else {
+            said.join(", ")
+        }
+    };
+    let views = song.score_views();
+    let mut said = Vec::new();
+    for scope in [LineScope::Song].into_iter().chain(song.line_views()) {
+        let base = match (scope, song.line_base(scope)) {
+            (LineScope::Song, _)
+            | (LineScope::Track(_), LineBase::Auto)
+            | (LineScope::View(_), LineBase::Song) => None,
+            (_, LineBase::Auto) => Some("nothing".to_owned()),
+            (_, LineBase::Song) => Some("all tracks".to_owned()),
+            (_, LineBase::View(view)) => {
+                let name = views.get(view).map_or("", |view| view.name.as_str());
+                Some(format!("view \"{}\"", shorten(name)))
+            }
+        };
+        let whole = match song.line_rules(scope) {
+            Some(whole) => whole,
+            None if base.is_some() => crate::LineRules::default(),
+            None => continue,
+        };
+        let name = match scope {
+            LineScope::Song => "song".to_owned(),
+            LineScope::Track(track) => format!("track {}", track.get().saturating_add(1)),
+            LineScope::View(view) => {
+                let name = views.get(view).map_or("", |view| view.name.as_str());
+                format!("view \"{}\"", shorten(name))
+            }
+        };
+        let mut rules = vec![format!("{name} {}", text(whole))];
+        rules.extend(base.map(|base| format!("based on {base}")));
+        for index in 0..song.measure_count() {
+            let at = MeasureIndex::new(index);
+            let own = song.section_line_rules(scope, at).unwrap_or_default();
+            if own != crate::LineRules::default() {
+                let title = song.section(at).map_or_else(String::new, |own| own.title);
+                rules.push(format!("\"{}\" {}", shorten(&title), text(own)));
+            }
+            rules.extend(song.hand_lines(scope, at).into_iter().map(|(line, bars)| {
+                let line = line.saturating_add(1);
+                let bar = index.saturating_add(1);
+                format!("line {line} from bar {bar}: {bars} bars")
+            }));
+        }
+        said.push(rules.join("; "));
+    }
+    (!said.is_empty()).then(|| format!("lines arranged: {}", said.join("; ")))
 }
 
 /// Score views in one canonical line.

@@ -294,6 +294,7 @@ fn sections(
                     label: &line.title,
                     detail: Some(&line.bars),
                     swatch: Some(line.color),
+                    symbol: None,
                     selected,
                     draggable: true,
                     accessible: &accessible,

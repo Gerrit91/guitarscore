@@ -1019,6 +1019,7 @@ pub(super) fn strike_table(ui: &mut egui::Ui, kind: StringKind, sound: &mut Stri
                     label,
                     detail: Some(detail),
                     swatch: None,
+                    symbol: None,
                     selected: *style == current,
                     draggable: false,
                     accessible: label,

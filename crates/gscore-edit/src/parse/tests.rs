@@ -569,6 +569,10 @@ fn bad_lines_are_errors_with_useful_messages() {
         ),
         ("set_system_break break=line", "missing parameter"),
         ("set_bars_per_system bars=0", "1 to 32, or auto"),
+        ("set_line_rules bars=0", "1 to 32, or auto"),
+        ("set_line_rules start=here", "flow, line or page"),
+        ("set_line_rules last=x", "auto, stretch, join or short"),
+        ("set_line_rules for=track0", "a track (track1)"),
         ("set_bars_per_system bars=40", "1 to 32, or auto"),
         ("set_tempo tempo=0", "1 to 1000"),
         ("set_tempo tempo=1001", "1 to 1000"),
@@ -816,6 +820,60 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             on: false,
         },
         Command::SetBarsPerSystem { track, bars: None },
+        Command::SetLineRules {
+            scope: LineScope::View(0),
+            rules: None,
+        },
+        Command::SetLineRules {
+            scope: LineScope::View(2),
+            rules: Some(LineRules::default()),
+        },
+        Command::SetLineRules {
+            scope: LineScope::Song,
+            rules: Some(LineRules {
+                bars: Some(gscore_model::LineBars::Number(4)),
+                even_grid: Some(true),
+                start: Some(gscore_model::SectionStart::Page),
+                last: Some(gscore_model::LastLine::Join),
+            }),
+        },
+        Command::SetLineBase {
+            scope: LineScope::Track(track),
+            base: LineBase::Song,
+        },
+        Command::SetLineBase {
+            scope: LineScope::View(2),
+            base: LineBase::View(0),
+        },
+        Command::SetLineBase {
+            scope: LineScope::View(2),
+            base: LineBase::Auto,
+        },
+        Command::SetSectionLineRules {
+            scope: LineScope::Track(track),
+            measure: MeasureIndex::new(4),
+            rules: LineRules {
+                bars: Some(gscore_model::LineBars::Auto),
+                even_grid: Some(false),
+                start: Some(gscore_model::SectionStart::FlowsOn),
+                last: Some(gscore_model::LastLine::Short),
+            },
+        },
+        Command::SetLineBars {
+            scope: LineScope::View(1),
+            measure: MeasureIndex::new(4),
+            line: 2,
+            bars: Some(5),
+        },
+        Command::SetLineBars {
+            scope: LineScope::Song,
+            measure: MeasureIndex::new(0),
+            line: 0,
+            bars: None,
+        },
+        Command::TakeFileLines {
+            scope: LineScope::Track(track),
+        },
         Command::SetBeatRest { at: at(0, 1, 0, 2) },
         Command::PasteTie {
             at: at(0, 2, 0, 3),

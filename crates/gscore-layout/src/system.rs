@@ -4,7 +4,7 @@ use std::ops::Range;
 
 /// Below this fill ratio the last system keeps its natural width instead of being stretched
 /// to the full line.
-const LAST_SYSTEM_STRETCH_FROM: f32 = 0.75;
+pub(crate) const LAST_SYSTEM_STRETCH_FROM: f32 = 0.75;
 /// How far a line may squeeze its measures to take one more: the room each column has
 /// beyond what its notes need shrinks to this share at most (Guitar Pro squeezes lines
 /// too, rather than leaving a bar alone on the next).
@@ -25,7 +25,7 @@ pub(crate) struct MeasureWidth {
 }
 
 impl MeasureWidth {
-    fn natural(&self) -> f32 {
+    pub(crate) fn natural(&self) -> f32 {
         self.fixed + self.stretchable
     }
 
@@ -36,7 +36,7 @@ impl MeasureWidth {
 
     /// The factor that keeps it within `room`: when even its floor is too wide, below 0,
     /// which closes up the notes beyond what they need (crowded is better than cut off).
-    fn whole_on(&self, room: f32) -> f32 {
+    pub(crate) fn whole_on(&self, room: f32) -> f32 {
         let excess = self.natural() - room;
         let beyond = self.stretchable - self.tightest;
         let factor = if excess <= beyond {
@@ -52,7 +52,7 @@ impl MeasureWidth {
     }
 
     /// The width squeezed as far as a line may.
-    fn narrowest(&self) -> f32 {
+    pub(crate) fn narrowest(&self) -> f32 {
         self.natural() - self.squeezable() * (1.0 - MIN_SQUEEZE)
     }
 }
@@ -66,6 +66,9 @@ pub(crate) struct SystemPlan {
     /// (only the room beyond each column's floor shrinks, by this factor; below 0 the
     /// floors do, see [`MeasureWidth::whole_on`]).
     pub(crate) stretch: f32,
+    /// The factors of its measures one by one where they differ (an even grid); `stretch` is
+    /// the least of them. Otherwise empty.
+    pub(crate) each: Vec<f32>,
 }
 
 /// Where lines must or may break, besides the width.
@@ -101,6 +104,7 @@ pub(crate) fn break_systems(
         return vec![SystemPlan {
             measures: 0..widths.len(),
             stretch: 1.0,
+            each: Vec::new(),
         }];
     }
     let mut plans = Vec::new();
@@ -152,14 +156,18 @@ pub(crate) fn break_systems(
             } else {
                 justify(line_width - fixed, stretchable)
             };
-            SystemPlan { measures, stretch }
+            SystemPlan {
+                measures,
+                stretch,
+                each: Vec::new(),
+            }
         })
         .collect()
 }
 
 /// The factor that makes `stretchable` fill `room`; never below 1 (an overfull line keeps
 /// its natural width) and 1 for nonsense input.
-fn justify(room: f32, stretchable: f32) -> f32 {
+pub(crate) fn justify(room: f32, stretchable: f32) -> f32 {
     let factor = room / stretchable;
     if factor.is_finite() && factor > 1.0 {
         factor

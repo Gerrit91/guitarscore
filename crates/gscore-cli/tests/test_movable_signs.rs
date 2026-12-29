@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use gscore_edit::TabEditor;
 use gscore_layout::{Fonts, Layout, LayoutOptions, MovableMark, Point, ScoreMarkKind};
 use gscore_model::testing::GUITAR_6;
-use gscore_model::{MarkKind, SystemBreak, TrackIndex};
+use gscore_model::{MarkKind, TrackIndex};
 
 const TRACK: TrackIndex = TrackIndex::new(0);
 
@@ -130,7 +130,9 @@ fn a_barre_over_a_line_break_is_one_mark_on_each_line() {
         barre.unwrap().at.measure
     };
     let next = gscore_model::MeasureIndex::new(bar.get() + 1);
-    for (kind, marks) in [(SystemBreak::None, 1), (SystemBreak::Line, 2)] {
+    // Counted from the verse, which starts a line at the second bar.
+    let ends = u8::try_from(next.get() - 1).unwrap();
+    for (first_line, marks) in [(None, 1), (Some(ends), 2)] {
         let mut song = editor.song().clone();
         // Narrow enough that all bars up to the barre's end share a line.
         for measure in (0..=next.get()).map(gscore_model::MeasureIndex::new) {
@@ -138,8 +140,10 @@ fn a_barre_over_a_line_break_is_one_mark_on_each_line() {
                 .set_measure_scale(gscore_model::ScaleScope::Song, measure, Some(0.5))
                 .unwrap();
         }
-        let _ = song.set_system_break(TRACK, next, kind).unwrap();
+        let first = gscore_model::MeasureIndex::new(1);
+        let track = gscore_model::LineScope::Track(TRACK);
+        let _ = song.set_line_bars(track, first, 0, first_line).unwrap();
         editor = TabEditor::new(song, TRACK);
-        assert_eq!(count(&editor), marks, "{kind:?}");
+        assert_eq!(count(&editor), marks, "{first_line:?}");
     }
 }

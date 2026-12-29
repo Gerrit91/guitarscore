@@ -68,8 +68,112 @@ pub(in crate::app) const SLASH_FACE: Face<'static> = Face::Glyph {
     baseline: 0.0,
 };
 
+/// What the staff switches of a track start from.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::app) struct StaffChoice {
+    pub(in crate::app) staves: TrackStaves,
+    pub(in crate::app) percussion: bool,
+    /// Whether notation can be written: it needs pitches (a tuning, or a voice's stand-in
+    /// strings); slash notation does not.
+    pub(in crate::app) has_pitches: bool,
+}
+
+/// How a tile is drawn, see [`tiles::tile`].
+type DrawTile = fn(&mut egui::Ui, Face<'_>, bool, bool, &str, &str) -> egui::Response;
+
 /// Three independent switches — standard notation, tablature and slash notation — with at
-/// least one always on. Returns whether the track's properties are asked for.
+/// least one always on. `of` says whose they are, where there are several (" of ..."). Returns
+/// the new choice.
+pub(in crate::app) fn staff_tiles(
+    ui: &mut egui::Ui,
+    tile: DrawTile,
+    choice: StaffChoice,
+    of: &str,
+) -> Option<TrackStaves> {
+    let staves = choice.staves;
+    ui.spacing_mut().item_spacing.x = 2.0;
+    // A drum kit is always written on a percussion staff (its tile is on and fixed); its
+    // one choice is the drum tab below it, which shows each hit's MIDI drum note.
+    if choice.percussion {
+        let on = staves.tablature();
+        tile(
+            ui,
+            PERCUSSION_FACE,
+            true,
+            false,
+            &format!("Percussion staff{of}"),
+            "The percussion staff\nA drum kit is always written on it",
+        );
+        let response = tile(
+            ui,
+            TABLATURE_FACE,
+            on,
+            true,
+            &format!("Drum tablature{of}"),
+            "Show a tablature below the percussion staff: each hit's MIDI drum note on the line \
+             of the kit it is stored on",
+        );
+        // The percussion staff always shows, so the notation switch stays on with the tab off
+        // (a track must keep one staff).
+        let next = if on {
+            TrackStaves::NOTATION_ONLY
+        } else {
+            staves.with_tablature(true)
+        };
+        return (response.clicked() && next != staves).then_some(next);
+    }
+    let count = staves.count();
+    let mut chosen = None;
+    for (staff, face, label, tip, on, possible) in [
+        (
+            Staff::Notation,
+            NOTATION_FACE,
+            "Standard notation",
+            "Show standard notation",
+            staves.notation(),
+            choice.has_pitches,
+        ),
+        (
+            Staff::Tablature,
+            TABLATURE_FACE,
+            "Tablature",
+            "Show the tablature",
+            staves.tablature(),
+            true,
+        ),
+        (
+            Staff::Slash,
+            SLASH_FACE,
+            "Slash notation",
+            "Show rhythm slashes instead of pitches",
+            staves.slash(),
+            true,
+        ),
+    ] {
+        let last_one = on && count == 1;
+        let enabled = possible && !last_one;
+        let tip = if last_one {
+            format!("{tip}\nAt least one staff must stay on")
+        } else if !possible {
+            format!("{tip}\nThis track has no tuning to write notes from")
+        } else {
+            tip.to_owned()
+        };
+        let response = tile(ui, face, on, enabled, &format!("{label}{of}"), &tip);
+        if response.clicked() && enabled {
+            let next = match staff {
+                Staff::Notation => staves.with_notation(!on),
+                Staff::Tablature => staves.with_tablature(!on),
+                Staff::Slash => staves.with_slash(!on),
+            };
+            chosen = (next != staves).then_some(next);
+        }
+    }
+    chosen
+}
+
+/// The track's staves (see [`staff_tiles`]). Returns whether the track's properties are asked
+/// for.
 pub(super) fn staves(
     ui: &mut egui::Ui,
     index: usize,
@@ -78,112 +182,19 @@ pub(super) fn staves(
 ) -> bool {
     let mut properties = false;
     ui.add_space(4.0);
-    // A drum kit is always written on a percussion staff (its tile is on and fixed); its
-    // one choice is the drum tab below it, which shows each hit's MIDI drum note.
-    if snapshot.percussion {
-        let staves = snapshot.staves;
-        let on = staves.tablature();
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            // The percussion staff, like a guitar's notation tile; a kit always shows it.
-            tiles::tile(
-                ui,
-                PERCUSSION_FACE,
-                true,
-                false,
-                "Percussion staff",
-                "The percussion staff\nA drum kit is always written on it",
-            );
-            let response = tiles::tile(
-                ui,
-                TABLATURE_FACE,
-                on,
-                true,
-                "Drum tablature",
-                "Show a tablature below the percussion staff: each hit's MIDI drum note on \
-                 the line of the kit it is stored on",
-            );
-            if response.clicked() {
-                // The percussion staff always shows, so the notation switch stays on with
-                // the tab off (a track must keep one staff).
-                let next = if on {
-                    TrackStaves::NOTATION_ONLY
-                } else {
-                    staves.with_tablature(true)
-                };
-                if next != staves {
-                    commands.push((
-                        Command::SetTrackStaves {
-                            track: TrackIndex::new(index),
-                            staves: next,
-                        },
-                        false,
-                    ));
-                }
-            }
-        });
-        return false;
-    }
-    // Notation needs pitches (a tuning, or a voice's stand-in strings); slash notation
-    // does not.
-    let notation_possible = snapshot.has_pitches;
     let staves = snapshot.staves;
-    let count = staves.count();
-    let track = TrackIndex::new(index);
+    let choice = StaffChoice {
+        staves,
+        percussion: snapshot.percussion,
+        has_pitches: snapshot.has_pitches,
+    };
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for (staff, face, label, tip, on, possible) in [
-            (
-                Staff::Notation,
-                NOTATION_FACE,
-                "Standard notation",
-                "Show standard notation",
-                staves.notation(),
-                notation_possible,
-            ),
-            (
-                Staff::Tablature,
-                TABLATURE_FACE,
-                "Tablature",
-                "Show the tablature",
-                staves.tablature(),
-                true,
-            ),
-            (
-                Staff::Slash,
-                SLASH_FACE,
-                "Slash notation",
-                "Show rhythm slashes instead of pitches",
-                staves.slash(),
-                true,
-            ),
-        ] {
-            let last_one = on && count == 1;
-            let enabled = possible && !last_one;
-            let tip = if last_one {
-                format!("{tip}\nAt least one staff must stay on")
-            } else if !possible {
-                format!("{tip}\nThis track has no tuning to write notes from")
-            } else {
-                tip.to_owned()
-            };
-            let response = tiles::tile(ui, face, on, enabled, label, &tip);
-            if response.clicked() && enabled {
-                let next = match staff {
-                    Staff::Notation => staves.with_notation(!on),
-                    Staff::Tablature => staves.with_tablature(!on),
-                    Staff::Slash => staves.with_slash(!on),
-                };
-                if next != staves {
-                    commands.push((
-                        Command::SetTrackStaves {
-                            track,
-                            staves: next,
-                        },
-                        false,
-                    ));
-                }
-            }
+        if let Some(staves) = staff_tiles(ui, tiles::tile, choice, "") {
+            let track = TrackIndex::new(index);
+            commands.push((Command::SetTrackStaves { track, staves }, false));
+        }
+        if snapshot.percussion {
+            return;
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // Only where the staff shows other notes than the ones that sound.

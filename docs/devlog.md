@@ -13201,3 +13201,61 @@ batch so one undo restores the selection's marks.
   its own. `every_sign.txt` has one of each sign; a test moves every one of them alone.
 - Bars per line: the number for a whole track is called a maximum, and the window says when it
   changes nothing.
+
+## 2026-12-29 — Layout arranger, first version
+
+- `LineRules` on the song and on each section's marker, commands `set_line_rules` and
+  `set_section_line_rules`, saved in the notes' block (`SongState::lines`), in diffs, merges and
+  share links. `gscore-layout/src/arrange.rs` works the lines out; `Layout::crowded` names bars
+  with too little room.
+- The window (Tools › Layout arranger…, command palette) changes the score at once.
+- `gscore-cli render` shows arranged lines and marks moved by hand.
+- Found by the random print test: a flag on the parenthesis of a ghost note, and the first
+  voice's dots under the second voice's heads. Both fixed.
+- Open: with more random songs (`SEEDS=12`) older faults show, see the backlog.
+
+## 2026-12-29 — Layout arranger, second version
+
+- One window for score views and lines, *Views and layouts*: all tracks, score views and single
+  tracks, with the tabs Layout and Tracks, in tables, resizable. Opened from the eye button, the
+  View menu, the page layout settings and the command palette; no longer in the Tools menu.
+- Score views inherit the layout of all tracks, a track alone has its own
+  (`LineScope::inherits`).
+- Crowded bars are listed below their row, a click away, with *Make it fit*
+  (`Document::fitting_rules` tries real layouts).
+- Switched-off icon buttons say on hover what they do and why they are off, here and in the grid's
+  header, the merge view, the tone window and the tunings.
+- Rules per view (`LineScope`, `for=` in the two commands). A track's go by its key, a score
+  view's by a new key of its own, so they follow both. Merged view by view.
+- `LastLine` and its automatic rule: a few leftover bars join the line before.
+- `LayoutOptions::line_scope` says whose rules hold; without it the number of tracks decides.
+
+## 2026-12-29 — Layout arranger: always on, lines by hand, lines from Guitar Pro
+
+- The layout always applies; the switch "Arrange the lines by this layout" is gone, and with it
+  line breaks by hand and the bars per line window. Page breaks stay.
+- `set_line_bars` gives one line of a section its own number of bars, per view. Design mode: `+`
+  is now one bar more on the line and `-` one fewer, orange once changed. The table lists these
+  lines below their section, each with a trash can.
+- `take_file_lines` takes a file's lines over, exactly as they are in every test file. Offered by a
+  button and, once, in the bell; not for Guitar Pro's untouched 3 and 4 bars per line.
+- A song that fills only one line on *auto* is not stretched over the page. A bar number keeps
+  clear of a bend's arrowhead at the end of the bar before.
+- Open: writing the lines into Guitar Pro's own fields.
+
+What a view's layout is based on is a choice of its own (`set_line_base for=view2 base=view1`): nothing,
+all tracks or a score view. A duplicated view is based on its original, and
+the arrow in a view's row takes out everything set for it; rules put back by hand leave nothing
+behind. The page break tile is a switch without a window; page breaks are listed among the changes by
+hand, and with several tracks shown one goes from all of them. Crowded notes are orange in the
+score while lines are arranged.
+
+Crowded is now judged by the real gap between neighboring notes, not by how much a line is
+squeezed: `Layout::crowded_notes` names the places where they touch, and only those are orange and
+only their bars are listed. *Make it fit* follows, so it allows more bars on a line than before.
+The list of views shows a track's color and instrument instead of its number.
+A click on crowded bars shows the whole line above the window, not only the cursor's staff. The
+staves of a view's tracks are switched with the track panel's tiles.
+The layout's section names have more room and end in "…" where they are too long, as all text in
+the app's tables. The window says that single lines are changed in the design mode, and what that
+means when the tab is edited later.

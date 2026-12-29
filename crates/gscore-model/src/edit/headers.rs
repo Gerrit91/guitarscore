@@ -388,6 +388,16 @@ impl Song {
                     color: i32::try_from(color.rgb()).unwrap_or(0),
                     // A renamed section keeps its letter.
                     letter: previous.as_ref().and_then(|marker| marker.letter.clone()),
+                    // So does what its lines look like.
+                    line_rules: previous
+                        .as_ref()
+                        .map_or_else(Default::default, |marker| marker.line_rules),
+                    view_line_rules: previous
+                        .as_ref()
+                        .map_or_else(Vec::new, |marker| marker.view_line_rules.clone()),
+                    hand_lines: previous
+                        .as_ref()
+                        .map_or_else(Vec::new, |marker| marker.hand_lines.clone()),
                 })
             };
             Ok(Change {

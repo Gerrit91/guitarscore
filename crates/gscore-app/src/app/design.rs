@@ -11,8 +11,8 @@ use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use gscore_edit::{Command, MarkMove};
 use gscore_layout::{ColorToken, MarkEnd, MeasurePlace, MovableMark, Places, Point, Theme};
 use gscore_model::{
-    BeatMark, BeatPosition, DESIGN_SCALE_RANGE, MarkKind, MeasureIndex, Song, StaffIndex,
-    TabRhythm, TrackIndex,
+    BeatMark, BeatPosition, DESIGN_SCALE_RANGE, LineScope, MarkKind, MeasureIndex, Song,
+    StaffIndex, TabRhythm, TrackIndex,
 };
 
 use crate::canvas::POINTS_PER_SPACE;
@@ -21,12 +21,9 @@ use crate::canvas::POINTS_PER_SPACE;
 const HANDLE_RISE: f32 = 1.6;
 /// The snap distance of the alignment guide, in points.
 const SNAP: f32 = 8.0;
-/// How much one press of `+` or `-` widens or narrows a bar, as a share of its width.
-const WIDTH_STEP: f32 = 0.1;
-
 /// The color of everything changed by hand: a mark's frame, a beat's and a barline's handle.
 /// What stands where the layout puts it is in the theme's blue.
-const CHANGED: Color32 = Color32::from_rgb(232, 130, 20);
+pub(super) const CHANGED: Color32 = Color32::from_rgb(232, 130, 20);
 
 /// The menu entry and the tooltip of what was moved by hand.
 const RESET_PLACE: &str = "Reset to its usual place";
@@ -100,6 +97,10 @@ pub(super) struct Overlay<'a> {
     /// The track whose bar width changes; `None` when several tracks are shown, where the
     /// bars are the song's and every track follows them.
     pub(super) scope: Option<TrackIndex>,
+    /// The lines as they were worked out, on pages.
+    pub(super) lines: &'a [gscore_layout::ArrangedLine],
+    /// Whose lines these are.
+    pub(super) lines_of: LineScope,
     /// The marks on the page that can be moved, of every track shown.
     pub(super) movable: &'a [MovableMark],
     /// Whether the staff's tablature carries the rhythm.
@@ -237,6 +238,18 @@ pub(super) fn overlay(
         }
     }
 
+    let mark_boxes: Vec<Rect> = design
+        .movable
+        .iter()
+        .map(|mark| {
+            let end = Point::new(
+                mark.rect.origin.x + mark.rect.width,
+                mark.rect.origin.y + mark.rect.height,
+            );
+            Rect::from_two_pos(to_screen(mark.rect.origin), to_screen(end))
+        })
+        .filter(|own| own.intersects(visible))
+        .collect();
     let mut stems_shown = false;
     for (system_index, system) in places.systems.iter().enumerate() {
         let measures: Vec<&MeasurePlace> = places
@@ -272,10 +285,12 @@ pub(super) fn overlay(
                     .drag
                     .as_ref()
                     .is_some_and(|drag| drag.handle == handle);
-                let rect = Rect::from_center_size(
-                    Pos2::new(screen_x, top - HANDLE_RISE * scale),
-                    Vec2::new(16.0, 20.0),
-                );
+                let tip = Pos2::new(screen_x, top - HANDLE_RISE * scale);
+                let mut rect = Rect::from_center_size(tip, Vec2::new(16.0, 20.0));
+                // Beside a mark only the triangle itself, so that both can be taken.
+                if mark_boxes.iter().any(|own| own.intersects(rect)) {
+                    rect = Rect::from_min_max(tip - Vec2::new(5.0, 8.0), tip + Vec2::new(5.0, 0.0));
+                }
                 let id = ui.scope_id().with(("design_handle", handle_key(handle)));
                 let response = ui.interact(rect, id, Sense::click_and_drag());
                 let label = match handle {
@@ -369,43 +384,66 @@ pub(super) fn overlay(
             stem_buttons(ui, painter, theme, design, system_index, top, commands);
         }
 
-        // The buttons at the end of the line: wider (fewer bars), narrower (more bars), and
-        // reset.
+        // The buttons at the end of the line: one bar more, one fewer, and reset.
         // Stacked above the handles at the line's right end, inside the page's margin (a
         // row of them would run off the paper and out of reach).
         let end = Pos2::new(right + 9.0, top - HANDLE_RISE * scale - 20.0);
+        let line = design
+            .lines
+            .iter()
+            .find(|line| line.measures.contains(&first.measure.get()));
         for (index, label) in ["+", "-", "x"].iter().enumerate() {
+            // On the screen the lines are as wide as the window: nothing to set.
+            if line.is_none() && *label != "x" {
+                continue;
+            }
             #[allow(clippy::cast_precision_loss)]
             let offset = index as f32 * 17.0;
             let rect = Rect::from_center_size(end - Vec2::new(0.0, offset), Vec2::new(16.0, 16.0));
             let id = ui.scope_id().with(("design_button", system_index, index));
             let response = ui.interact(rect, id, Sense::click());
             let description = match *label {
-                "+" => "Widen the line's bars",
-                "-" => "Narrow the line's bars",
+                "+" => "One bar more on this line",
+                "-" => "One bar fewer on this line",
                 _ => "Reset the line's layout",
             };
+            let wanted = line.and_then(|line| match *label {
+                "+" => more_bars(design, line, true),
+                "-" => more_bars(design, line, false),
+                _ => None,
+            });
+            let on = wanted.is_some() || *label == "x";
             let hint = match *label {
-                "+" => "The line's last bar goes to the next line",
-                "-" => "The next line's first bar comes up into this line",
-                _ => "Bar widths, moved beats and moved marks of this line go back to normal",
+                "+" if !on => "Its section or the page ends here",
+                "-" if !on => "It has only one bar",
+                "+" => "The next line's first bar comes up into this line",
+                "-" => "This line's last bar goes to the next line",
+                _ => {
+                    "The number of bars, bar widths, moved beats and moved marks of this line go \
+                     back to normal"
+                }
             };
-            response
-                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, description));
-            if response.hovered() {
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, description));
+            if response.hovered() && on {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
+            let by_hand = line.is_some_and(|line| line.by_hand);
+            let fill = if by_hand { CHANGED } else { handle_color };
             painter.rect_filled(
                 rect,
                 3.0,
-                canvas_color(theme.color(ColorToken::Cursor)).gamma_multiply(0.18),
+                fill.gamma_multiply(if by_hand { 0.45 } else { 0.18 }),
             );
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
                 *label,
                 egui::FontId::proportional(12.0),
-                canvas_color(theme.color(ColorToken::Notation)),
+                canvas_color(theme.color(ColorToken::Notation)).gamma_multiply(if on {
+                    1.0
+                } else {
+                    0.35
+                }),
             );
             let clicked = response.clicked();
             response.on_hover_ui(|ui| {
@@ -417,69 +455,52 @@ pub(super) fn overlay(
             }
             let list: Vec<MeasureIndex> = measures.iter().map(|measure| measure.measure).collect();
             match *label {
-                // One bar fewer: the line ends at its last bar (the rest flow on, and
-                // the line stretches its remaining bars). A one-bar line stays as it is.
-                "+" => {
-                    if list.len() > 1
-                        && let Some(last) = list.last().copied()
-                    {
-                        commands.push(Command::SetSystemBreak {
-                            track: design.track,
-                            measure: last,
-                            kind: gscore_model::SystemBreak::Line,
-                        });
-                    }
-                }
-                // One bar more: the next line gives its first bar back when a break holds
-                // it; otherwise the bars make room for it until it fits.
-                "-" => {
-                    let next = list
-                        .last()
-                        .map(|last| MeasureIndex::new(last.get().saturating_add(1)));
-                    // A break is the track's own in a single-track view; with several
-                    // tracks it is the song's (Guitar Pro's multitrack layout).
-                    let forced = next.is_some_and(|measure| {
-                        let own = design
-                            .song
-                            .track(design.track)
-                            .and_then(|track| track.measure(measure))
-                            .is_some_and(|measure| {
-                                use gscore_model::SystemBreak::{Line, Page};
-                                let own = measure.system_break();
-                                own == Page || (own == Line && design.scope.is_some())
-                            });
-                        let score = design.scope.is_none()
-                            && design
-                                .song
-                                .score_line_breaks()
-                                .get(measure.get())
-                                .copied()
-                                .unwrap_or(false);
-                        own || score
-                    });
-                    match next {
-                        Some(measure) if forced => commands.push(Command::SetSystemBreak {
-                            track: design.track,
-                            measure,
-                            kind: gscore_model::SystemBreak::None,
-                        }),
-                        _ => {
-                            for measure in list {
-                                let percent = design.percent_of(measure) * (1.0 - WIDTH_STEP);
-                                commands.push(design.scale_command(measure, percent));
-                            }
-                        }
-                    }
-                }
+                "+" | "-" => commands.extend(wanted),
                 _ => {
                     commands.extend(reset_commands(design, &list));
                     let own = |mark: &&MovableMark| mark.moved && list.contains(&mark.at.measure);
                     let moved = design.movable.iter().filter(own);
                     commands.extend(moved.map(put_back));
+                    let own = line.filter(|line| line.by_hand);
+                    commands.extend(own.map(|line| Command::SetLineBars {
+                        scope: design.lines_of,
+                        measure: line.section,
+                        line: line.line,
+                        bars: None,
+                    }));
                 }
             }
         }
     }
+}
+
+/// The command that gives `line` one bar more or fewer than it has, if it can.
+fn more_bars(
+    design: &Overlay<'_>,
+    line: &gscore_layout::ArrangedLine,
+    more: bool,
+) -> Option<Command> {
+    let has = line.measures.len();
+    let wanted = if more {
+        // A line ends with its section, and where a page is made to start.
+        let next = line.measures.end;
+        let goes_on = design
+            .lines
+            .iter()
+            .any(|own| own.measures.start == next && own.section == line.section);
+        let track = design.song.track(design.track);
+        let bar = track.and_then(|track| track.measure(MeasureIndex::new(next)));
+        let page = bar.is_some_and(|bar| bar.system_break() == gscore_model::SystemBreak::Page);
+        (goes_on && !page).then(|| has.saturating_add(1))
+    } else {
+        has.checked_sub(1).filter(|bars| *bars > 0)
+    };
+    Some(Command::SetLineBars {
+        scope: design.lines_of,
+        measure: line.section,
+        line: line.line,
+        bars: Some(u8::try_from(wanted?).ok()?),
+    })
 }
 
 /// The buttons beside the first tablature: one for each voice that plays in the track, for
@@ -1015,6 +1036,8 @@ mod tests {
             track: TrackIndex::new(0),
             staff: StaffIndex::new(0),
             scope: Some(TrackIndex::new(0)),
+            lines: &[],
+            lines_of: LineScope::Track(TrackIndex::new(0)),
             movable: &[],
             tab_stems: false,
         }

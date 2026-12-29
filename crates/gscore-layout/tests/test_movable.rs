@@ -8,8 +8,8 @@ use common::build::Build;
 use common::{TESTDATA, layout, open};
 use gscore_layout::{ColorToken, DrawOp, Layout, MarkEnd, MovableMark, Point, SystemPlace};
 use gscore_model::{
-    BeatEffect, BeatMark, MarkKind, MarkPlace, MeasureIndex, NoteEffect, ScaleScope, SlapKind,
-    SlideKind, Song, StaffLine, SystemBreak, TrackIndex, TrackStaves, testing::GUITAR_6,
+    BeatEffect, BeatMark, MarkKind, MarkPlace, NoteEffect, ScaleScope, SlapKind, SlideKind, Song,
+    StaffLine, TrackIndex, TrackStaves, testing::GUITAR_6,
 };
 
 fn holds(mark: &MovableMark, at: Point) -> bool {
@@ -196,11 +196,12 @@ fn a_moved_mark_never_leaves_its_bar() {
                 let put = layout(&song, track);
                 // Every bar on a line of its own, then all as before.
                 let mut other = song.clone();
-                for measure in (1..song.measure_count()).map(MeasureIndex::new) {
-                    let _ = other
-                        .set_system_break(TrackIndex::new(track), measure, SystemBreak::Line)
-                        .unwrap();
-                }
+                let one = gscore_model::LineRules {
+                    bars: Some(gscore_model::LineBars::Number(1)),
+                    ..gscore_model::LineRules::default()
+                };
+                let scope = gscore_model::LineScope::Track(TrackIndex::new(track));
+                let _ = other.set_line_rules(scope, Some(one)).unwrap();
                 for page in [&put, &layout(&other, track)] {
                     for mark in &page.movable {
                         let Some(bar) = page

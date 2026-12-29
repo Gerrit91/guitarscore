@@ -129,10 +129,6 @@ pub(super) struct PaletteSnapshot {
     /// click on it undoes that and brings their notes back.
     pub(super) rest_was_last: bool,
     pub(super) measure: MeasureIndex,
-    /// The most bars on one line of the pages shown.
-    pub(super) fullest_line: Option<usize>,
-    /// Several tracks are shown, whose lines are the song's.
-    pub(super) together: bool,
     pub(super) tempo: Option<u32>,
     pub(super) time_signature: Option<gscore_model::TimeSignature>,
     pub(super) key: Option<gscore_model::KeySignature>,
@@ -150,7 +146,6 @@ pub(super) struct PaletteSnapshot {
     pub(super) repeat: Repeat,
     pub(super) double_bar: bool,
     pub(super) system_break: SystemBreak,
-    pub(super) bars_per_system: Option<u8>,
     /// The measure's feel, and the fermata over the cursor's beat.
     pub(super) feel: Feel,
     pub(super) fermata: Option<Fermata>,
@@ -468,8 +463,6 @@ impl PaletteSnapshot {
             rest_beats,
             rest_was_last: false,
             measure,
-            fullest_line: None,
-            together: false,
             tempo: song
                 .tempo_change(measure)
                 .or_else(|| (measure.get() == 0).then(|| song.tempo())),
@@ -491,7 +484,6 @@ impl PaletteSnapshot {
             repeat: song.repeat(measure).unwrap_or_default(),
             double_bar: song.double_bar(measure).unwrap_or(false),
             system_break: measure_view.map_or(SystemBreak::None, |view| view.system_break()),
-            bars_per_system: track.and_then(|track| track.bars_per_system()),
             feel: song.feel(measure).unwrap_or_default(),
             fermata: song.fermata_at(measure, fermata_at),
             fermata_at,
@@ -549,8 +541,6 @@ impl PaletteSnapshot {
     /// The same with the staves the score of `tab` shows: a score view has its own.
     pub(super) fn in_score_of(mut self, tab: &super::tab::Tab) -> Self {
         let score = tab.shown_score(true);
-        self.together = score.tracks.len() > 1;
-        self.fullest_line = tab.fullest_line;
         let own = score.staves.iter().find(|(at, _)| *at == self.lyric_track);
         if let Some((at, staves)) = own
             && let Some(track) = tab.document.song().track(*at)
@@ -605,7 +595,6 @@ impl GuitarScoreApp {
             return;
         };
         let shown_tracks = tab.shown_tracks();
-        let several = shown_tracks.len() > 1;
         // The chosen voice's button in the cursor's color, where the page has it too.
         let told_apart = super::voices::told_apart(tab, &shown_tracks);
         let document = &tab.document;
@@ -613,12 +602,17 @@ impl GuitarScoreApp {
         let cursor = snapshot.cursor;
         snapshot.rest_was_last = rest_was_last(&snapshot, document.editor().last_command());
         // With several tracks shown, the line breaks are the multitrack layout's.
-        snapshot.system_break =
-            super::score_view::shown_break(document.song(), cursor.track, cursor.measure, several);
+        snapshot.system_break = super::score_view::shown_break(
+            document.song(),
+            cursor.track,
+            cursor.measure,
+            &shown_tracks,
+        );
 
         tab.edit_palette.follow_cursor(&snapshot);
         let step_entry = document.editor().step_entry();
         let mut toggle_step_entry = false;
+        let mut open_layout = false;
         let mut commands: Vec<Command> = Vec::new();
         // A beat to play although nothing changed (its dynamic chosen again).
         let mut heard = None;
@@ -628,13 +622,17 @@ impl GuitarScoreApp {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 let keymap = &self.keymap;
                 let hint = |action: ActionId| key_hint(keymap, action);
+                let page = edit_staff::PageTiles {
+                    design_mode: &mut self.view.design_mode,
+                    layout: &mut open_layout,
+                };
                 let beat_text = edit_staff::section(
                     ui,
                     &mut tab.edit_palette.staff,
                     &snapshot,
                     &hint,
                     &mut commands,
-                    &mut self.view.design_mode,
+                    page,
                 );
                 if beat_text == Some(ActionId::EditBeatText) {
                     tab.edit_palette.effects.open_beat_text(&snapshot);
@@ -681,6 +679,9 @@ impl GuitarScoreApp {
             self.perform_action(gscore_edit::Action::Plain(info.action), &ctx);
         } else {
             self.apply_commands(commands);
+        }
+        if open_layout {
+            self.open_score_views();
         }
         if toggle_step_entry {
             let ctx = ui.ctx().clone();

@@ -282,6 +282,8 @@ pub(crate) struct Opened {
     pub(crate) journal: Result<Option<Journal>, String>,
     /// The file as it was before it was read (`None` in a browser).
     pub(crate) disk: Option<DiskStamp>,
+    /// Another program saved it last.
+    pub(crate) foreign: bool,
 }
 
 /// What happens with a MIDI file that is opened, or a MusicXML score without tablature.
@@ -341,6 +343,7 @@ impl MidiRead {
             song,
             format: imported.format,
             disk: self.disk,
+            foreign: true,
         })
     }
 }
@@ -391,6 +394,7 @@ fn import(
         format: imported.format,
         journal: journal.transpose(),
         disk,
+        foreign: !gscore_io::written_by_guitarscore(&bytes),
     })))
 }
 
@@ -1239,6 +1243,8 @@ impl Tasks {
                     format: imported.format,
                     journal: Ok(None),
                     disk: None,
+                    // GuitarScore made the link.
+                    foreign: false,
                 })),
             },
             ctx,

@@ -490,6 +490,7 @@ impl SongGpifOps for Song {
                         .letter
                         .as_deref()
                         .map(|letter| letter.trim().to_owned()),
+                    ..Marker::default()
                 });
             }
 

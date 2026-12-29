@@ -820,7 +820,8 @@ fn tone_buttons(
         .add_enabled_ui(changed, |ui| {
             icons::toolbar_button(ui, Icon::Save, "Save tone", &save_tip)
         })
-        .inner;
+        .inner
+        .on_disabled_hover_text(&save_tip);
     if save.clicked() {
         match &working {
             Some(name) => {
@@ -872,7 +873,8 @@ fn tone_buttons(
                 "Back to the built-in tone (forgets this track's own tone)",
             )
         })
-        .inner;
+        .inner
+        .on_disabled_hover_text("Built-in tone\nThe track plays the built-in tone already");
     if revert.clicked() {
         window.preset = None;
         actions.reset_tone = true;
@@ -927,7 +929,12 @@ fn clip_buttons(
                     },
                 )
             })
-            .inner;
+            .inner
+            .on_disabled_hover_text(if comparing {
+                "Paste\nWhile A/B plays the tone as it was, it cannot be changed"
+            } else {
+                "Paste\nCopy a block or a chain first"
+            });
         if paste.clicked() {
             actions.paste = true;
         }
@@ -942,7 +949,10 @@ fn clip_buttons(
                      track, part or the master",
                 )
             })
-            .inner;
+            .inner
+            .on_disabled_hover_text(
+                "Copy\nWhile A/B plays the tone as it was, it cannot be copied",
+            );
         egui::Popup::menu(&copy).show(|ui| {
             let block = ui
                 .add_enabled_ui(clip.block_selected, |ui| {
@@ -953,7 +963,8 @@ fn clip_buttons(
                         "Copy the block selected on the board",
                     )
                 })
-                .inner;
+                .inner
+                .on_disabled_hover_text("Copy block\nSelect a block on the board first");
             if block.clicked() {
                 actions.copy_block = true;
                 ui.close();
@@ -982,6 +993,7 @@ fn clip_buttons(
                 "Import a tone from a file (.json) into your saved tones, and play it on this \
                  track",
             )
+            .on_disabled_hover_text("Import tone\nSwitch A/B off first")
             .clicked()
             {
                 actions.import_tone = true;
@@ -993,6 +1005,7 @@ fn clip_buttons(
                 "Export this tone to a file (.json) to share it: the strings' sound, the chain \
                  and the impulse responses it loads",
             )
+            .on_disabled_hover_text("Export tone\nSwitch A/B off first")
             .clicked()
             {
                 actions.export_tone = Some(tone.name.trim_end_matches(" (changed)").to_owned());

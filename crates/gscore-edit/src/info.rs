@@ -1356,6 +1356,123 @@ pub(crate) const SET_SCORE_LINE_BREAK: CommandInfo = CommandInfo {
     params: &[MEASURE, ON],
 };
 
+const LINE_BARS: ParamInfo = ParamInfo {
+    name: "bars",
+    required: false,
+    default: Some("the song's"),
+    help: "Bars on every line, 1 to 32, or auto for as many as read well",
+};
+const LINE_EVEN: ParamInfo = ParamInfo {
+    name: "even",
+    required: false,
+    default: Some("the song's"),
+    help: "Whether every bar of a line is equally wide: true or false",
+};
+const LINE_START: ParamInfo = ParamInfo {
+    name: "start",
+    required: false,
+    default: Some("the song's"),
+    help: "Where a section starts: flow (on the line before it), line or page",
+};
+const LINE_LAST: ParamInfo = ParamInfo {
+    name: "last",
+    required: false,
+    default: Some("the song's"),
+    help: "Bars left over at a section's end: auto (up to half a line joins the line before), \
+           stretch, join or short",
+};
+const LINE_FOR: ParamInfo = ParamInfo {
+    name: "for",
+    required: false,
+    default: Some("song"),
+    help: "What the rules hold for: song (all tracks, and score views without their own), \
+           track1 (a track alone) or view1 (a score view)",
+};
+const LINE_ON: ParamInfo = ParamInfo {
+    name: "on",
+    required: false,
+    default: Some("true"),
+    help: "false to take out everything set for it, also for its sections and by hand: all as in \
+           what it is based on",
+};
+pub(crate) const SET_LINE_RULES: CommandInfo = CommandInfo {
+    id: "set_line_rules",
+    aliases: &[],
+    label: "Arrange the song's lines",
+    help: "Sets how many bars every line holds, whether they are equally wide and where sections \
+           start. The lines are worked out from these rules after every edit.",
+    params: &[
+        LINE_FOR, LINE_BARS, LINE_EVEN, LINE_START, LINE_LAST, LINE_ON,
+    ],
+};
+
+pub(crate) const SET_LINE_BASE: CommandInfo = CommandInfo {
+    id: "set_line_base",
+    aliases: &[],
+    label: "Base a view's lines on others",
+    help: "Says whose rules hold for the lines of a track alone or a score view where it has none \
+           of its own, also when those change later.",
+    params: &[
+        ParamInfo {
+            name: "for",
+            required: true,
+            default: None,
+            help: "track1 (a track alone) or view1 (a score view)",
+        },
+        ParamInfo {
+            name: "base",
+            required: true,
+            default: None,
+            help: "auto (nobody's: automatic), song (all tracks) or view1 (a score view)",
+        },
+    ],
+};
+
+pub(crate) const SET_SECTION_LINE_RULES: CommandInfo = CommandInfo {
+    id: "set_section_line_rules",
+    aliases: &[],
+    label: "Arrange a section's lines",
+    help: "Sets the same for the section that starts at the measure. What is left out follows the \
+           song's rules.",
+    params: &[
+        LINE_FOR, MEASURE, LINE_BARS, LINE_EVEN, LINE_START, LINE_LAST,
+    ],
+};
+
+pub(crate) const SET_LINE_BARS: CommandInfo = CommandInfo {
+    id: "set_line_bars",
+    aliases: &[],
+    label: "Set the bars of one line",
+    help: "Gives one line of the section that starts at the measure (or, at bar 1, of the bars \
+           before the first section) a number of bars of its own. The section's other lines \
+           follow its rules.",
+    params: &[
+        LINE_FOR,
+        MEASURE,
+        ParamInfo {
+            name: "line",
+            required: true,
+            default: None,
+            help: "Which of the section's lines, from 1",
+        },
+        ParamInfo {
+            name: "bars",
+            required: false,
+            default: Some("as the rules say"),
+            help: "How many bars it holds, 1 to 32",
+        },
+    ],
+};
+
+pub(crate) const TAKE_FILE_LINES: CommandInfo = CommandInfo {
+    id: "take_file_lines",
+    aliases: &[],
+    label: "Use the lines saved in the file",
+    help: "Arranges the lines as the program that wrote the file did, Guitar Pro for example: a \
+           number of bars for each section, and one of their own for lines that differ.",
+    params: &[LINE_FOR],
+};
+
 const SEMITONES: ParamInfo = ParamInfo {
     name: "semitones",
     required: true,
@@ -2195,6 +2312,11 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_BEAT_SPACING,
     MOVE_MARK,
     SET_SCORE_LINE_BREAK,
+    SET_LINE_RULES,
+    SET_SECTION_LINE_RULES,
+    SET_LINE_BASE,
+    SET_LINE_BARS,
+    TAKE_FILE_LINES,
     SET_TEMPO,
     TRANSPOSE_SONG,
     TRANSPOSE_TRACK,

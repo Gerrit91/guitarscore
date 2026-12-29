@@ -970,6 +970,7 @@ fn sections_and_note_squares_come_from_the_song() {
         title: "Intro".to_owned(),
         color: 0x00FF00,
         letter: None,
+        ..gscore_gp::Marker::default()
     });
     let song = from_gp(gp).unwrap();
     assert!(

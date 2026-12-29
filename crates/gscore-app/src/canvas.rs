@@ -192,6 +192,120 @@ pub(crate) fn paint(
     surface: Surface,
     music: MusicFontChoice,
 ) {
+    paint_marked(
+        painter,
+        origin,
+        layout,
+        arrangement,
+        theme,
+        zoom,
+        visible,
+        surface,
+        music,
+        None,
+    );
+}
+
+/// Notes that are painted in a color of their own.
+pub(crate) struct MarkedNotes {
+    areas: Vec<gscore_layout::Rect>,
+    theme: Theme,
+}
+
+/// How far above and below the staves something still belongs to the marked notes on them, in
+/// staff spaces.
+const MARKED_AROUND: f32 = 3.0;
+/// How far a line (a stem's beam, a ledger line) may reach beyond its marked notes.
+const MARKED_BESIDE: f32 = 0.5;
+
+impl MarkedNotes {
+    /// The crowded notes of `layout`; `None` without any. Voices that `theme` grays out stay
+    /// gray.
+    pub(crate) fn crowded(layout: &Layout, theme: &Theme) -> Option<Self> {
+        let area = |own: &gscore_layout::CrowdedNotes| {
+            let staves = layout.tracks.iter();
+            let places = staves
+                .filter(|places| places.track == own.track && places.staff == own.staff)
+                .map(|places| &places.places)
+                .next()
+                .unwrap_or(&layout.places);
+            let bar = places.measure_rect(own.measure)?;
+            Some(gscore_layout::Rect {
+                origin: Point::new(own.left, bar.origin.y - MARKED_AROUND),
+                width: own.right - own.left,
+                height: bar.height + 2.0 * MARKED_AROUND,
+            })
+        };
+        let areas: Vec<_> = layout.crowded_notes.iter().filter_map(area).collect();
+        if areas.is_empty() {
+            return None;
+        }
+        let dark = u16::from(theme.paper.0) < 128;
+        let ink = if dark { CROWDED_DARK } else { CROWDED_LIGHT };
+        let theme = Theme {
+            fret_number: ink,
+            notation: ink,
+            ..theme.clone()
+        };
+        Some(MarkedNotes { areas, theme })
+    }
+
+    /// Whether `op` belongs to the marked notes: all of it, so that a beam or a slur on to
+    /// others keeps its color.
+    fn holds(&self, op: &DrawOp) -> bool {
+        let (from, to) = match op {
+            DrawOp::Line { from, to, .. }
+            | DrawOp::Curve { from, to, .. }
+            | DrawOp::Slur { from, to, .. } => (*from, *to),
+            DrawOp::Rect { rect, .. } => (
+                rect.origin,
+                Point::new(rect.origin.x + rect.width, rect.origin.y),
+            ),
+            DrawOp::Polygon { points, .. } => {
+                let Some(&first) = points.first() else {
+                    return false;
+                };
+                points.iter().fold((first, first), |(left, right), &at| {
+                    (
+                        if at.x < left.x { at } else { left },
+                        if at.x > right.x { at } else { right },
+                    )
+                })
+            }
+            DrawOp::Glyph { at, .. }
+            | DrawOp::Text { at, .. }
+            | DrawOp::VerticalText { at, .. } => (*at, *at),
+            DrawOp::Mark(_) => return false,
+        };
+        self.areas.iter().any(|area| {
+            let across = area.origin.x - MARKED_BESIDE..=area.origin.x + area.width + MARKED_BESIDE;
+            let middle = f32::midpoint(from.x, to.x);
+            across.contains(&from.x)
+                && across.contains(&to.x)
+                && (area.origin.x..=area.origin.x + area.width).contains(&middle)
+                && (area.origin.y..=area.origin.y + area.height).contains(&from.y)
+        })
+    }
+}
+
+/// The ink of crowded notes, on light and on dark paper.
+const CROWDED_LIGHT: Rgb = Rgb(0xd9, 0x7a, 0x06);
+const CROWDED_DARK: Rgb = Rgb(0xf0, 0xa8, 0x3c);
+
+/// [`paint`], with the `marked` notes in their own color.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_marked(
+    painter: &Painter,
+    origin: Pos2,
+    layout: &Layout,
+    arrangement: &Arrangement,
+    theme: &Theme,
+    zoom: f32,
+    visible: Rect,
+    surface: Surface,
+    music: MusicFontChoice,
+    marked: Option<&MarkedNotes>,
+) {
     let scale = POINTS_PER_SPACE * zoom;
     let pixels_per_point = painter.ctx().pixels_per_point();
     let to_screen = |p: Point| origin + arrangement.to_display(p) * scale;
@@ -221,6 +335,8 @@ pub(crate) fn paint(
     let visible = visible.expand(CULL_MARGIN);
 
     for op in &layout.ops {
+        let own = marked.filter(|marked| marked.holds(op));
+        let theme = own.map_or(theme, |marked| &marked.theme);
         match op {
             DrawOp::Line {
                 from,
@@ -486,6 +602,7 @@ pub(crate) fn color(rgb: Rgb) -> Color32 {
 #[cfg(test)]
 mod arrangement_tests {
     use super::*;
+
     use gscore_layout::{Fonts, LayoutOptions, layout_track};
     use gscore_model::TrackIndex;
     use gscore_model::testing::{self, GUITAR_6};
@@ -621,6 +738,9 @@ mod tests {
             tracks: Vec::new(),
             header_texts: Vec::new(),
             movable: Vec::new(),
+            crowded: Vec::new(),
+            crowded_notes: Vec::new(),
+            lines: Vec::new(),
             marks: Vec::new(),
         }
     }

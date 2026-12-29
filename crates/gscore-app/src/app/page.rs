@@ -4,7 +4,7 @@
 use egui::{Align, Rect, ScrollArea, Sense, Vec2};
 use gscore_edit::Command;
 use gscore_edit::{BeatSpot, Cursor, Selection};
-use gscore_layout::{Places, Point, ScoreMarkKind};
+use gscore_layout::{Layout, Places, Point, ScoreMarkKind};
 use gscore_model::{
     BeatIndex, BeatPosition, MAX_SONG_TEXT_CHARS, MeasureIndex, Song, SongTextField, TrackIndex,
     VoiceIndex,
@@ -151,19 +151,86 @@ fn cursor_scroll(
     Some((line, Some(Align::TOP)))
 }
 
-/// Where the view scrolls so the line of the cursor's `column` is the first in it. The song's
-/// first line stays under the title of the page, whose top is at
-/// `page`, as far as both fit in `visible`.
-fn line_to_top(column: Rect, page: Option<f32>, visible: Rect, headroom: f32) -> Rect {
-    let top = page
-        .filter(|top| column.bottom() - top <= visible.height())
-        .unwrap_or(column.top() - headroom);
-    let across = if visible.x_range().contains(column.center().x) {
+/// Where the view scrolls so `line`, all staves of the line the cursor is on, is the first in
+/// it. Where `visible` is too low for all of them, the part `needed` (the cursor's column, or
+/// crowded notes) is in it anyway. The song's first line stays under the title of the page,
+/// whose top is at `page`, unless the line then no longer fits.
+fn line_to_top(line: Rect, needed: Rect, page: Option<f32>, visible: Rect, headroom: f32) -> Rect {
+    let fits = |bottom: f32, top: f32| bottom - top <= visible.height();
+    let own = line.top() - headroom;
+    let title = page.filter(|&top| {
+        fits(needed.bottom(), top) && (fits(line.bottom(), top) || !fits(line.bottom(), own))
+    });
+    let top = title.unwrap_or_else(|| {
+        if fits(needed.bottom(), own) {
+            own
+        } else {
+            (needed.bottom() + headroom - visible.height()).min(needed.top() - headroom)
+        }
+    });
+    let across = if visible.x_range().contains(needed.center().x) {
         visible.x_range()
     } else {
-        column.x_range()
+        needed.x_range()
     };
-    Rect::from_x_y_ranges(across, top..=column.bottom())
+    Rect::from_x_y_ranges(across, top..=needed.bottom())
+}
+
+/// All staves of the line that `measure` is on, over that bar.
+fn whole_line_rect(layout: &Layout, measure: MeasureIndex) -> Option<gscore_layout::Rect> {
+    let staves = layout.tracks.iter().map(|own| &own.places);
+    staves
+        .filter_map(|places| places.measure_rect(measure))
+        .reduce(joined)
+}
+
+fn joined(a: gscore_layout::Rect, b: gscore_layout::Rect) -> gscore_layout::Rect {
+    let left = a.origin.x.min(b.origin.x);
+    let top = a.origin.y.min(b.origin.y);
+    gscore_layout::Rect {
+        origin: Point::new(left, top),
+        width: (a.origin.x + a.width).max(b.origin.x + b.width) - left,
+        height: (a.origin.y + a.height).max(b.origin.y + b.height) - top,
+    }
+}
+
+/// The staves with crowded notes in the first such bar from `measure` on, on its line. No more
+/// of them than `most` (in staff spaces) is high, from the top.
+fn crowded_rect(layout: &Layout, measure: MeasureIndex, most: f32) -> Option<gscore_layout::Rect> {
+    let line = layout.places.measure(measure)?.system;
+    let on_line = |bar| {
+        layout
+            .places
+            .measure(bar)
+            .is_some_and(|own| own.system == line)
+    };
+    let mut notes = layout.crowded_notes.iter();
+    let own = |own: &gscore_layout::CrowdedNotes| own.measure >= measure && on_line(own.measure);
+    let bar = notes
+        .by_ref()
+        .filter(|note| own(note))
+        .map(|own| own.measure)
+        .min()?;
+    let mut staves: Vec<_> = layout
+        .crowded_notes
+        .iter()
+        .filter(|own| own.measure == bar)
+        .filter_map(|own| {
+            let staff = layout
+                .staff_places(own.track, own.staff)?
+                .measure_rect(bar)?;
+            Some(gscore_layout::Rect {
+                origin: Point::new(own.left, staff.origin.y),
+                width: own.right - own.left,
+                height: staff.height,
+            })
+        })
+        .collect();
+    staves.sort_by(|a, b| a.origin.y.total_cmp(&b.origin.y));
+    staves.into_iter().reduce(|all, next| {
+        let both = joined(all, next);
+        if both.height <= most { both } else { all }
+    })
 }
 
 /// The staves of the system after the one `measure` is on (from its top staff to its tab's
@@ -244,6 +311,9 @@ impl GuitarScoreApp {
     pub(super) fn page_view(&mut self, ui: &mut egui::Ui) {
         // Where the panic-injection test makes drawing fail (a no-op otherwise).
         gscore_layout::testing::checkpoint(gscore_layout::testing::Stage::Draw);
+        // How much of the view's lower end the window with the layouts lies on.
+        let view = ui.available_rect_before_wrap();
+        let covered = view.bottom() - self.above_score_views(view).bottom();
         let page_key = self.page_scroll.take();
         if self.tabs.get(self.active).is_none() {
             self.empty_workspace(ui);
@@ -319,6 +389,7 @@ impl GuitarScoreApp {
         };
         // The tracks, their staves and empty staves as the chosen view has them.
         let score = tab.score.resolve(document.shown_song(), tab.track, true);
+        let lines_of = score.lines;
         // The vertical screen view fills the window instead of keeping the paper width;
         // the horizontal one gets its width from the whole score on one line.
         let options = if score_view == ScoreView::ScreenVertical {
@@ -388,6 +459,7 @@ impl GuitarScoreApp {
             } else {
                 gscore_layout::EmptyStaves::Shown
             },
+            line_scope: Some(lines_of),
             track_staves: score.staves,
             multi_bar_rests: self.view.multi_bar_rests,
             // An empty bar the cursor is in stays a bar of its own, not part of a
@@ -407,11 +479,14 @@ impl GuitarScoreApp {
             Some((track.index(), options.staves_of(&track)))
         });
         let look = (score_view, staves.collect::<Vec<_>>());
+        // A bar was chosen in the views and layouts.
+        let to_line = std::mem::take(&mut tab.line_to_top);
         let restaved = tab
             .shown_look
             .as_ref()
             .is_some_and(|before| *before != look)
-            && tab.shown_cursor.is_some_and(|(shown, _)| shown == cursor);
+            && tab.shown_cursor.is_some_and(|(shown, _)| shown == cursor)
+            || to_line;
         tab.shown_look = Some(look);
         let options = gscore_layout::LayoutOptions {
             mark_voices: voices,
@@ -440,10 +515,8 @@ impl GuitarScoreApp {
             }
         };
         let revision = document.editor().revision();
-        tab.fullest_line = score_view.on_pages().then(|| {
-            let lines = layout.places.measures.chunk_by(|a, b| a.system == b.system);
-            lines.map(<[_]>::len).max().unwrap_or(0)
-        });
+        tab.crowded.clone_from(&layout.crowded);
+        tab.lines.clone_from(&layout.lines);
         // The cursor's page, for the status bar.
         tab.page_info = score_view.on_pages().then(|| {
             let y = layout
@@ -488,6 +561,8 @@ impl GuitarScoreApp {
         let mut zoom_gesture = 1.0_f32;
         // Guitar Pro's design mode: the commands its handles and buttons made this frame.
         let design_mode = self.view.design_mode;
+        // Where lines are arranged, the score shows which notes are too close together.
+        let show_crowded = !practice && (design_mode || self.score_views.is_some());
         let mut design_commands: Vec<Command> = Vec::new();
         let mut design_drag: Option<(Command, bool)> = None;
         let mut designing = false;
@@ -612,7 +687,7 @@ impl GuitarScoreApp {
                 let page = canvas::page_size(&layout, &arrangement, zoom);
                 let size = egui::vec2(
                     (page.x + 2.0 * page_margin).max(available),
-                    page.y + 2.0 * page_margin,
+                    page.y + 2.0 * page_margin + covered,
                 );
                 // In the practice view the page takes every drag: a mouse's (or a finger's held
                 // still first) selects bars, a finger's swipe scrolls the score (below).
@@ -640,7 +715,10 @@ impl GuitarScoreApp {
                     canvas::Surface::Screen
                 };
                 let painter = ui.painter_at(rect);
-                canvas::paint(
+                let marked = show_crowded
+                    .then(|| canvas::MarkedNotes::crowded(&layout, theme))
+                    .flatten();
+                canvas::paint_marked(
                     &painter,
                     origin,
                     &layout,
@@ -650,6 +728,7 @@ impl GuitarScoreApp {
                     ui.clip_rect(),
                     surface,
                     music,
+                    marked.as_ref(),
                 );
                 // A position on the screen as a point of the layout.
                 let to_layout = |pos: egui::Pos2| arrangement.layout_point((pos - origin) / scale);
@@ -904,7 +983,7 @@ impl GuitarScoreApp {
                     tab.cursor_in_view = ui.clip_rect().intersects(column);
                     tab.cursor_on_screen = Some(column);
                     if scroll_to_cursor {
-                        if score_view.pages_side_by_side() {
+                        if score_view.pages_side_by_side() && !(to_line && covered > 0.0) {
                             // Side-by-side pages follow page by page: bring the whole page
                             // into view instead of sliding a line to the top and cutting the
                             // page's top and bottom off.
@@ -932,11 +1011,20 @@ impl GuitarScoreApp {
                         } else if restaved {
                             let place = places.measure(cursor.measure);
                             let first = place.is_some_and(|place| place.system == 0);
+                            let line = whole_line_rect(&layout, cursor.measure);
+                            let mut view = ui.clip_rect();
+                            view.max.y -= covered;
+                            let headroom = TURN_HEADROOM * scale;
+                            let most = (view.height() - 2.0 * headroom) / scale;
+                            let crowded = (to_line && show_crowded)
+                                .then(|| crowded_rect(&layout, cursor.measure, most))
+                                .flatten();
                             let target = line_to_top(
-                                column,
+                                line.map_or(column, to_screen),
+                                crowded.map_or(column, to_screen),
                                 first.then_some(rect.top()),
-                                ui.clip_rect(),
-                                TURN_HEADROOM * scale,
+                                view,
+                                headroom,
                             );
                             ui.scroll_to_rect(target, Some(Align::TOP));
                         } else if let Some((target, align)) = cursor_scroll(
@@ -978,6 +1066,8 @@ impl GuitarScoreApp {
                         } else {
                             Some(cursor.track)
                         },
+                        lines: &layout.lines,
+                        lines_of,
                         movable: &layout.movable,
                         tab_stems,
                     };
@@ -1038,7 +1128,6 @@ impl GuitarScoreApp {
                         document.editor_mut().set_cursor(target);
                     }
                 }
-                let several = shown.len() > 1;
                 if !practice {
                     // Its submenus open in its own panel (see `paged_menu`), so a click inside
                     // closes it only on an entry.
@@ -1046,7 +1135,7 @@ impl GuitarScoreApp {
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
                             super::paged_menu::body(ui, |ui| {
-                                page_menu::with_target(document, several, |target| {
+                                page_menu::with_target(document, &shown, |target| {
                                     page_menu::show(
                                         ui,
                                         target,
@@ -1558,7 +1647,7 @@ fn measure_selection(selection: Selection) -> Option<MeasureSelection> {
 /// `Option` is whether the page changed; the inner one is the grid's view of the result.
 fn grow_selection_at(
     document: &mut crate::document::Document,
-    layout: &gscore_layout::Layout,
+    layout: &Layout,
     point: Point,
 ) -> Option<Option<MeasureSelection>> {
     let cursor = document.editor().cursor();
@@ -1640,7 +1729,7 @@ pub(super) fn line_spot(
 /// places (also when several tracks are shown); a measure selection covers every shown
 /// track's staves.
 fn layout_selection_bands(
-    layout: &gscore_layout::Layout,
+    layout: &Layout,
     song: &Song,
     selection: Selection,
 ) -> Vec<gscore_layout::Rect> {
@@ -1771,10 +1860,33 @@ mod tests {
     use gscore_layout::{BeatPlace, MeasurePlace, Places, SystemPlace};
 
     use super::{
-        cursor_scroll, editing_measure, page_scroll, screen_turn, shift_click_selection,
-        shown_selection,
+        cursor_scroll, editing_measure, line_to_top, page_scroll, screen_turn,
+        shift_click_selection, shown_selection,
     };
     use egui::Rect;
+
+    #[test]
+    fn a_line_is_shown_with_all_its_staves_or_at_least_what_is_needed() {
+        let rect = |top: f32, bottom: f32| Rect::from_x_y_ranges(100.0..=120.0, top..=bottom);
+        let view = Rect::from_x_y_ranges(0.0..=500.0, 0.0..=300.0);
+        let top = |line, needed, page| line_to_top(line, needed, page, view, 10.0).top();
+        // The staves above and below the cursor's are seen too.
+        assert_eq!(top(rect(1000.0, 1250.0), rect(1100.0, 1150.0), None), 990.0);
+        // Not all fit: the needed staff is at the lower end, the rest above it.
+        assert_eq!(
+            top(rect(1000.0, 1900.0), rect(1700.0, 1750.0), None),
+            1460.0
+        );
+        assert_eq!(top(rect(1000.0, 1900.0), rect(1100.0, 1150.0), None), 990.0);
+        // Higher than the view, from its top.
+        assert_eq!(
+            top(rect(1000.0, 1900.0), rect(1400.0, 1800.0), None),
+            1390.0
+        );
+        // The first line has the title above it while all of it fits.
+        assert_eq!(top(rect(100.0, 280.0), rect(200.0, 280.0), Some(0.0)), 0.0);
+        assert_eq!(top(rect(100.0, 380.0), rect(200.0, 280.0), Some(0.0)), 90.0);
+    }
 
     /// Only a bar just added stays out of a multi-bar rest while the cursor is in it; an
     /// empty bar merely clicked stays in its rest, and while the song plays every rest

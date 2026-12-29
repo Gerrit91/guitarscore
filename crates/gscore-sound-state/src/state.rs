@@ -26,6 +26,7 @@ use gscore_play::{Humanize, RecordedKit, StringKind, TrackEngine};
 use serde::{Deserialize, Serialize};
 
 use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting, DrumPart, default_drum_room};
+use crate::lines::LinesState;
 use crate::moved::{MovedState, PutBack, apply_moved, clear_moved};
 use crate::playback::{MidiOutRoute, TrackDrumPart};
 use crate::settings::{ChorusBus, CompressorBus, PresetTone, ReverbBus};
@@ -71,6 +72,9 @@ pub struct SongState {
     /// The marks moved by hand in the design mode.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved: Vec<MovedState>,
+    /// The layout arranger's rules (see [`gscore_model::LineRules`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<LinesState>,
 }
 
 /// One score view in the block: its name, whether empty staves are hidden, and its tracks
@@ -788,6 +792,7 @@ impl SongState {
             views: self.views,
             media: self.media,
             moved: self.moved,
+            lines: self.lines,
         }
     }
 
@@ -798,6 +803,17 @@ impl SongState {
         }
         Some(SongState {
             moved,
+            ..state.unwrap_or_default()
+        })
+    }
+
+    /// `state` with the rules of the song's lines, or `None` when there is nothing at all.
+    pub fn with_lines(state: Option<Self>, lines: Option<LinesState>) -> Option<Self> {
+        if state.is_none() && lines.is_none() {
+            return None;
+        }
+        Some(SongState {
+            lines,
             ..state.unwrap_or_default()
         })
     }
@@ -820,6 +836,7 @@ impl SongState {
                 views,
                 media,
                 moved: Vec::new(),
+                lines: None,
             })
     }
 
@@ -843,6 +860,9 @@ impl SongState {
             let _ = song.set_media_state(Some(media.clone()));
         }
         self.apply_views(song);
+        if let Some(lines) = &self.lines {
+            lines.apply(song);
+        }
         apply_moved(&self.moved, song)
     }
 
@@ -980,7 +1000,8 @@ fn state_from_document(song: &Song) -> Result<Option<SongState>, UnreadableSound
         ViewState::of_song(song),
         song.media_state().map(str::to_owned),
     );
-    Ok(SongState::with_moved(state, MovedState::of_song(song)))
+    let state = SongState::with_moved(state, MovedState::of_song(song));
+    Ok(SongState::with_lines(state, LinesState::of_song(song)))
 }
 
 /// The track of the song (as `tracks`, their identities now) each entry belongs to: an
@@ -1117,6 +1138,7 @@ pub fn with_state_applied(mut song: Song) -> Song {
     let _ = song.set_media_state(None);
     let _ = song.set_score_views(&[]);
     clear_moved(&mut song);
+    song.clear_line_rules();
     if let Ok(Some(state)) = SongState::of_song(&song) {
         state.apply_to_song(&mut song);
     }
@@ -1207,6 +1229,7 @@ impl SongState {
             && self.views.is_empty()
             && self.media.is_none()
             && self.moved.is_empty()
+            && self.lines.is_none()
     }
 }
 
@@ -2362,6 +2385,7 @@ mod tests {
             views: Vec::new(),
             media: None,
             moved: Vec::new(),
+            lines: None,
         };
         let notes = encode(["A note".to_owned()], Some(&state));
         assert_eq!(notes[0], "A note");
@@ -2418,6 +2442,7 @@ mod tests {
             views: Vec::new(),
             media: None,
             moved: Vec::new(),
+            lines: None,
         }
     }
 

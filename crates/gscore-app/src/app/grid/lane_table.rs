@@ -1,12 +1,13 @@
 //! The table of an automation lane's points: one row each, whose bar, beat and value are typed.
 //! Enter takes what is typed, Tab goes on to the next cell.
 
-use egui::{Align2, FontId, Margin, Rect, RichText, Sense, Stroke, pos2, vec2};
+use egui::{Margin, Rect, RichText, Sense, pos2, vec2};
 
 use super::lane::{LaneData, LaneKind, OpenLane, Point};
 use super::lane_point::{Field, MOVES, PointForm, STAYS};
 use crate::app::icons::{self, Icon};
-use crate::app::{GuitarScoreApp, style, table};
+use crate::app::table::{self, cell_button, paint_text};
+use crate::app::{GuitarScoreApp, style};
 
 const WINDOW_ID: &str = "gscore_point_table";
 const WIDTH: f32 = 430.0;
@@ -263,12 +264,7 @@ impl PointTable {
                 outcome.command = Some(lane.take(point));
             }
         }
-        let line = rect.bottom() - 0.5;
-        ui.painter().hline(
-            rect.x_range().shrink(7.0),
-            line,
-            Stroke::new(1.0, tokens.line.gamma_multiply(0.55)),
-        );
+        table::line_under(ui, rect);
     }
 
     /// The cell being typed in.
@@ -355,41 +351,6 @@ struct Columns {
 /// Whether `field` of `point` can be changed: the song's start stays where it is.
 fn can_type(point: Point, field: Field) -> bool {
     !point.is_start() || matches!(field, Field::Value | Field::Label)
-}
-
-fn paint_text(ui: &egui::Ui, cell: Rect, text: &str, size: f32, color: egui::Color32) {
-    ui.painter()
-        .with_clip_rect(cell.intersect(ui.clip_rect()))
-        .text(
-            pos2(cell.left(), cell.center().y),
-            Align2::LEFT_CENTER,
-            text,
-            FontId::proportional(size),
-            color,
-        );
-}
-
-/// A cell that is clicked; `name` is for screen readers.
-fn cell_button(
-    ui: &egui::Ui,
-    cell: Rect,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    text: &str,
-    color: egui::Color32,
-    name: &str,
-) -> egui::Response {
-    let click = ui.interact(cell, ui.scope_id().with(id), Sense::click());
-    ui.ctx().accesskit_node_builder(click.id, |node| {
-        node.set_role(egui::Role::Button);
-        node.set_label(name);
-    });
-    let color = if click.hovered() {
-        style::tokens(ui).accent
-    } else {
-        color
-    };
-    paint_text(ui, cell, text, 12.0, color);
-    click
 }
 
 fn button(ui: &mut egui::Ui, cell: Rect, icon: Icon, name: &str, tip: &str) -> egui::Response {

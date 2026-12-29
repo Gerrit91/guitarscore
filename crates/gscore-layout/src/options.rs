@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use gscore_model::{Duration, MeasureIndex, VoiceIndex};
+use gscore_model::{Duration, LineScope, MeasureIndex, VoiceIndex};
 
 /// Layout settings. Lengths are in staff spaces unless the name says otherwise.
 #[derive(Debug, Clone, PartialEq)]
@@ -98,6 +98,9 @@ pub struct LayoutOptions {
     /// shows which voice is edited; a staff without this voice writes the first one's.
     /// `None`: on each beat the first voice's that has one there.
     pub dynamics_of: Option<VoiceIndex>,
+    /// Whose rules the lines follow when the song has any ([`gscore_model::LineRules`]). `None`:
+    /// those of the one track laid out, or the song's when there are several.
+    pub line_scope: Option<LineScope>,
     /// The times of the beats with a timer (see [`LayoutOptions::with_timers`]).
     pub timers: Timers,
 }
@@ -248,6 +251,7 @@ impl LayoutOptions {
             tempo_before: None,
             // Each bar's context names the voice, so the bars of the voices seen are kept.
             dynamics_of: None,
+            line_scope: None,
             ..self.clone()
         }
     }
@@ -316,6 +320,7 @@ impl Default for LayoutOptions {
             tempo_before: None,
             mark_voices: false,
             dynamics_of: None,
+            line_scope: None,
             timers: Timers::default(),
         }
     }

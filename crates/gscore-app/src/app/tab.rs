@@ -155,8 +155,15 @@ pub(super) struct Tab {
     pub(super) grid_rows: Option<(usize, isize)>,
     /// In the page view: the cursor's page and the page count (1-based), for the status bar.
     pub(super) page_info: Option<(usize, usize)>,
-    /// The most bars on one line, while pages are shown.
-    pub(super) fullest_line: Option<usize>,
+    /// The song's lines, while pages are shown.
+    pub(super) lines: Vec<gscore_layout::ArrangedLine>,
+    /// The file was last saved by another program, which may have lines of its own: once the
+    /// score is drawn, the bell tells it.
+    pub(super) foreign_lines: bool,
+    /// The view goes to the cursor's line, as the first in it, once.
+    pub(super) line_to_top: bool,
+    /// The bars on the shown pages that the layout arranger leaves too little room.
+    pub(super) crowded: Vec<gscore_layout::CrowdedBars>,
     /// The place last handed to the recovery journal, so an unchanged one is not sent
     /// again ([`Tab::record_place`]).
     pub(super) recorded_place: Option<crate::settings::FilePosition>,
@@ -364,7 +371,10 @@ impl Tab {
             grid_keys: false,
             grid_rows: None,
             page_info: None,
-            fullest_line: None,
+            lines: Vec::new(),
+            foreign_lines: false,
+            line_to_top: false,
+            crowded: Vec::new(),
             recorded_place: None,
             song_text: None,
             mixer: MixerState::default(),

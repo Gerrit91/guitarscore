@@ -140,6 +140,8 @@ impl MeasureLayout {
             onset: first.map_or(self.end, |column| column.onset),
             space,
             floor,
+            readable: 0.0,
+            ink: (0.0, 0.0),
             items: Vec::new(),
             marks: ColumnMarks::default(),
             notation: Vec::new(),

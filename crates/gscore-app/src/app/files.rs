@@ -858,6 +858,7 @@ impl GuitarScoreApp {
             } else {
                 gscore_layout::EmptyStaves::Shown
             },
+            line_scope: Some(score.lines),
             track_staves: score.staves,
             multi_bar_rests: self.view.multi_bar_rests,
             ..options

@@ -231,6 +231,10 @@ struct Column {
     /// The least of it the notes need (no collisions): a squeezed line takes its columns
     /// down towards this, never below.
     floor: f32,
+    /// Closer than this to the next column (or the barline) it reads badly.
+    readable: f32,
+    /// How far its music reaches left (grace notes included) and right of its center.
+    ink: (f32, f32),
     items: Vec<Item>,
     /// Effects that belong to the beat rather than to one note.
     marks: ColumnMarks,
@@ -849,6 +853,7 @@ impl MeasureLayout {
             _ => None,
         };
         let rooms = gaps::rooms(&gaps, min_gap);
+        let readable = gaps::rooms(&gaps, gaps::READABLE_GAP);
         let columns: Vec<Column> = columns
             .into_iter()
             .enumerate()
@@ -863,7 +868,13 @@ impl MeasureLayout {
                 // signatures as they are.
                 let room = room.max(0.0);
                 let natural = (space.max(room) * scale).max(room);
+                let (left, right) = extents.get(i).map_or((0.0, 0.0), |own| (own.1, own.2));
                 Column {
+                    readable: match readable.get(i) {
+                        Some(&room) => room,
+                        None => right + gaps::READABLE_GAP,
+                    },
+                    ink: (left, right),
                     onset: onsets.get(i).copied().unwrap_or(starts.end),
                     space: natural,
                     floor: room,
@@ -1280,7 +1291,7 @@ fn half_width(items: &[Item], ctx: &Context<'_>) -> f32 {
 }
 
 /// How far the second and further voices move right: enough for their heads and accidentals
-/// to clear the first voice's.
+/// to clear the first voice's, and its dots.
 fn voice_offset(items: &[Option<NotationItem>], ctx: &Context<'_>) -> f32 {
     /// Between the heads of two voices side by side.
     const GAP: f32 = 0.1;
@@ -1323,6 +1334,22 @@ fn voice_offset(items: &[Option<NotationItem>], ctx: &Context<'_>) -> f32 {
         }
         boxes
     };
+    // The dots right of the first voice's chord.
+    let dots: Vec<[f32; 4]> = match items.first() {
+        Some(Some(NotationItem::Chord(chord))) if !chord.slash && chord.dots > 0 => {
+            let own = boxes(chord);
+            let left = own.iter().map(|own| own[1]).fold(0.0, f32::max) + DOT_GAP;
+            let dot = font.bbox(Glyph::AugmentationDot);
+            let one = font.advance(Glyph::AugmentationDot) + DOT_GAP;
+            let right = left + f32::from(chord.dots) * one - DOT_GAP;
+            let half = (dot.y_max - dot.y_min) / 2.0;
+            let rows = chord.dot_positions().into_iter();
+            rows.map(|position| position as f32 / 2.0)
+                .map(|y| [left, right, y - half, y + half])
+                .collect()
+        }
+        _ => Vec::new(),
+    };
     let mut chords = items.iter().map(|item| match item {
         Some(NotationItem::Chord(chord)) if !chord.slash => boxes(chord),
         _ => Vec::new(),
@@ -1331,7 +1358,7 @@ fn voice_offset(items: &[Option<NotationItem>], ctx: &Context<'_>) -> f32 {
     let others: Vec<[f32; 4]> = chords.flatten().collect();
     let clash = |by: f32| {
         others.iter().any(|other| {
-            first.iter().any(|own| {
+            first.iter().chain(&dots).any(|own| {
                 other[0] + by < own[1] - 0.05
                     && own[0] < other[1] + by - 0.05
                     && other[2] < own[3] - 0.05
@@ -1342,9 +1369,11 @@ fn voice_offset(items: &[Option<NotationItem>], ctx: &Context<'_>) -> f32 {
     let right = first.iter().map(|own| own[1]).fold(0.0, f32::max);
     let heads = others.iter().map(|other| other[1]).fold(0.0, f32::max);
     let signs = others.iter().map(|other| -other[0]).fold(0.0, f32::max);
-    // Head beside head, or with the accidentals between them.
-    [0.0, right + heads + GAP]
+    let after_dots = dots.iter().map(|dot| dot[1]).fold(right, f32::max);
+    // Head beside head, beside the dots, or with the accidentals between them.
+    [0.0, right + heads + GAP, right + signs + GAP]
         .into_iter()
+        .chain([after_dots + heads + GAP])
         .find(|by| !clash(*by))
-        .unwrap_or(right + signs + GAP)
+        .unwrap_or(after_dots + signs + GAP)
 }

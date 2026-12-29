@@ -519,8 +519,8 @@ impl GuitarScoreApp {
                     ui.add_enabled_ui(self.document().is_some(), |ui| {
                         top_menu(ui, title, |ui| {
                             if let Some(tab) = self.tabs.get(self.active) {
-                                let several = tab.shown_tracks().len() > 1;
-                                page_menu::with_target(&tab.document, several, |target| {
+                                let shown = tab.shown_tracks();
+                                page_menu::with_target(&tab.document, &shown, |target| {
                                     page_menu::section(
                                         ui,
                                         section,

@@ -124,54 +124,6 @@ fn all_tracks_match_their_snapshot() {
 }
 
 #[test]
-fn the_bar_menu_sets_the_multitrack_line_breaks_when_all_tracks_are_shown() {
-    let mut harness = app_with_multi_staff();
-    view_menu(&mut harness, "All tracks");
-    // Bar 3 (index 2) has no multitrack break yet; the file's breaks are at bars 5 and 9.
-    if let Some(document) = harness.state_mut().document_mut() {
-        let mut cursor = document.editor().cursor();
-        cursor.measure = gscore_model::MeasureIndex::new(2);
-        cursor.beat = gscore_model::BeatIndex::new(0);
-        document.editor_mut().set_cursor(cursor);
-    }
-    harness.run();
-    let breaks = |harness: &Harness<'static, GuitarScoreApp>| {
-        harness
-            .state()
-            .document()
-            .unwrap()
-            .song()
-            .score_line_breaks()
-    };
-    let own = |harness: &Harness<'static, GuitarScoreApp>| {
-        harness
-            .state()
-            .document()
-            .unwrap()
-            .song()
-            .track(gscore_model::TrackIndex::new(0))
-            .unwrap()
-            .measure(gscore_model::MeasureIndex::new(2))
-            .unwrap()
-            .system_break()
-    };
-    assert!(!breaks(&harness)[2]);
-    harness.get_by_label("Bar").click();
-    harness.run();
-    harness.get_by_label("Line break before this bar").click();
-    harness.run();
-    assert!(breaks(&harness)[2], "the multitrack layout breaks there");
-    assert_eq!(
-        own(&harness),
-        gscore_model::SystemBreak::None,
-        "the track's own is kept"
-    );
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
-    harness.run();
-    assert!(!breaks(&harness)[2], "undone");
-}
-
-#[test]
 fn empty_staves_are_hidden_unless_switched_off_in_the_view_menu() {
     let mut harness = app_with_multi_staff();
     view_menu(&mut harness, "All tracks");
@@ -695,19 +647,36 @@ fn click(harness: &mut Harness<'static, GuitarScoreApp>, label: &str) {
     harness.run();
 }
 
+/// Clicks a track's box in the score views window; the list beside it has its name too.
+fn tick(harness: &mut Harness<'static, GuitarScoreApp>, label: &str) {
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::CheckBox, label)
+        // Also where the list has to be scrolled.
+        .click_accesskit();
+    harness.run();
+}
+
 #[test]
 fn a_score_view_is_built_in_its_dialog_and_shown() {
     let _gpu = common::lock_gpu();
     let mut harness = app_with_multi_staff();
     view_menu(&mut harness, "All tracks");
-    view_menu(&mut harness, "Score views…");
+    view_menu(&mut harness, "Views and layouts…");
     // A new view starts as the score shows now, and is shown.
-    click(&mut harness, "New view");
+    click(&mut harness, "Add a view");
     assert_eq!(view_tracks(&harness), [vec![0, 1, 2, 3, 4, 5]]);
+    // Its name is selected: typing replaces it at once.
+    harness.run();
+    harness.get_by_label("Name").type_text("Band");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    let song = harness.state().document().unwrap().song().clone();
+    assert_eq!(song.score_views()[0].name, "Band");
     // Three guitars out, the drums above the bass: the score follows each step.
-    click(&mut harness, "2. Rhythm Guitar");
-    click(&mut harness, "3. Crunch Guitar");
-    click(&mut harness, "4. Crunch Guitar");
+    tick(&mut harness, "2. Rhythm Guitar");
+    tick(&mut harness, "3. Crunch Guitar");
+    tick(&mut harness, "4. Crunch Guitar");
     assert_eq!(view_tracks(&harness), [vec![0, 4, 5]]);
     click(&mut harness, "Move 6. Drumkit up");
     assert_eq!(view_tracks(&harness), [vec![0, 5, 4]]);
@@ -724,13 +693,44 @@ fn a_score_view_is_built_in_its_dialog_and_shown() {
     assert_eq!(song.score_views()[0].name, "Rhythm section");
     park_pointer(&mut harness);
     harness.snapshot("score_views_dialog");
+    // A button that is switched off says what it does and why it is off.
+    let at = harness
+        .get_by_label("Move 1. Clean Guitar up")
+        .rect()
+        .center();
+    harness.hover_at(at);
+    harness.run_steps(4);
+    let why = "Move the track up in this view\nIt is the first one";
+    assert!(harness.query_by_label(why).is_some());
+    park_pointer(&mut harness);
+    // Its row copies it, and deletes it while another view is chosen.
+    let names = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<String> {
+        let views = harness.state().document().unwrap().song().score_views();
+        views.into_iter().map(|view| view.name).collect()
+    };
+    click(&mut harness, "Duplicate Rhythm section");
+    assert_eq!(names(&harness), ["Rhythm section", "Rhythm section copy"]);
+    click(&mut harness, "Delete Rhythm section");
+    assert_eq!(names(&harness), ["Rhythm section copy"]);
+    assert_eq!(harness.state().score_tracks(), [0, 5, 4]);
+    click(&mut harness, "Delete Rhythm section copy");
+    assert_eq!(harness.state().score_tracks(), [0, 1, 2, 3, 4, 5]);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for _ in 0..3 {
+        let _ = editor.undo().unwrap();
+    }
+    harness.run();
+    // Its row is below those in sight.
+    harness.get_by_label("Rhythm section").scroll_to_me();
+    harness.run_steps(8);
+    click(&mut harness, "Rhythm section");
     // Each change is one undo step.
     click(&mut harness, "Edit");
     harness.get_by_label_contains("Undo Ctrl+Z").click();
     harness.run();
     assert_eq!(
         harness.state().document().unwrap().song().score_views()[0].name,
-        "View 1"
+        "Band"
     );
     assert_eq!(view_tracks(&harness), [vec![0, 5, 4]]);
 
@@ -739,9 +739,10 @@ fn a_score_view_is_built_in_its_dialog_and_shown() {
         .get_all_by_label("All tracks")
         .next()
         .expect("the dialog's entry")
-        .click();
+        .click_accesskit();
     harness.run();
-    click(&mut harness, "6. Drumkit");
+    harness.run();
+    tick(&mut harness, "6. Drumkit");
     let shown: Vec<bool> = harness
         .state()
         .document()

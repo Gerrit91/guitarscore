@@ -437,9 +437,18 @@ impl PagePreview {
     }
 }
 
+/// What was chosen on the page tab, beside the song's page setup.
+#[derive(Debug, Default)]
+pub(super) struct PageAnswer {
+    /// Another music font.
+    pub(super) music: Option<MusicFontChoice>,
+    /// The layout arranger was asked for.
+    pub(super) arrange: bool,
+}
+
 /// The tab: the page fields, the header's and footer's lines and the music font scroll beside
-/// the preview, which stays in view; where there is no room beside it, it stands under them. Not `editable`: the fields only show. Returns the music font when
-/// another one was chosen.
+/// the preview, which stays in view; where there is no room beside it, it stands under them.
+/// Not `editable`: the fields only show.
 pub(super) fn page_tab(
     ui: &mut Ui,
     page: &mut PageDraft,
@@ -448,8 +457,8 @@ pub(super) fn page_tab(
     has_song: bool,
     editable: bool,
     music: MusicFontChoice,
-) -> Option<MusicFontChoice> {
-    let mut other_font = None;
+) -> PageAnswer {
+    let mut answer = PageAnswer::default();
     let setup = &mut page.draft;
     let problem = setup.check().err();
     let room = ui.available_size();
@@ -470,6 +479,14 @@ pub(super) fn page_tab(
                 }
                 ui.add_enabled_ui(editable, |ui| {
                     fields(ui, setup);
+                    ui.add_space(8.0);
+                    answer.arrange |= ui
+                        .button("Views and layouts…")
+                        .on_hover_text(
+                            "How many bars the lines of the song and of its sections hold, and \
+                             where a section starts",
+                        )
+                        .clicked();
                     ui.add_space(8.0);
                     lines.show(ui);
                     ui.add_space(8.0);
@@ -499,7 +516,7 @@ pub(super) fn page_tab(
                     );
                     let mut chosen = music;
                     if super::music_font_picker::picker(ui, &mut chosen) {
-                        other_font = Some(chosen);
+                        answer.music = Some(chosen);
                     }
                 }
             });
@@ -517,7 +534,7 @@ pub(super) fn page_tab(
     } else {
         contents(ui);
     }
-    other_font
+    answer
 }
 
 #[cfg(test)]

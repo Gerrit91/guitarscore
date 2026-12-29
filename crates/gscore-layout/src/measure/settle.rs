@@ -124,12 +124,13 @@ pub(super) fn settle(
 }
 
 /// [`settle`] for what is drawn over the barlines once every measure stands, `ops` from
-/// `start` on: its letters, and the marks and measure numbers it runs into.
+/// `start` on: its letters, and the marks and measure numbers it runs into. A bend's arrow at
+/// the end of a bar counts too, as it reaches the number of the next.
 pub(crate) fn settle_links(ops: &mut Vec<DrawOp>, start: usize, ctx: &Context<'_>) {
     let links: Vec<Obstacle> = ops
         .iter()
         .enumerate()
-        .skip(start)
+        .filter(|(op, draw)| *op >= start || matches!(draw, DrawOp::Polygon { .. }))
         .flat_map(|(op, draw)| obstacles(op, draw, ctx))
         .collect();
     if links.is_empty() {

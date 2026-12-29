@@ -138,7 +138,11 @@ fn gap_to_closing_barline(layout: &Layout) -> f32 {
 #[test]
 fn a_run_of_rests_is_one_bar_with_its_count() {
     // Bar 1 plays, bars 2 to 5 rest, bar 6 plays; the time signature of bar 1 is "44".
-    let song = song(1, 6, &[(0, 0), (0, 5)]);
+    let mut song = song(1, 6, &[(0, 0), (0, 5)]);
+    // All on one line, though so long a rest would have one of its own.
+    let track = gscore_model::LineScope::Track(TrackIndex::new(0));
+    let first = MeasureIndex::new(0);
+    let _ = song.set_line_bars(track, first, 0, Some(6)).unwrap();
     let plain = layout(&song, false);
     assert_eq!(counts(&plain), ["44"], "without: only the time signature");
     let folded = layout(&song, true);

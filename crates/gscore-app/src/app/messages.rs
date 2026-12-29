@@ -13,6 +13,7 @@ use egui::{Align, Color32, Layout, Rect, RichText, Sense, Stroke, pos2, vec2};
 use super::GuitarScoreApp;
 use super::icons::{self, Icon};
 use super::style;
+use super::tab::TabId;
 use super::tiles;
 use crate::Instant;
 
@@ -53,6 +54,8 @@ pub(super) enum MessageAction {
     /// Reloads the page into the new build waiting in the browser (only made there).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Reload,
+    /// Opens the views and layouts on the song in this tab.
+    ShowLayout(TabId),
     /// Quits and starts the downloaded update (only made on the desktop).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     RestartForUpdate,
@@ -61,7 +64,7 @@ pub(super) enum MessageAction {
 impl MessageAction {
     fn label(self) -> &'static str {
         match self {
-            Self::ShowUpdate => "Show",
+            Self::ShowUpdate | Self::ShowLayout(_) => "Show",
             Self::Reload => "Reload",
             Self::RestartForUpdate => "Restart now",
         }
@@ -365,6 +368,12 @@ impl GuitarScoreApp {
                 self.inbox.close();
                 match action {
                     MessageAction::ShowUpdate => self.show_waiting_update(),
+                    MessageAction::ShowLayout(tab) => {
+                        if let Some(index) = self.tab_index(tab) {
+                            self.active = index;
+                            self.open_score_views();
+                        }
+                    }
                     #[cfg(not(target_arch = "wasm32"))]
                     MessageAction::RestartForUpdate => self.restart_for_update(ctx),
                     #[cfg(target_arch = "wasm32")]

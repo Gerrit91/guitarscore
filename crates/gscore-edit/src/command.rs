@@ -2,11 +2,11 @@
 
 use gscore_model::{
     BeatEffect, BeatIndex, BeatKind, BeatPosition, BeatView, BendShape, Change, ChordDiagram, Clef,
-    Direction, Dynamic, Feel, Fermata, Fret, InstrumentSymbol, MAX_BARS_PER_SYSTEM,
-    MAX_SECTION_TITLE_CHARS, MAX_TEMPO, MeasureIndex, ModelError, NoteEffect, NoteValue, PageLine,
-    PageLineKind, PageSetup, Pitch, Repeat, ScaleScope, SimileMark, Song, SongTextField,
-    StaffIndex, StringNumber, SystemBreak, TimeSignature, TrackColor, TrackIndex, TrackStaves,
-    ViewTrack, VoiceIndex,
+    Direction, Dynamic, Feel, Fermata, Fret, InstrumentSymbol, LineBase, LineRules, LineScope,
+    MAX_BARS_PER_SYSTEM, MAX_SECTION_TITLE_CHARS, MAX_TEMPO, MeasureIndex, ModelError, NoteEffect,
+    NoteValue, PageLine, PageLineKind, PageSetup, Pitch, Repeat, ScaleScope, SimileMark, Song,
+    SongTextField, StaffIndex, StringNumber, SystemBreak, TimeSignature, TrackColor, TrackIndex,
+    TrackStaves, ViewTrack, VoiceIndex,
 };
 
 use crate::info::{
@@ -509,6 +509,47 @@ pub enum Command {
         /// Whether a line starts there.
         on: bool,
     },
+    /// Set the rules the lines of the song or of one view follow (`None`: nothing is set for
+    /// it any more, also not for its sections or by hand).
+    SetLineRules {
+        /// The whole song or a view.
+        scope: LineScope,
+        /// The rules.
+        rules: Option<LineRules>,
+    },
+    /// Base the lines of a view on others: whose rules hold where it has none of its own.
+    SetLineBase {
+        /// A track alone or a score view.
+        scope: LineScope,
+        /// What they are based on.
+        base: LineBase,
+    },
+    /// Set the rules of a section's lines; what they leave open follows the song's.
+    SetSectionLineRules {
+        /// The whole song or a view.
+        scope: LineScope,
+        /// The measure the section starts at.
+        measure: MeasureIndex,
+        /// The rules.
+        rules: LineRules,
+    },
+    /// Give one line of a section a number of bars of its own, or take that back.
+    SetLineBars {
+        /// The whole song or a view.
+        scope: LineScope,
+        /// The measure the section starts at; the first one also for the bars before the
+        /// first section.
+        measure: MeasureIndex,
+        /// Which of the section's lines, from 0.
+        line: usize,
+        /// The bars it holds; `None` as the rules say.
+        bars: Option<u8>,
+    },
+    /// Take the lines the file was saved with over into the rules.
+    TakeFileLines {
+        /// The whole song or a track.
+        scope: LineScope,
+    },
     /// Limit how many bars a line of a track holds (`None`: as many as fit).
     SetBarsPerSystem {
         /// The track.
@@ -935,6 +976,41 @@ pub(crate) fn target_name(target: gscore_model::MixTarget) -> &'static str {
     }
 }
 
+/// The `for` parameter of a line's rules; nothing for the whole song.
+fn line_scope_text(scope: LineScope) -> String {
+    match scope {
+        LineScope::Song => String::new(),
+        LineScope::Track(track) => format!(" for=track{}", track.get().saturating_add(1)),
+        LineScope::View(view) => format!(" for=view{}", view.saturating_add(1)),
+    }
+}
+
+/// The parameters of a line's rules that are set.
+fn line_rules_text(rules: LineRules) -> String {
+    use gscore_model::line_rule_ids::{bars_id, last_id, start_id};
+    let mut text = String::new();
+    if let Some(bars) = rules.bars {
+        text.push_str(&format!(" bars={}", bars_id(bars)));
+    }
+    if let Some(on) = rules.even_grid {
+        text.push_str(&format!(" even={on}"));
+    }
+    if let Some(start) = rules.start {
+        text.push_str(&format!(" start={}", start_id(start)));
+    }
+    if let Some(last) = rules.last {
+        text.push_str(&format!(" last={}", last_id(last)));
+    }
+    text
+}
+
+fn line_rules_fit(rules: &LineRules) -> bool {
+    match rules.bars {
+        Some(gscore_model::LineBars::Number(bars)) => (1..=MAX_BARS_PER_SYSTEM).contains(&bars),
+        _ => true,
+    }
+}
+
 impl Command {
     /// The command as one line of the command language, which [`crate::parse_line`] reads
     /// back as the same command (positions 1-based). The recovery journal stores commands
@@ -1305,6 +1381,42 @@ impl Command {
             Command::SetScoreLineBreak { measure, on } => {
                 format!("{id} measure={} on={on}", one(measure.get()))
             }
+            Command::SetLineRules { scope, rules } => format!(
+                "{id}{}{}",
+                line_scope_text(*scope),
+                rules.map_or_else(|| " on=false".to_owned(), line_rules_text)
+            ),
+            Command::SetLineBase { scope, base } => {
+                let base = match base {
+                    LineBase::Auto => "auto".to_owned(),
+                    LineBase::Song => "song".to_owned(),
+                    LineBase::View(view) => format!("view{}", one(*view)),
+                };
+                format!("{id}{} base={base}", line_scope_text(*scope))
+            }
+            Command::SetSectionLineRules {
+                scope,
+                measure,
+                rules,
+            } => format!(
+                "{id}{} measure={}{}",
+                line_scope_text(*scope),
+                one(measure.get()),
+                line_rules_text(*rules)
+            ),
+            Command::SetLineBars {
+                scope,
+                measure,
+                line,
+                bars,
+            } => format!(
+                "{id}{} measure={} line={}{}",
+                line_scope_text(*scope),
+                one(measure.get()),
+                one(*line),
+                bars.map_or_else(String::new, |bars| format!(" bars={bars}"))
+            ),
+            Command::TakeFileLines { scope } => format!("{id}{}", line_scope_text(*scope)),
             Command::SetBarsPerSystem { track, bars } => format!(
                 "{id} track={} bars={}",
                 one(track.get()),
@@ -1774,6 +1886,11 @@ impl Command {
             Command::SetBeatSpacing { .. } => &SET_BEAT_SPACING,
             Command::MoveMark { .. } => &MOVE_MARK,
             Command::SetScoreLineBreak { .. } => &SET_SCORE_LINE_BREAK,
+            Command::SetLineRules { .. } => &crate::info::SET_LINE_RULES,
+            Command::SetLineBase { .. } => &crate::info::SET_LINE_BASE,
+            Command::SetSectionLineRules { .. } => &crate::info::SET_SECTION_LINE_RULES,
+            Command::SetLineBars { .. } => &crate::info::SET_LINE_BARS,
+            Command::TakeFileLines { .. } => &crate::info::TAKE_FILE_LINES,
             Command::SetTempo { .. } => &SET_TEMPO,
             Command::TransposeSong { .. } => &TRANSPOSE_SONG,
             Command::SetTransposition { .. } => &SET_TRANSPOSITION,
@@ -2162,6 +2279,11 @@ impl Command {
             | Command::SetBeatSpacing { .. }
             | Command::MoveMark { .. }
             | Command::SetScoreLineBreak { .. }
+            | Command::SetLineRules { .. }
+            | Command::SetLineBase { .. }
+            | Command::SetSectionLineRules { .. }
+            | Command::SetLineBars { .. }
+            | Command::TakeFileLines { .. }
             | Command::SetTrackStaves { .. }
             | Command::SetSection { .. }
             | Command::ClearSection { .. }
@@ -2603,6 +2725,38 @@ impl Command {
             Command::SetScoreLineBreak { measure, on } => {
                 measure.get() < song.measure_count() && (measure.get() > 0 || !*on)
             }
+            Command::SetLineRules { scope, rules } => {
+                (*scope == LineScope::Song || song.line_views().any(|own| own == *scope))
+                    && rules.is_none_or(|rules| line_rules_fit(&rules))
+            }
+            Command::SetLineBase { scope, base } => {
+                let views = song.score_views().len();
+                let there = song.line_views().any(|own| own == *scope);
+                there
+                    && match base {
+                        LineBase::Auto | LineBase::Song => true,
+                        LineBase::View(view) => {
+                            let on = LineScope::View(*view);
+                            *view < views && on != *scope && !song.line_bases(on).contains(scope)
+                        }
+                    }
+            }
+            Command::SetSectionLineRules {
+                scope,
+                measure,
+                rules,
+            } => song.section_line_rules(*scope, *measure).is_some() && line_rules_fit(rules),
+            Command::SetLineBars {
+                scope,
+                measure,
+                bars,
+                ..
+            } => {
+                (*scope == LineScope::Song || song.line_views().any(|own| own == *scope))
+                    && (measure.get() == 0 || song.section(*measure).is_some())
+                    && bars.is_none_or(|bars| (1..=MAX_BARS_PER_SYSTEM).contains(&bars))
+            }
+            Command::TakeFileLines { scope } => song.file_lines(*scope).is_some(),
             Command::SetBarsPerSystem { track, bars } => {
                 track.get() < song.track_count()
                     && bars.is_none_or(|bars| (1..=MAX_BARS_PER_SYSTEM).contains(&bars))
@@ -3079,6 +3233,20 @@ impl Command {
                 MarkMove::BackEverywhere => song.set_mark_place(*at, *mark, None),
             },
             Command::SetScoreLineBreak { measure, on } => song.set_score_line_break(*measure, *on),
+            Command::SetLineRules { scope, rules } => song.set_line_rules(*scope, *rules),
+            Command::SetLineBase { scope, base } => song.set_line_base(*scope, *base),
+            Command::SetSectionLineRules {
+                scope,
+                measure,
+                rules,
+            } => song.set_section_line_rules(*scope, *measure, *rules),
+            Command::SetLineBars {
+                scope,
+                measure,
+                line,
+                bars,
+            } => song.set_line_bars(*scope, *measure, *line, *bars),
+            Command::TakeFileLines { scope } => song.take_file_lines(*scope),
             Command::SetTempo { tempo } => song.set_tempo(*tempo),
             Command::TransposeSong { semitones } => song.transpose_by(*semitones),
             Command::SetTransposition { semitones } => song.transpose_to(*semitones),

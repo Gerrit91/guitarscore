@@ -523,6 +523,10 @@ fn ctrl_a_selects_every_bar_in_the_score_and_the_grid() {
 #[test]
 fn shift_up_and_down_extend_the_selection_over_the_lines() {
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let rules = gscore_edit::parse_line("set_line_rules for=track1 bars=2");
+    editor.execute_command(rules.unwrap().unwrap()).unwrap();
+    harness.run();
     put_cursor(&mut harness, 0, 1, 1);
     harness.run();
     let layout = harness
@@ -2463,12 +2467,9 @@ fn staff_tiles_open_dialogs_for_repeats_barlines_and_breaks() {
     assert_eq!(song(&harness).double_bar(measure), Some(true));
 
     // A page break, from the staff tile.
-    harness.get_by_label("Break").scroll_to_me();
+    harness.get_by_label("Page break").scroll_to_me();
     harness.run();
-    harness.get_by_label("Break").click();
-    harness.run();
-    harness.get_by_label("Start a new page here").click();
-    harness.get_by_label("OK").click();
+    harness.get_by_label("Page break").click();
     harness.run();
     assert_eq!(
         song(&harness)
@@ -2501,7 +2502,7 @@ fn staff_tiles_open_dialogs_for_repeats_barlines_and_breaks() {
 }
 
 #[test]
-fn breaks_bars_per_line_and_the_page_setup_are_edited_from_the_menus() {
+fn page_breaks_the_layout_and_the_page_setup_are_edited_from_the_menus() {
     let mut harness = app_with(&testdata("basic/ornaments.gp"));
     let song = |harness: &Harness<'static, GuitarScoreApp>| {
         harness.state().document().unwrap().song().clone()
@@ -2542,17 +2543,19 @@ fn breaks_bars_per_line_and_the_page_setup_are_edited_from_the_menus() {
     menu(&mut harness, "Bar", "Page break before this bar");
     assert_eq!(break_at(&harness, 6), gscore_model::SystemBreak::None);
 
-    // Two bars a line, from the Track menu.
-    harness.get_all_by_label("Track").next().unwrap().click();
-    harness.run();
-    harness.get_by_label("Bars per line").click_accesskit();
+    // Two bars a line: the Track menu opens the track's layout.
+    menu(&mut harness, "Track", "Layout of this track…");
+    harness.get_by_label("Whole song: bars per line").click();
     harness.run();
     harness.get_by_label("2").click_accesskit();
     harness.run();
-    assert_eq!(
-        song(&harness).track(track).unwrap().bars_per_system(),
-        Some(2)
-    );
+    let rules = song(&harness).line_rules(gscore_model::LineScope::Track(track));
+    let bars = rules.and_then(|rules| rules.bars);
+    assert_eq!(bars, Some(gscore_model::LineBars::Number(2)));
+    harness
+        .get_by_label_contains("Close Views and layouts")
+        .click();
+    harness.run();
 
     // Landscape from the settings window's Page layout tab: one undo step.
     harness.get_by_label("File").click();

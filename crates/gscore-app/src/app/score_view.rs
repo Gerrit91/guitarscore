@@ -6,8 +6,8 @@
 
 use gscore_edit::{ActionId, Command, Cursor};
 use gscore_model::{
-    BeatIndex, BeatKind, Duration, MeasureIndex, Song, SystemBreak, TrackIndex, TrackStaves,
-    VoiceIndex,
+    BeatIndex, BeatKind, Duration, LineScope, MeasureIndex, Song, SystemBreak, TrackIndex,
+    TrackStaves, VoiceIndex,
 };
 
 /// The tracks a tab's score shows.
@@ -32,6 +32,8 @@ pub(crate) struct ShownScore {
     /// Whether empty staves are left out: the view's own choice; `None` for the program's
     /// setting (one track, or all tracks).
     pub(crate) hide_empty_staves: Option<bool>,
+    /// Whose rules its lines follow.
+    pub(crate) lines: LineScope,
 }
 
 impl ScoreTracks {
@@ -64,6 +66,7 @@ impl ScoreTracks {
                         .map(|entry| (entry.track, entry.staves))
                         .collect(),
                     hide_empty_staves: Some(view.hide_empty_staves),
+                    ..ShownScore::default()
                 },
                 None => ShownScore {
                     tracks: all(),
@@ -71,6 +74,7 @@ impl ScoreTracks {
                 },
             },
         };
+        shown.lines = self.lines(song, cursor);
         shown.tracks.retain(|&track| track < count);
         let missing = !shown.tracks.contains(&cursor);
         if (cursor_shown || shown.tracks.is_empty()) && missing && cursor < count {
@@ -84,6 +88,17 @@ impl ScoreTracks {
             shown.tracks.push(0);
         }
         shown
+    }
+
+    /// Whose rules the score's lines follow with the cursor on `cursor`.
+    pub(crate) fn lines(&self, song: &Song, cursor: usize) -> LineScope {
+        match self {
+            ScoreTracks::Cursor => LineScope::Track(TrackIndex::new(cursor)),
+            ScoreTracks::View(index) if *index < song.score_views().len() => {
+                LineScope::View(*index)
+            }
+            ScoreTracks::All | ScoreTracks::View(_) => LineScope::Song,
+        }
     }
 
     /// The tracks to lay out on screen, top to bottom (the cursor's among them).
@@ -176,7 +191,17 @@ impl super::GuitarScoreApp {
             // The switches stay open while ticked; a view chosen closes the menu.
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
-                ui.set_min_width(MENU_WIDTH);
+                // As wide as its longest name; the rows fill whatever they are given.
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let longest = entries
+                    .iter()
+                    .map(|(_, name)| {
+                        let ink = egui::Color32::PLACEHOLDER;
+                        let text = ui.painter().layout_no_wrap(name.clone(), font.clone(), ink);
+                        text.size().x + CHECK_ROOM + 8.0
+                    })
+                    .fold(MENU_WIDTH, f32::max);
+                ui.set_width(longest);
                 for (choice, name) in &entries {
                     if check_row(ui, name, *choice == current).clicked() {
                         chosen = Some(*choice);
@@ -203,7 +228,7 @@ impl super::GuitarScoreApp {
                     view.multi_bar_rests = !view.multi_bar_rests;
                 }
                 ui.separator();
-                if check_row(ui, "Edit score views…", false).clicked() {
+                if check_row(ui, "Views and layouts…", false).clicked() {
                     edit = true;
                     ui.close();
                 }
@@ -275,9 +300,10 @@ impl super::GuitarScoreApp {
                  number of bars above it, as parts are printed",
             );
         if ui
-            .button("Score views…")
+            .button("Views and layouts…")
             .on_hover_text(
-                "Build views of the score: which tracks, in what order, with which staves",
+                "Build views of the score: which tracks, in what order, with which staves, and \
+                 how many bars a line holds",
             )
             .clicked()
         {
@@ -287,17 +313,19 @@ impl super::GuitarScoreApp {
     }
 }
 
-/// The break the score shows before `measure`: the track's own, or with `several` tracks
-/// shown, the multitrack line break (a page break stays the track's).
+/// The break the score with the `shown` tracks has before `measure`: the track's own, or with
+/// several shown, the multitrack line break, or a page break if any of them has one.
 pub(crate) fn shown_break(
     song: &Song,
     track: TrackIndex,
     measure: MeasureIndex,
-    several: bool,
+    shown: &[usize],
 ) -> SystemBreak {
-    let own = own_break(song, track, measure);
-    if !several || own == SystemBreak::Page {
-        return own;
+    if shown.len() <= 1 {
+        return own_break(song, track, measure);
+    }
+    if !page_break_tracks(song, shown, measure).is_empty() {
+        return SystemBreak::Page;
     }
     if song
         .score_line_breaks()
@@ -311,16 +339,29 @@ pub(crate) fn shown_break(
     }
 }
 
+/// Those of the `shown` tracks that start a page at `measure`: one is enough for all.
+pub(super) fn page_break_tracks(
+    song: &Song,
+    shown: &[usize],
+    measure: MeasureIndex,
+) -> Vec<TrackIndex> {
+    let tracks = shown.iter().copied().map(TrackIndex::new);
+    tracks
+        .filter(|&track| own_break(song, track, measure) == SystemBreak::Page)
+        .collect()
+}
+
 fn own_break(song: &Song, track: TrackIndex, measure: MeasureIndex) -> SystemBreak {
     song.track(track)
         .and_then(|view| view.measure(measure))
         .map_or(SystemBreak::None, |view| view.system_break())
 }
 
-/// `command` as the score view means it: with `several` tracks shown, a line break (from
+/// `command` as the score with the `shown` tracks means it: with several, a line break (from
 /// the Bar menu or the palette) is the multitrack layout's, not the track's own; a page
-/// break stays the track's. Other commands are unchanged.
-pub(crate) fn for_score(command: Command, song: &Song, several: bool) -> Command {
+/// break stays the track's, and is removed from every shown track that has it. Other commands
+/// are unchanged.
+pub(crate) fn for_score(command: Command, song: &Song, shown: &[usize]) -> Command {
     let Command::SetSystemBreak {
         track,
         measure,
@@ -329,35 +370,34 @@ pub(crate) fn for_score(command: Command, song: &Song, several: bool) -> Command
     else {
         return command;
     };
-    if !several {
+    if shown.len() <= 1 {
         return command;
     }
-    let own = own_break(song, track, measure);
     let score = song
         .score_line_breaks()
         .get(measure.get())
         .copied()
         .unwrap_or(false);
+    let no_page = |track| Command::SetSystemBreak {
+        track,
+        measure,
+        kind: SystemBreak::None,
+    };
     let mut commands = Vec::new();
     match kind {
         SystemBreak::Page => return command,
         SystemBreak::Line => {
             commands.push(Command::SetScoreLineBreak { measure, on: true });
-            if own == SystemBreak::Page {
-                commands.push(Command::SetSystemBreak {
-                    track,
-                    measure,
-                    kind: SystemBreak::None,
-                });
+            if own_break(song, track, measure) == SystemBreak::Page {
+                commands.push(no_page(track));
             }
         }
         SystemBreak::None => {
             if score {
                 commands.push(Command::SetScoreLineBreak { measure, on: false });
             }
-            if own == SystemBreak::Page {
-                commands.push(command.clone());
-            }
+            let tracks = page_break_tracks(song, shown, measure);
+            commands.extend(tracks.into_iter().map(no_page));
         }
     }
     match commands.len() {
@@ -562,10 +602,10 @@ mod tests {
     fn with_several_tracks_a_line_break_is_the_multitrack_layouts() {
         let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 4).unwrap();
         // One track: unchanged.
-        let one = for_score(line_break(2, SystemBreak::Line), &song, false);
+        let one = for_score(line_break(2, SystemBreak::Line), &song, &[0]);
         assert_eq!(one, line_break(2, SystemBreak::Line));
         // Several: the multitrack break.
-        let several = for_score(line_break(2, SystemBreak::Line), &song, true);
+        let several = for_score(line_break(2, SystemBreak::Line), &song, &[0, 1]);
         assert_eq!(
             several,
             Command::SetScoreLineBreak {
@@ -574,12 +614,35 @@ mod tests {
             }
         );
         // A page break stays the track's; removing nothing changes nothing.
-        let page = for_score(line_break(2, SystemBreak::Page), &song, true);
+        let page = for_score(line_break(2, SystemBreak::Page), &song, &[0, 1]);
         assert_eq!(page, line_break(2, SystemBreak::Page));
-        let none = for_score(line_break(2, SystemBreak::None), &song, true);
+        let none = for_score(line_break(2, SystemBreak::None), &song, &[0, 1]);
         assert_eq!(none, line_break(2, SystemBreak::None));
         // Other commands pass through.
         let tempo = Command::SetTempo { tempo: 90 };
-        assert_eq!(for_score(tempo.clone(), &song, true), tempo);
+        assert_eq!(for_score(tempo.clone(), &song, &[0, 1]), tempo);
+    }
+
+    #[test]
+    fn a_page_break_of_any_shown_track_is_seen_and_removed_from_all() {
+        let guitar = gscore_model::testing::GUITAR_6;
+        let mut song = gscore_model::testing::song(&[guitar, guitar, guitar], 4).unwrap();
+        let at = MeasureIndex::new(2);
+        for track in [1, 2] {
+            let _ = song
+                .set_system_break(TrackIndex::new(track), at, SystemBreak::Page)
+                .unwrap();
+        }
+        let first = TrackIndex::new(0);
+        assert_eq!(shown_break(&song, first, at, &[0]), SystemBreak::None);
+        assert_eq!(shown_break(&song, first, at, &[0, 1]), SystemBreak::Page);
+        let remove = for_score(line_break(2, SystemBreak::None), &song, &[0, 1]);
+        let _ = remove.apply(&mut song).unwrap();
+        assert_eq!(shown_break(&song, first, at, &[0, 1]), SystemBreak::None);
+        // A track that is not shown keeps its own.
+        assert_eq!(
+            page_break_tracks(&song, &[0, 1, 2], at),
+            [TrackIndex::new(2)]
+        );
     }
 }

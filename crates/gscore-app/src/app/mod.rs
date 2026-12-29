@@ -115,6 +115,7 @@ mod command_palette;
 mod command_search;
 mod command_values;
 mod command_windows;
+mod layout_arranger;
 mod print_dialog;
 mod recent;
 mod recovery;
@@ -851,7 +852,9 @@ impl GuitarScoreApp {
             song.media_state().map(str::to_owned),
         );
         let moved = gscore_sound_state::moved::MovedState::of_song(song);
-        song_state::SongState::with_moved(state, moved)
+        let state = song_state::SongState::with_moved(state, moved);
+        let lines = gscore_sound_state::lines::LinesState::of_song(song);
+        song_state::SongState::with_lines(state, lines)
     }
 
     /// Installs the window backend's video player (`None`: this host has no web view, so
@@ -1903,6 +1906,7 @@ impl GuitarScoreApp {
         self.show_shortcuts(&ctx);
         self.show_command_palette(&ctx);
         self.show_history(&ctx);
+        self.tell_file_lines();
         self.show_score_views(&ctx);
         self.show_track_window(&ctx);
         self.show_about(&ctx);

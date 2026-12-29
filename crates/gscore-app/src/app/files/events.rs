@@ -64,6 +64,7 @@ impl GuitarScoreApp {
                             self.push_tab(document);
                             if let Some(tab) = self.tabs.last_mut() {
                                 tab.disk = opened.disk;
+                                tab.foreign_lines = opened.foreign;
                             }
                             // Back to where the file was left last time (its cursor and
                             // selection), if the settings remember it.

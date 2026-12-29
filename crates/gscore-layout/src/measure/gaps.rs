@@ -25,12 +25,16 @@ impl Extent {
     }
 }
 
+/// Notes with less than this between them are too close together to read. A little room is
+/// part of what a note takes, so at 0 they still stand just apart.
+pub(super) const READABLE_GAP: f32 = 0.0;
+
 /// The room each column but the last needs up to the next one: their own distance, and
 /// where a number meets one on its string beyond the columns between (a low note between
 /// two wide numbers on a high string), what that takes.
 pub(super) fn rooms(extents: &[Extent], gap: f32) -> Vec<f32> {
-    /// What two such numbers keep between them: enough to read them apart.
-    const APART: f32 = 0.3;
+    // What two such numbers keep between them: enough to read them apart.
+    let apart = gap.min(0.3);
     /// How many columns ahead a number can reach.
     const AHEAD: usize = 4;
     let mut rooms: Vec<f32> = extents
@@ -53,7 +57,7 @@ pub(super) fn rooms(extents: &[Extent], gap: f32) -> Vec<f32> {
                         .frets
                         .iter()
                         .filter(move |(other, _)| *other == line)
-                        .map(move |(_, left)| right + left + APART)
+                        .map(move |(_, left)| right + left + apart)
                 })
                 .fold(0.0, f32::max);
             let have: f32 = rooms.get(first..last).unwrap_or_default().iter().sum();

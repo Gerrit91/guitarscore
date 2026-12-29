@@ -63,6 +63,7 @@ table was `AGENTS.md` section 9 until 2026-12-18.
 | M31 Refactoring and testing | ~98 % (2026-12-25; the maintainer's look left) | `m31-refactoring-and-testing.md` |
 | M32 External sends and returns | ~65 % (plays in playback, delay measured; monitor, export and a real pedal open) | `m32-external-sends-and-returns.md` |
 | M33 What Guitar Pro 7 has and we do not | started 2026-12-26: the list, from the official guide | `m33-guitar-pro-7-parity.md` |
-| M34 The layout arranger: bars per line per section | designed 2026-12-29, nothing built yet | `m34-layout-arranger.md` |
+| M34 The layout arranger: bars per line per section | rules, lines, views and window built 2026-12-29, lines by hand and from Guitar Pro too, awaiting a look; next writing Guitar Pro's own fields | `m34-layout-arranger.md` |
+| M35 What Guitar Pro 8 adds | the list; small topics handed over 2026-12-29, not needed for v1 | `m35-guitar-pro-8-parity.md` |
 
 Ideas without a milestone: `docs/milestones/backlog.md`.

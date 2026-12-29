@@ -11,8 +11,8 @@ mod common;
 use gscore_layout::{ColorToken, DrawOp, Fonts, Glyph, Layout, LayoutOptions, layout_track};
 use gscore_model::testing::{TestNote, song_with_notes};
 use gscore_model::{
-    AccentKind, BeatEffect, BeatIndex, BeatPosition, Harmonic, HarmonicKind, Legato, MeasureIndex,
-    NoteEffect, SlapKind, SlideKind, Song, StringNumber, Stroke, StrokeDirection, SystemBreak,
+    AccentKind, BeatEffect, BeatIndex, BeatPosition, Harmonic, HarmonicKind, Legato, LineScope,
+    MeasureIndex, NoteEffect, SlapKind, SlideKind, Song, StringNumber, Stroke, StrokeDirection,
     TrackIndex, TrackStaves, VoiceIndex,
 };
 
@@ -411,7 +411,12 @@ fn a_hammer_on_crosses_the_barline() {
 fn a_shift_slide_across_a_system_break_is_split_into_fragments() {
     let mut song = cross_bar_song(NoteEffect::Slide(SlideKind::ShiftSlideTo, true));
     let _change = song
-        .set_system_break(TrackIndex::new(0), MeasureIndex::new(1), SystemBreak::Line)
+        .set_line_bars(
+            LineScope::Track(TrackIndex::new(0)),
+            MeasureIndex::new(0),
+            0,
+            Some(1),
+        )
         .unwrap();
     let layout = layout_with(&song, TrackStaves::TAB_ONLY);
     assert_eq!(layout.places.systems.len(), 2);
@@ -812,7 +817,12 @@ fn a_slide_to_a_far_note_after_a_system_break_only_leaves_its_note() {
         )
         .unwrap();
     let _change = song
-        .set_system_break(TrackIndex::new(0), MeasureIndex::new(1), SystemBreak::Line)
+        .set_line_bars(
+            LineScope::Track(TrackIndex::new(0)),
+            MeasureIndex::new(0),
+            0,
+            Some(1),
+        )
         .unwrap();
     for staves in [TrackStaves::TAB_ONLY, TrackStaves::NOTATION_ONLY] {
         let layout = layout_with(&song, staves);
@@ -1771,7 +1781,7 @@ fn a_held_pedal_is_drawn_under_the_lowest_staff_from_line_to_line() {
     };
     let mut song = testing::song(&[testing::GUITAR_6], 3).unwrap();
     let _ = song
-        .set_system_break(track, MeasureIndex::new(1), SystemBreak::Line)
+        .set_line_bars(LineScope::Track(track), MeasureIndex::new(0), 0, Some(1))
         .unwrap();
     let plain = layout_with(&song, TrackStaves::TAB_ONLY);
     // Pressed anew in the middle of the first bar, then held into the next line.

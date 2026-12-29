@@ -473,6 +473,7 @@ fn tracks_table(ui: &mut egui::Ui, make: &mut ShareMake) -> bool {
                     label: &track.name,
                     detail: track.drums.then_some("drums"),
                     swatch: None,
+                    symbol: None,
                     selected: false,
                     draggable: false,
                     accessible: &accessible,
