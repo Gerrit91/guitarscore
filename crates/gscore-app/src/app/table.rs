@@ -182,3 +182,115 @@ pub(super) fn paint_check(
         );
     }
 }
+
+/// Text in a cell, clipped at its end.
+pub(super) fn paint_text(ui: &egui::Ui, cell: Rect, text: &str, size: f32, color: Color32) {
+    ui.painter()
+        .with_clip_rect(cell.intersect(ui.clip_rect()))
+        .text(
+            pos2(cell.left(), cell.center().y),
+            Align2::LEFT_CENTER,
+            text,
+            FontId::proportional(size),
+            color,
+        );
+}
+
+/// A cell that is clicked; `name` is for screen readers.
+pub(super) fn cell_button(
+    ui: &egui::Ui,
+    cell: Rect,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    text: &str,
+    color: Color32,
+    name: &str,
+) -> Response {
+    let click = ui.interact(cell, ui.scope_id().with(id), Sense::click());
+    ui.ctx().accesskit_node_builder(click.id, |node| {
+        node.set_role(egui::Role::Button);
+        node.set_label(name);
+    });
+    let color = if click.hovered() {
+        style::tokens(ui).accent
+    } else {
+        color
+    };
+    paint_text(ui, cell, text, 12.0, color);
+    click
+}
+
+/// A cell with a list to choose from, opened with a click. `name` is for screen readers.
+pub(super) fn cell_list(
+    ui: &egui::Ui,
+    cell: Rect,
+    text: &str,
+    color: Color32,
+    name: &str,
+    add_entries: impl FnOnce(&mut egui::Ui),
+) {
+    let click = cell_button(ui, cell, name, text, color, name);
+    let width = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), FontId::proportional(12.0), color)
+        .size()
+        .x;
+    // The small arrow of the other lists.
+    let left = (cell.left() + width + 6.0).min(cell.right() - 8.0);
+    let (top, bottom) = (cell.center().y - 1.5, cell.center().y + 2.5);
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![
+            pos2(left, top),
+            pos2(left + 7.0, top),
+            pos2(left + 3.5, bottom),
+        ],
+        style::tokens(ui).text_weak,
+        Stroke::NONE,
+    ));
+    egui::Popup::menu(&click).show(|ui| {
+        ScrollArea::vertical()
+            .max_height(320.0)
+            .show(ui, add_entries);
+    });
+}
+
+/// The titles above a table's columns.
+pub(super) fn titles(ui: &egui::Ui, cells: &[(Rect, &str)]) {
+    let color = style::tokens(ui).text_weak;
+    for (cell, title) in cells {
+        paint_text(ui, *cell, title, 11.5, color);
+    }
+}
+
+/// The soft line under a row.
+pub(super) fn line_under(ui: &egui::Ui, rect: Rect) {
+    let color = style::tokens(ui).line.gamma_multiply(0.55);
+    ui.painter().hline(
+        rect.x_range().shrink(7.0),
+        rect.bottom() - 0.5,
+        Stroke::new(1.0, color),
+    );
+}
+
+/// A row's place, lighter under the pointer, for a table with cells of its own.
+pub(super) fn cells_row(ui: &mut egui::Ui) -> Rect {
+    let size = vec2(ui.available_width(), row_height(ui));
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    if response.contains_pointer() {
+        let color = style::tokens(ui).control_hover;
+        ui.painter().rect_filled(rect, 3.0, color);
+    }
+    rect
+}
+
+/// `row` cut into cells: the first takes what `widths` leave.
+pub(super) fn cut<const N: usize>(row: Rect, least: f32, widths: [f32; N]) -> (Rect, [Rect; N]) {
+    let inner = row.shrink2(vec2(9.0, 0.0));
+    let first = (inner.width() - widths.iter().sum::<f32>()).max(least);
+    let mut left = inner.left();
+    let mut cell = |width: f32| {
+        let cell = Rect::from_min_size(pos2(left, inner.top()), vec2(width, inner.height()));
+        left += width;
+        cell
+    };
+    (cell(first), widths.map(cell))
+}

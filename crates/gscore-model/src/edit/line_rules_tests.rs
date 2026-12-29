@@ -137,7 +137,7 @@ fn a_view_differs_where_it_has_rules_of_its_own() {
         .set_section_line_rules(guitar, solo, number(2))
         .unwrap();
     assert_eq!(bars(&song, guitar), [None, Some(2)]);
-    assert!(bars(&song, LineScope::AllTracks).is_empty());
+    assert!(bars(&song, LineScope::Song).is_empty());
     song.revert(&first).unwrap();
     assert!(!song.is_arranged(guitar));
 
@@ -155,7 +155,7 @@ fn a_view_differs_where_it_has_rules_of_its_own() {
         .set_section_line_rules(guitar, solo, number(2))
         .unwrap();
     assert_eq!(bars(&song, guitar), [Some(6), Some(2)]);
-    assert_eq!(bars(&song, LineScope::AllTracks), [Some(4), Some(3)]);
+    assert_eq!(bars(&song, LineScope::Song), [Some(4), Some(3)]);
 
     // They go along with their track, and come back with it.
     let moved = song

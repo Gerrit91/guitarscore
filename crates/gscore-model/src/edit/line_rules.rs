@@ -39,11 +39,9 @@ fn check(rules: &LineRules) -> Result<(), ModelError> {
 /// What rules hold for: the whole song, or one way to see it that differs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum LineScope {
-    /// Every view.
+    /// All tracks shown together, and every view as far as it has no rules of its own.
     #[default]
     Song,
-    /// All tracks shown together.
-    AllTracks,
     /// A track alone.
     Track(TrackIndex),
     /// A score view, by its place.
@@ -69,7 +67,6 @@ impl Song {
     fn line_view(&self, scope: LineScope) -> Result<Option<LineView>, ModelError> {
         match scope {
             LineScope::Song => Ok(None),
-            LineScope::AllTracks => Ok(Some(LineView::AllTracks)),
             LineScope::Track(track) => {
                 let found = self.inner().tracks.get(track.get());
                 let found = found.ok_or(ModelError::Invalid(format!("{track}: no such track")))?;
@@ -88,10 +85,7 @@ impl Song {
     /// Every view that can have rules of its own.
     pub fn line_views(&self) -> impl Iterator<Item = LineScope> + use<> {
         let tracks = (0..self.track_count()).map(|track| LineScope::Track(TrackIndex::new(track)));
-        [LineScope::AllTracks]
-            .into_iter()
-            .chain(tracks)
-            .chain((0..self.score_views.len()).map(LineScope::View))
+        tracks.chain((0..self.score_views.len()).map(LineScope::View))
     }
 
     /// The rules of the song's lines, or a view's own. `None` while the song follows the line

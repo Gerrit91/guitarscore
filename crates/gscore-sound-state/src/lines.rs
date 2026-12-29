@@ -33,7 +33,7 @@ pub struct ViewLines {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LinesOf {
-    /// All tracks together.
+    /// All tracks together, which have the song's rules now: read, but not used.
     All,
     /// A track alone.
     Track {
@@ -209,7 +209,6 @@ impl LinesState {
             let rules = song.line_rules(scope)?;
             let view = match scope {
                 LineScope::Song => return None,
-                LineScope::AllTracks => LinesOf::All,
                 LineScope::Track(track) => LinesOf::Track {
                     track: track.get(),
                     identity: TrackIdentity::of(song, track.get()),
@@ -328,7 +327,7 @@ impl LinesState {
         let names = song.score_views();
         for own in self.on_tracks_of(song, Some).views {
             let scope = match &own.view {
-                LinesOf::All => LineScope::AllTracks,
+                LinesOf::All => continue,
                 LinesOf::Track { track, .. } => LineScope::Track(TrackIndex::new(*track)),
                 LinesOf::View(name) => {
                     let Some(view) = names.iter().position(|view| view.name == *name) else {

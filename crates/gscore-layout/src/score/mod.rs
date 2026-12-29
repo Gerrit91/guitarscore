@@ -160,7 +160,7 @@ pub(crate) fn layout_with(
     } else {
         let shown = options.line_scope.unwrap_or(match tracks {
             [track] => gscore_model::LineScope::Track(*track),
-            _ => gscore_model::LineScope::AllTracks,
+            _ => gscore_model::LineScope::Song,
         });
         song.arranged_sections(shown)
     };

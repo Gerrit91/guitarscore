@@ -821,7 +821,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         },
         Command::SetBarsPerSystem { track, bars: None },
         Command::SetLineRules {
-            scope: LineScope::AllTracks,
+            scope: LineScope::View(0),
             rules: None,
         },
         Command::SetLineRules {

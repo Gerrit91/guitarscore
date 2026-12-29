@@ -956,7 +956,6 @@ pub(crate) fn target_name(target: gscore_model::MixTarget) -> &'static str {
 fn line_scope_text(scope: LineScope) -> String {
     match scope {
         LineScope::Song => String::new(),
-        LineScope::AllTracks => " for=all".to_owned(),
         LineScope::Track(track) => format!(" for=track{}", track.get().saturating_add(1)),
         LineScope::View(view) => format!(" for=view{}", view.saturating_add(1)),
     }

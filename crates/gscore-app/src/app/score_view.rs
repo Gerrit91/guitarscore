@@ -97,7 +97,7 @@ impl ScoreTracks {
             ScoreTracks::View(index) if *index < song.score_views().len() => {
                 LineScope::View(*index)
             }
-            ScoreTracks::All | ScoreTracks::View(_) => LineScope::AllTracks,
+            ScoreTracks::All | ScoreTracks::View(_) => LineScope::Song,
         }
     }
 

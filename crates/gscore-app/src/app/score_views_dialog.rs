@@ -2,8 +2,9 @@
 //! what order, with which staves, and whether empty staves are left out), and Guitar Pro's
 //! own one, "All tracks", whose switches are the eyes of Guitar Pro's track list.
 //!
-//! Beside a view's tracks it shows the rules of its lines (see [`super::layout_arranger`]):
-//! those of the whole song under "Global", and what one view or one track alone has instead.
+//! Beside a view's tracks it shows its layout (see [`super::layout_arranger`]): all tracks
+//! have that of the song, and every other view and single track takes it over but for what it
+//! has of its own.
 //!
 //! Every change is one undoable edit and shows in the score at once: choosing a view in
 //! the list also shows it.
@@ -22,17 +23,19 @@ use super::layout_arranger::LineTable;
 use super::score_view::ScoreTracks;
 use super::style;
 use super::tab::Tab;
+use super::table;
 
 /// The room for the window's contents: low, so that the score behind stays in sight.
-const SIZE: egui::Vec2 = vec2(990.0, 290.0);
-/// What the window's title bar and margins take of its height.
-const FRAME_HEIGHT: f32 = 60.0;
+const SIZE: egui::Vec2 = vec2(940.0, 350.0);
+const MIN_SIZE: egui::Vec2 = vec2(620.0, 260.0);
 /// The room kept below the window.
 const BELOW: f32 = 40.0;
 /// The width of the list of views.
-const LIST_WIDTH: f32 = 180.0;
-/// The width of a track's name in its row.
-const NAME_WIDTH: f32 = 210.0;
+const LIST_WIDTH: f32 = 210.0;
+/// The least width of a track's name in its row, and the widths of the columns after it: its
+/// staves and the buttons that move it.
+const NAME_WIDTH: f32 = 150.0;
+const COLUMNS: [f32; 3] = [170.0, 26.0, 26.0];
 
 /// The open dialog.
 #[derive(Debug, Default)]
@@ -44,6 +47,8 @@ pub(super) struct ScoreViewsDialog {
     /// What the score showed last: choosing another view elsewhere chooses it here too.
     seen: Option<Entry>,
     page: Page,
+    /// The sections given a row in the layout's table, which may have nothing of their own yet.
+    added: Vec<MeasureIndex>,
     /// The name as typed, and the view it belongs to.
     name: String,
     name_of: Option<usize>,
@@ -55,15 +60,14 @@ pub(super) struct ScoreViewsDialog {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
     #[default]
+    Layout,
     Tracks,
-    Lines,
 }
 
-/// An entry of the list: what holds for all views, Guitar Pro's view of all tracks, one of
-/// the song's views, or a track alone.
+/// An entry of the list: Guitar Pro's view of all tracks, one of the song's views, or a track
+/// alone.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum Entry {
-    Global,
     #[default]
     All,
     View(usize),
@@ -82,8 +86,7 @@ impl Entry {
 
     fn lines(self) -> LineScope {
         match self {
-            Entry::Global => LineScope::Song,
-            Entry::All => LineScope::AllTracks,
+            Entry::All => LineScope::Song,
             Entry::View(index) => LineScope::View(index),
             Entry::Track(track) => LineScope::Track(TrackIndex::new(track)),
         }
@@ -96,7 +99,6 @@ impl Entry {
 
     fn name(self, song: &Song) -> String {
         match self {
-            Entry::Global => "Global".to_owned(),
             Entry::All => "All tracks".to_owned(),
             Entry::View(index) => ScoreTracks::View(index).label(song),
             Entry::Track(track) => track_name(song, track),
@@ -120,7 +122,7 @@ enum Edit {
     Select(Entry),
     Page(Page),
     /// A rule of the lines.
-    Lines(Command),
+    Layout(Command),
     /// Shows a bar in the score.
     GoTo(MeasureIndex),
     /// The score as pages, whose lines can be arranged.
@@ -138,20 +140,21 @@ enum Edit {
 impl GuitarScoreApp {
     /// Opens (or focuses) the score views dialog on the view the score shows.
     pub fn open_score_views(&mut self) {
-        let shown = self.tabs.get(self.active).map(Entry::of);
-        self.open_score_views_at(shown.unwrap_or_default(), Page::Tracks);
+        self.open_score_views_at(Page::Tracks);
     }
 
-    /// Opens (or focuses) the score views dialog on the lines of the whole song.
+    /// Opens (or focuses) the score views dialog on the layout of the view the score shows.
     pub(super) fn open_layout_arranger(&mut self) {
-        self.open_score_views_at(Entry::Global, Page::Lines);
+        self.open_score_views_at(Page::Layout);
     }
 
-    fn open_score_views_at(&mut self, selected: Entry, page: Page) {
+    fn open_score_views_at(&mut self, page: Page) {
+        let shown = self.tabs.get(self.active).map(Entry::of);
         let dialog = self
             .score_views
             .get_or_insert_with(ScoreViewsDialog::default);
-        dialog.selected = selected;
+        dialog.selected = shown.unwrap_or_default();
+        dialog.added.clear();
         dialog.page = page;
         dialog.seen = None;
         dialog.name_of = None;
@@ -168,9 +171,10 @@ impl GuitarScoreApp {
         let song = tab.document.song();
         let views = song.score_views();
         let shown = Entry::of(tab);
-        if dialog.seen.replace(shown).is_some_and(|seen| seen != shown)
-            && dialog.selected != Entry::Global
-        {
+        if dialog.seen.replace(shown).is_some_and(|seen| seen != shown) {
+            if dialog.selected != shown {
+                dialog.added.clear();
+            }
             dialog.selected = shown;
             dialog.name_of = None;
         }
@@ -178,7 +182,7 @@ impl GuitarScoreApp {
         let gone = match dialog.selected {
             Entry::View(index) => index >= views.len(),
             Entry::Track(track) => track >= song.track_count(),
-            Entry::Global | Entry::All => false,
+            Entry::All => false,
         };
         if gone {
             dialog.selected = Entry::All;
@@ -192,7 +196,7 @@ impl GuitarScoreApp {
         }
         let rows = rows(song, dialog.selected);
         let hide_empty = match dialog.selected {
-            Entry::Global | Entry::All | Entry::Track(_) => self.view.hide_empty_staves,
+            Entry::All | Entry::Track(_) => self.view.hide_empty_staves,
             Entry::View(index) => views.get(index).is_some_and(|view| view.hide_empty_staves),
         };
         let on_pages = self.view.score_view.on_pages();
@@ -200,45 +204,46 @@ impl GuitarScoreApp {
             song,
             scope: dialog.selected.lines(),
             crowded: if on_pages { &tab.crowded } else { &[] },
-            bar: tab.document.editor().cursor().measure,
         };
         // At the bottom, so that the lines it changes stay in sight.
         let screen = ctx.content_rect();
-        let size = vec2(SIZE.x.min(screen.width() - 48.0), SIZE.y);
+        let size = SIZE.min(screen.size() - vec2(48.0, 100.0));
         let pos = *dialog.pos.get_or_insert_with(|| {
             let centered = style::centered_window_pos(ctx, size);
-            let low = screen.bottom() - size.y - FRAME_HEIGHT - BELOW;
+            let low = screen.bottom() - size.y - BELOW;
             egui::pos2(centered.x, low.max(screen.top() + 40.0))
         });
         let title = format!("Score views: {}", dialog.selected.name(song));
         let mut edits: Vec<Edit> = Vec::new();
         let mut close = false;
-        egui::Window::new("Score views")
+        let window = egui::Window::new("Score views")
             .title_bar(false)
             .collapsible(false)
-            .resizable(false)
-            .min_width(size.x)
-            .max_width(size.x)
+            .resizable(true)
+            .default_size(size)
+            .min_size(MIN_SIZE.min(size))
             .current_pos(pos)
             .frame(style::window_frame(ctx))
             .show(ctx, |ui| {
                 if style::window_title_bar(ui, &title, &mut dialog.pos) {
                     close = true;
                 }
-                close |= style::dialog_body(ui, Margin::symmetric(14, 10), |ui| {
-                    ui.set_height(size.y);
+                let popup = egui::Popup::is_any_open(ctx);
+                let escape = style::dialog_body(ui, Margin::symmetric(14, 10), |ui| {
+                    let room = ui.available_size();
                     ui.horizontal_top(|ui| {
+                        ui.set_min_height(room.y);
                         ui.vertical(|ui| {
                             ui.set_width(LIST_WIDTH);
                             view_list(ui, song, &views, dialog.selected, &mut edits);
                         });
-                        ui.separator();
+                        ui.add_space(8.0);
                         ui.vertical(|ui| {
                             let page = page_choice(ui, &dialog, &mut edits);
                             if page == Page::Tracks {
                                 entry_editor(ui, &mut dialog, &rows, hide_empty, &mut edits);
                             } else {
-                                line_editor(ui, &lines, on_pages, &mut edits);
+                                layout_editor(ui, &lines, on_pages, &mut dialog.added, &mut edits);
                             }
                             if let Some(error) = &dialog.error {
                                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -246,7 +251,15 @@ impl GuitarScoreApp {
                         });
                     });
                 });
+                // Escape in an open list closes the list only.
+                close |= escape && !popup;
             });
+        // Made larger at its top or left edge, its corner is elsewhere.
+        if let Some(window) = window
+            && dialog.pos == Some(pos)
+        {
+            dialog.pos = Some(window.response.rect.min);
+        }
         if close {
             return;
         }
@@ -265,15 +278,14 @@ impl GuitarScoreApp {
         let views = song.score_views();
         let current = match dialog.selected {
             Entry::View(index) => views.get(index).cloned().map(|view| (index, view)),
-            Entry::Global | Entry::All | Entry::Track(_) => None,
+            Entry::All | Entry::Track(_) => None,
         };
         let command = match edit {
             Edit::Select(entry) => {
                 dialog.selected = entry;
+                dialog.added.clear();
                 dialog.error = None;
                 match entry {
-                    // The score stays as it is: it shows what the rules do there.
-                    Entry::Global => {}
                     Entry::All => self.choose_score_tracks(ScoreTracks::All),
                     Entry::View(index) => self.choose_score_tracks(ScoreTracks::View(index)),
                     Entry::Track(track) => {
@@ -287,7 +299,21 @@ impl GuitarScoreApp {
                 dialog.page = page;
                 return;
             }
-            Edit::Lines(command) => command,
+            Edit::Layout(command) => {
+                // The lines before it may move the section shown: it stays in sight.
+                let shown = tab.document.editor().cursor().measure;
+                let keep = matches!(
+                    &command,
+                    Command::SetSectionLineRules { measure, .. } if *measure == shown
+                );
+                if self.run_view_command(dialog, command)
+                    && keep
+                    && let Some(tab) = self.tabs.get_mut(self.active)
+                {
+                    tab.line_to_top = true;
+                }
+                return;
+            }
             Edit::GoTo(bar) => {
                 let track = tab.track;
                 self.move_cursor_to(track, bar.get());
@@ -547,7 +573,7 @@ fn rows(song: &Song, entry: Entry) -> Vec<Row> {
         })
     };
     match entry {
-        Entry::Global | Entry::Track(_) => Vec::new(),
+        Entry::Track(_) => Vec::new(),
         Entry::All => song
             .tracks()
             .filter_map(|track| row(track.index().get(), track.is_visible(), None))
@@ -577,53 +603,43 @@ fn view_list(
     selected: Entry,
     edits: &mut Vec<Edit>,
 ) {
-    egui::ScrollArea::vertical()
-        .id_salt("score_views_list")
-        .max_height(SIZE.y - 38.0)
-        .min_scrolled_height(SIZE.y - 38.0)
-        .auto_shrink(false)
-        .show(ui, |ui| {
-            if ui
-                .add(egui::Button::selectable(selected == Entry::Global, "Global").truncate())
-                .on_hover_text("How the lines are arranged in every view")
-                .clicked()
-            {
-                edits.push(Edit::Select(Entry::Global));
-            }
-            ui.add_space(6.0);
-            if ui
-                .add(egui::Button::selectable(selected == Entry::All, "All tracks").truncate())
-                .on_hover_text("Every track Guitar Pro shows together; shared with Guitar Pro")
-                .clicked()
-            {
-                edits.push(Edit::Select(Entry::All));
-            }
-            for (index, view) in views.iter().enumerate() {
-                if ui
-                    .add(
-                        egui::Button::selectable(selected == Entry::View(index), &view.name)
-                            .truncate(),
-                    )
-                    .clicked()
-                {
-                    edits.push(Edit::Select(Entry::View(index)));
-                }
-            }
-            ui.add_space(6.0);
-            ui.label(RichText::new("Single tracks").weak().size(12.0));
-            for track in 0..song.track_count() {
-                let entry = Entry::Track(track);
-                if ui
-                    .add(
-                        egui::Button::selectable(selected == entry, track_name(song, track))
-                            .truncate(),
-                    )
-                    .clicked()
-                {
-                    edits.push(Edit::Select(entry));
-                }
-            }
-        });
+    let size = vec2(ui.available_width(), table::row_height(ui));
+    let (header, _) = ui.allocate_exact_size(size, Sense::hover());
+    table::titles(ui, &[(header.shrink2(vec2(9.0, 0.0)), "Views")]);
+    let row = |ui: &mut egui::Ui, entry: Entry, name: &str, hint: &str| {
+        let own = entry != Entry::All && song.line_rules(entry.lines()).is_some();
+        let row = table::Row {
+            label: name,
+            detail: own.then_some("own layout"),
+            swatch: None,
+            selected: selected == entry,
+            draggable: false,
+            accessible: name,
+            hint,
+            reserve_right: 0.0,
+            check: None,
+        };
+        table::row(ui, &row)
+            .1
+            .clicked()
+            .then_some(Edit::Select(entry))
+    };
+    table::surface(ui, "score_views_list", rows_in(ui, 34.0), |ui| {
+        let all = "Every track Guitar Pro shows together. Its layout holds for the other views too";
+        edits.extend(row(ui, Entry::All, "All tracks", all));
+        for (index, view) in views.iter().enumerate() {
+            let hint = "A score view of this song";
+            edits.extend(row(ui, Entry::View(index), &view.name, hint));
+        }
+        let size = vec2(ui.available_width(), table::row_height(ui));
+        let (header, _) = ui.allocate_exact_size(size, Sense::hover());
+        let title = header.shrink2(vec2(7.0, 0.0)).translate(vec2(0.0, 2.0));
+        table::titles(ui, &[(title, "Single tracks")]);
+        for track in 0..song.track_count() {
+            let name = track_name(song, track);
+            edits.extend(row(ui, Entry::Track(track), &name, "This track alone"));
+        }
+    });
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         if icons::button(
@@ -656,6 +672,12 @@ fn view_list(
             edits.push(Edit::Delete);
         }
     });
+}
+
+/// How many rows of a table fit in the room left, when `below` stays free.
+fn rows_in(ui: &egui::Ui, below: f32) -> usize {
+    let rows = (ui.available_height() - below) / table::row_height(ui);
+    (rows.floor().max(3.0)) as usize
 }
 
 /// The selected entry: its name, its tracks and whether empty staves are left out.
@@ -692,14 +714,15 @@ fn entry_editor(
     }
     ui.add_space(6.0);
     let shown = rows.iter().filter(|row| row.on).count();
-    egui::ScrollArea::vertical()
-        .id_salt("score_views_tracks")
-        .max_height(SIZE.y - 130.0)
-        .show(ui, |ui| {
-            for (position, row) in rows.iter().enumerate() {
-                track_row(ui, row, position, shown, is_view, edits);
-            }
-        });
+    let size = vec2(ui.available_width(), table::row_height(ui));
+    let (header, _) = ui.allocate_exact_size(size, Sense::hover());
+    let (name, [staves, ..]) = table::cut(header.shrink2(vec2(2.0, 0.0)), NAME_WIDTH, COLUMNS);
+    table::titles(ui, &[(name, "Track"), (staves, "Staves")]);
+    table::surface(ui, "score_views_tracks", rows_in(ui, 34.0), |ui| {
+        for (position, row) in rows.iter().enumerate() {
+            track_row(ui, row, position, shown, is_view, edits);
+        }
+    });
     ui.add_space(6.0);
     let mut hide = hide_empty;
     if ui
@@ -717,12 +740,16 @@ fn entry_editor(
 /// The choice between an entry's tracks and its lines. Returns the one to show.
 fn page_choice(ui: &mut egui::Ui, dialog: &ScoreViewsDialog, edits: &mut Vec<Edit>) -> Page {
     let has_tracks = dialog.selected.has_tracks();
-    let page = if has_tracks { dialog.page } else { Page::Lines };
+    let page = if has_tracks {
+        dialog.page
+    } else {
+        Page::Layout
+    };
     ui.horizontal(|ui| {
-        for (choice, label) in [(Page::Tracks, "Tracks"), (Page::Lines, "Lines")] {
+        for (choice, label) in [(Page::Layout, "Layout"), (Page::Tracks, "Tracks")] {
             let tokens = style::tokens(ui);
             let button = style::choice_button(page == choice, label, tokens);
-            let button = ui.add_enabled(has_tracks || choice == Page::Lines, button);
+            let button = ui.add_enabled(has_tracks || choice == Page::Layout, button);
             if button
                 .on_disabled_hover_text("Tracks are chosen for all tracks and for score views")
                 .clicked()
@@ -735,43 +762,44 @@ fn page_choice(ui: &mut egui::Ui, dialog: &ScoreViewsDialog, edits: &mut Vec<Edi
     page
 }
 
-/// The rules of the lines, the song's or those of one view.
-fn line_editor(ui: &mut egui::Ui, table: &LineTable<'_>, on_pages: bool, edits: &mut Vec<Edit>) {
+/// The layout of the song or of one view.
+fn layout_editor(
+    ui: &mut egui::Ui,
+    table: &LineTable<'_>,
+    on_pages: bool,
+    added: &mut Vec<MeasureIndex>,
+    edits: &mut Vec<Edit>,
+) {
     let (song, scope) = (table.song, table.scope);
     let arranged = song.line_rules(LineScope::Song).is_some();
-    ui.horizontal(|ui| {
-        if scope == LineScope::Song {
-            let mut on = arranged;
-            let switch = ui
-                .checkbox(&mut on, "Arrange the lines by these rules")
-                .on_hover_text(
-                    "The lines are worked out from the rules below after every edit. Off, the \
-                     line breaks of the file count again, but in views with rules of their own.",
-                );
-            if switch.changed() {
-                let rules = on.then(LineRules::default);
-                edits.push(Edit::Lines(Command::SetLineRules { scope, rules }));
-            }
-            return;
+    if scope == LineScope::Song {
+        let mut on = arranged;
+        let switch = ui
+            .checkbox(&mut on, "Arrange the lines by this layout")
+            .on_hover_text(
+                "The lines are worked out from the table below after every edit. Off, the line \
+                 breaks of the file count again.",
+            );
+        if switch.changed() {
+            let rules = on.then(LineRules::default);
+            edits.push(Edit::Layout(Command::SetLineRules { scope, rules }));
         }
-        let own = song.line_rules(scope).is_some();
-        ui.label(match (own, arranged) {
-            (true, _) => "This view has rules of its own.",
-            (false, true) => "This view follows the rules under Global.",
-            (false, false) => {
-                "This view follows the line breaks of the file. A rule chosen here arranges its \
-                 lines."
-            }
-        });
-        if own
-            && ui
-                .button("Follow Global")
-                .on_hover_text("Takes out all rules this view has of its own")
-                .clicked()
-        {
-            edits.push(Edit::Lines(Command::SetLineRules { scope, rules: None }));
+    }
+    let hint = match (scope, arranged) {
+        (LineScope::Song, _) => {
+            "All other views inherit this layout. To change it for one view only, choose that \
+             view at the left."
         }
-    });
+        (_, true) => {
+            "Gray values are inherited from All tracks. Change one, or add a section, and it \
+             holds for this view only."
+        }
+        (_, false) => {
+            "All tracks follows the line breaks of the file, and so does this view until \
+             something is chosen here. It then holds for this view only."
+        }
+    };
+    ui.add(egui::Label::new(RichText::new(hint).weak()).wrap());
     if !on_pages {
         ui.horizontal(|ui| {
             let hint = "The score is shown for the screen, which has no lines to arrange.";
@@ -781,14 +809,10 @@ fn line_editor(ui: &mut egui::Ui, table: &LineTable<'_>, on_pages: bool, edits: 
             }
         });
     }
-    ui.add_space(6.0);
-    let answer = egui::ScrollArea::both()
-        .id_salt("score_views_lines")
-        .auto_shrink(false)
-        .max_height((ui.available_height() - 24.0).max(80.0))
-        .show(ui, |ui| table.show(ui))
-        .inner;
-    edits.extend(answer.command.map(Edit::Lines));
+    ui.add_space(2.0);
+    let visible = rows_in(ui, table::row_height(ui) + 26.0);
+    let answer = table.show(ui, visible, added);
+    edits.extend(answer.command.map(Edit::Layout));
     edits.extend(answer.go_to.map(Edit::GoTo));
 }
 
@@ -801,77 +825,81 @@ fn track_row(
     is_view: bool,
     edits: &mut Vec<Edit>,
 ) {
-    ui.horizontal(|ui| {
-        let (icon, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-        let ink = if row.on {
-            ui.visuals().text_color()
-        } else {
-            ui.visuals().weak_text_color()
-        };
-        instrument::paint(ui.painter(), icon.shrink(1.0), row.symbol, ink);
-        let mut on = row.on;
-        // The last track shown stays: a score shows at least one.
-        let last = row.on && shown <= 1;
-        let response = ui
-            .allocate_ui_with_layout(
-                vec2(NAME_WIDTH, 18.0),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.set_min_width(NAME_WIDTH);
-                    ui.add_enabled(!last, egui::Checkbox::new(&mut on, row.name.as_str()))
-                },
-            )
-            .inner
-            .on_disabled_hover_text("A score shows at least one track");
-        if response.changed() {
-            edits.push(Edit::Toggle(row.track, on));
-        }
-        ui.add_enabled_ui(row.on, |ui| {
-            let combo = egui::ComboBox::from_id_salt(("score_view_staves", row.track))
-                .width(150.0)
-                .selected_text(row.staves.label())
-                .show_ui(ui, |ui| {
-                    for staves in TrackStaves::ALL {
-                        if ui
-                            .selectable_label(staves == row.staves, staves.label())
-                            .clicked()
-                        {
-                            edits.push(Edit::Staves(row.track, staves));
-                        }
-                    }
-                });
-            ui.ctx().accesskit_node_builder(combo.response.id, |node| {
-                node.set_label(format!("Staves of {}", row.name));
-            });
-        });
-        if is_view && row.on {
-            let up = position > 0;
-            let down = position.saturating_add(1) < shown;
-            if ui
-                .add_enabled_ui(up, |ui| {
-                    icons::button(ui, Icon::MoveUp, &format!("Move {} up", row.name), "Up")
-                })
-                .inner
-                .clicked()
-            {
-                edits.push(Edit::Move(row.track, -1));
-            }
-            if ui
-                .add_enabled_ui(down, |ui| {
-                    icons::button(
-                        ui,
-                        Icon::MoveDown,
-                        &format!("Move {} down", row.name),
-                        "Down",
-                    )
-                })
-                .inner
-                .clicked()
-            {
-                edits.push(Edit::Move(row.track, 1));
-            }
-        }
+    let tokens = style::tokens(ui);
+    let rect = table::cells_row(ui);
+    let (name, [staves, up, down]) = table::cut(rect, NAME_WIDTH, COLUMNS);
+    // The last track shown stays: a score shows at least one.
+    let last = row.on && shown <= 1;
+    let sense = if last { Sense::hover() } else { Sense::click() };
+    let click = ui.interact(
+        name,
+        ui.scope_id().with(("score_view_track", row.track)),
+        sense,
+    );
+    click.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, !last, row.on, row.name.as_str())
     });
+    let ink = if row.on {
+        tokens.text
+    } else {
+        tokens.text_weak
+    };
+    let square = |left: f32, side: f32| {
+        egui::Rect::from_center_size(
+            egui::pos2(left + side / 2.0, name.center().y),
+            egui::Vec2::splat(side),
+        )
+    };
+    table::paint_check(ui.painter(), square(name.left(), 13.0), row.on, tokens);
+    instrument::paint(
+        ui.painter(),
+        square(name.left() + 21.0, 16.0),
+        row.symbol,
+        ink,
+    );
+    let text = name.with_min_x(name.left() + 44.0);
+    table::paint_text(ui, text, &row.name, 12.0, ink);
+    let click = if last {
+        click.on_hover_text("A score shows at least one track")
+    } else {
+        click
+    };
+    if click.clicked() {
+        edits.push(Edit::Toggle(row.track, !row.on));
+    }
+    if row.on {
+        let label = format!("Staves of {}", row.name);
+        table::cell_list(ui, staves, row.staves.label(), ink, &label, |ui| {
+            for staves in TrackStaves::ALL {
+                if ui
+                    .selectable_label(staves == row.staves, staves.label())
+                    .clicked()
+                {
+                    edits.push(Edit::Staves(row.track, staves));
+                }
+            }
+        });
+    } else {
+        table::paint_text(ui, staves, row.staves.label(), 12.0, ink);
+    }
+    if is_view && row.on {
+        let below = position.saturating_add(1) < shown;
+        for (cell, icon, on, way, tip, step) in [
+            (up, Icon::MoveUp, position > 0, "up", "Up", -1),
+            (down, Icon::MoveDown, below, "down", "Down", 1),
+        ] {
+            let place = egui::Rect::from_center_size(cell.center(), icons::BUTTON);
+            let button = |ui: &mut egui::Ui| {
+                let name = format!("Move {} {way}", row.name);
+                ui.add_enabled_ui(on, |ui| icons::button(ui, icon, &name, tip))
+                    .inner
+            };
+            if ui.put(place, button).clicked() {
+                edits.push(Edit::Move(row.track, step));
+            }
+        }
+    }
+    table::line_under(ui, rect);
 }
 
 #[cfg(test)]

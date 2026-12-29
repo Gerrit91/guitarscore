@@ -153,7 +153,6 @@ fn with_views() -> Song {
     };
     let _ = song.set_score_views(&[view]).unwrap();
     for (scope, bars) in [
-        (LineScope::AllTracks, 2),
         (LineScope::Track(TrackIndex::new(1)), 6),
         (LineScope::View(0), 5),
     ] {

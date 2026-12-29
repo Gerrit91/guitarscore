@@ -170,10 +170,9 @@ fn a_view_is_laid_out_by_its_own_rules() {
     let (first, second) = (TrackIndex::new(0), TrackIndex::new(1));
     let four = rules(Some(4), false);
     let _ = song.set_line_rules(LineScope::Song, Some(four)).unwrap();
-    for (scope, bars) in [(LineScope::AllTracks, 3), (LineScope::Track(second), 6)] {
-        let own = rules(Some(bars), false);
-        let _ = song.set_line_rules(scope, Some(own)).unwrap();
-    }
+    let six = rules(Some(6), false);
+    let own = LineScope::Track(second);
+    let _ = song.set_line_rules(own, Some(six)).unwrap();
     let fonts = Fonts::bundled().unwrap();
     let lines = |tracks: &[TrackIndex], line_scope: Option<LineScope>| {
         let options = LayoutOptions {
@@ -184,7 +183,7 @@ fn a_view_is_laid_out_by_its_own_rules() {
     };
     assert_eq!(lines(&[first], None), [0, 4, 8]);
     assert_eq!(lines(&[second], None), [0, 6]);
-    assert_eq!(lines(&[first, second], None), [0, 3, 6, 9]);
+    assert_eq!(lines(&[first, second], None), [0, 4, 8]);
     // A score view without rules of its own follows the song's.
     assert_eq!(lines(&[first, second], Some(LineScope::View(0))), [0, 4, 8]);
 }

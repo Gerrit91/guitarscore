@@ -99,7 +99,7 @@ pub struct LayoutOptions {
     /// `None`: on each beat the first voice's that has one there.
     pub dynamics_of: Option<VoiceIndex>,
     /// Whose rules the lines follow when the song has any ([`gscore_model::LineRules`]). `None`:
-    /// those of the one track laid out, or of all tracks when there are several.
+    /// those of the one track laid out, or the song's when there are several.
     pub line_scope: Option<LineScope>,
     /// The times of the beats with a timer (see [`LayoutOptions::with_timers`]).
     pub timers: Timers,

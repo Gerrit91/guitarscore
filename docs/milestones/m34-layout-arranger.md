@@ -26,13 +26,17 @@ new line, an edit in the verse changes the lines of the verse only.
 
 ## The arranger
 
-The score views window has it as its second tab, *Lines*. The list at its left holds **Global**,
+The score views window has it as its first tab, *Layout*. The table at its left lists the views:
 all tracks, the song's score views and every single track; the title names the one chosen, and the
-score behind shows it. Each has the same table: a row for the whole song and one per section. A
-row without a value of its own follows the one above it, a view follows Global. The score changes
-at once, and a click on a section shows it there.
+score behind shows it. **All tracks has the layout of the song, and every other view inherits it.**
+Inherited values are gray; changing one overrides it in that view only. There was a separate entry
+*Global* at first, which was confusing beside *All tracks*.
 
-| Global | Bars per line | Even grid | Section start | Last line |
+Only the whole song and the sections that differ have a row; others are added with **+**. A trash
+can takes a row's own values out again. A view also shows the sections it inherits from all tracks.
+The score changes at once, and a click on a section shows it there.
+
+| All tracks | Bars per line | Even grid | Section start | Last line |
 |---|---|---|---|---|
 | **Whole song** | auto, or a number | off | on a new line | auto |
 | Solo | 3 | as the song | as the song | as the song |
@@ -97,12 +101,12 @@ score view with two.
 
 Decided:
 
-- The rules under *Global* hold in every view.
-- **A view may differ**: all tracks, a score view, or a track alone. What it leaves open follows
-  Global. For a section the order is: the view's section, Global's section, the view's whole song,
-  Global's whole song. A solo set once under Global thus holds in a view with another number for
-  the rest.
-- A view can have rules while Global has none; only that view is arranged then.
+- The rules of *All tracks* hold in every view.
+- **A view may differ**: a score view, or a track alone. What it leaves open it inherits from all
+  tracks. For a section the order is: the view's section, all tracks' section, the view's whole
+  song, all tracks' whole song. A solo set once for all tracks thus holds in a view with another
+  number for the rest.
+- A view can have rules while all tracks have none; only that view is arranged then.
 - The rules follow their track or score view when it is moved or renamed.
 - *Auto* fits the bars to the view's densest track. A multi-bar rest is one only where every
   track shown rests, so its room is worked out per view.
@@ -128,8 +132,8 @@ steps. Each wish should take few steps here without having to know the rules.
 
 | Wish | Now | Missing |
 |---|---|---|
-| The same number of bars on every line | Global, one list | |
-| Bar lines below each other | Global, one list | |
+| The same number of bars on every line | All tracks, one list | |
+| Bar lines below each other | All tracks, one list | |
 | The dense solo with fewer bars | the solo's row, one list | reaching it from the solo itself |
 | Room to turn the page: the solo on a new page | the solo's row, one list | reaching it from the solo itself |
 | One line looks bad, one bar more or fewer there | not possible | step 5, on the line itself |
@@ -175,7 +179,7 @@ how it counts a multi-bar rest in `SystemsLayout`; and what it leaves of our rul
 3. [x] The window with the live score, and a warning on crowded rows. First version to try.
 4. [ ] Guitar Pro's own fields written from the rules, and changes made there noticed.
 5. [ ] One bar more or fewer on a line, in design mode.
-6. [x] Overrides per view: a track alone, all tracks, a score view.
+6. [x] Overrides per view: a track alone, a score view.
 7. [ ] The bars per line window and the break commands taken out of the menus.
 
 Chosen while building, to be judged on the page:

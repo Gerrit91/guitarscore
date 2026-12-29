@@ -13216,8 +13216,8 @@ batch so one undo restores the selection's marks.
 
 ## 2026-12-29 — Layout arranger, second version
 
-- One window for score views and lines: Global, all tracks, score views and single tracks, with
-  the tabs Tracks and Lines. Opened from the eye button, the View menu, the page layout settings
+- One window for score views and lines: all tracks (whose layout the others inherit), score views
+  and single tracks, with the tabs Layout and Tracks, in tables, resizable. Opened from the eye button, the View menu, the page layout settings
   and the command palette; no longer in the Tools menu.
 - Rules per view (`LineScope`, `for=` in the two commands). A track's go by its key, a score
   view's by a new key of its own, so they follow both. Merged view by view.

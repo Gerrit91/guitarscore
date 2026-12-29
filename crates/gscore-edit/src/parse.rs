@@ -1534,12 +1534,11 @@ fn line_scope_arg(args: &mut Args) -> Result<LineScope, ParseError> {
     };
     match text.as_str() {
         "song" => Ok(LineScope::Song),
-        "all" => Ok(LineScope::AllTracks),
         _ => number("track")
             .map(|track| LineScope::Track(TrackIndex::new(track)))
             .or_else(|| number("view").map(LineScope::View))
             .ok_or_else(|| {
-                let expected = "song, all, a track (track1) or a score view (view1)";
+                let expected = "song, a track (track1) or a score view (view1)";
                 bad(args.command, "for", &text, expected)
             }),
     }

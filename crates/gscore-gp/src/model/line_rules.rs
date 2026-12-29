@@ -35,11 +35,10 @@ pub enum LastLine {
     Short,
 }
 
-/// A way to see the song that can have rules of its own. Tracks and score views go by their
+/// A way to see the song that can have rules of its own; all tracks together have the song's. Tracks and score views go by their
 /// keys, so that the rules follow them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LineView {
-    AllTracks,
     Track(u64),
     View(u64),
 }

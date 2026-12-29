@@ -7281,21 +7281,25 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
             .map(|own| own.bars)
             .collect()
     };
+    // It opens on the view shown; all tracks have the layout of the song.
+    harness.get_by_label("All tracks").click();
+    harness.run();
     choose(&mut harness, "Whole song: bars per line", "3");
     let rules = song(&harness).line_rules(LineScope::Song).unwrap();
     assert_eq!(rules.bars, Some(LineBars::Number(3)));
+    // Only sections that differ have a row.
+    assert!(harness.query_by_label("Verse (bar 1)").is_none());
+    choose(&mut harness, "Add a section", "Verse (bar 1)");
     choose(&mut harness, "Verse (bar 1): bars per line", "2");
     assert_eq!(bars(&song(&harness)), [Some(2), Some(3), Some(3)]);
-    // Both sections of that name differ, so each offers its own for the others.
     harness
-        .get_all_by_label("Use for all")
-        .next()
-        .unwrap()
+        .get_by_label("Use the layout of Verse (bar 1) for all")
         .click();
     harness.run();
     assert_eq!(bars(&song(&harness)), [Some(2), Some(3), Some(2)]);
     assert!(harness.query_by_label("Crowded").is_none());
     // More than can be read: it is kept and the row says so.
+    choose(&mut harness, "Add a section", "Solo (bar 3)");
     choose(&mut harness, "Solo (bar 3): bars per line", "16");
     choose(&mut harness, "Solo (bar 3): even grid", "On");
     harness.run();
@@ -7303,7 +7307,7 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
     assert_eq!(bars(&song(&harness))[1], Some(16));
     // Without the rules the file's lines are back, as after undoing each step.
     harness
-        .get_by_label("Arrange the lines by these rules")
+        .get_by_label("Arrange the lines by this layout")
         .click();
     harness.run();
     assert_eq!(song(&harness).line_rules(LineScope::Song), None);
@@ -7351,6 +7355,8 @@ fn one_view_has_lines_of_its_own_and_a_section_is_shown_with_a_click() {
     harness.run();
     let track = harness.state().document().unwrap().editor().cursor().track;
     assert_eq!(track, TrackIndex::new(4));
+    click(&mut harness, "Add a section");
+    click(&mut harness, "Solo (bar 6)");
     click(&mut harness, "Solo (bar 6): bars per line");
     harness.get_by_label("2").click_accesskit();
     harness.run();
@@ -7362,10 +7368,36 @@ fn one_view_has_lines_of_its_own_and_a_section_is_shown_with_a_click() {
     // The song has a section of its own between the two.
     assert_eq!(bars(LineScope::Track(track)), [Some(4), Some(4), Some(2)]);
     assert_eq!(bars(LineScope::Song), [Some(4); 3]);
-    // The section's name leads to it.
-    click(&mut harness, "Solo bar 6");
-    let cursor = harness.state().document().unwrap().editor().cursor();
-    assert_eq!((cursor.track, cursor.measure.get()), (track, 5));
-    click(&mut harness, "Follow Global");
+    // Adding it showed it in the score, as its name does.
+    let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
+        let cursor = harness.state().document().unwrap().editor().cursor();
+        (cursor.track, cursor.measure.get())
+    };
+    assert_eq!(cursor(&harness), (track, 5));
+    // Without anything of its own the track follows all tracks again.
+    click(&mut harness, "Remove the layout of Solo (bar 6)");
     assert!(song(&harness).line_rules(LineScope::Track(track)).is_none());
+    // The window is made higher at its upper edge, and its lower one stays.
+    let top = |harness: &Harness<'static, GuitarScoreApp>, label: &str| {
+        let found = harness.get_all_by_label(label);
+        found.map(|own| own.rect().top()).fold(0.0, f32::max)
+    };
+    let (first, corner) = (
+        top(&harness, "All tracks"),
+        top(&harness, "Resize window bottom-right corner"),
+    );
+    let screen = harness.ctx.content_rect();
+    let edge = egui::pos2(screen.center().x, screen.bottom() - 390.0);
+    harness.drag_at(edge);
+    harness.run();
+    for step in 1..=5 {
+        harness.hover_at(edge - egui::vec2(0.0, 20.0 * step as f32));
+        harness.run();
+    }
+    harness.drop_at(edge - egui::vec2(0.0, 100.0));
+    harness.run();
+    harness.run();
+    assert!((top(&harness, "All tracks") - first + 100.0).abs() < 4.0);
+    let low = top(&harness, "Resize window bottom-right corner");
+    assert!((low - corner).abs() < 4.0);
 }

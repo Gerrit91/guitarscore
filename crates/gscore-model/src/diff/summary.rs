@@ -260,7 +260,6 @@ fn line_rules_text(song: &Song) -> Option<String> {
         };
         let name = match scope {
             LineScope::Song => "song".to_owned(),
-            LineScope::AllTracks => "all tracks".to_owned(),
             LineScope::Track(track) => format!("track {}", track.get().saturating_add(1)),
             LineScope::View(view) => {
                 let name = views.get(view).map_or("", |view| view.name.as_str());

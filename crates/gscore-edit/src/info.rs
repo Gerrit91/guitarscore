@@ -1385,8 +1385,8 @@ const LINE_FOR: ParamInfo = ParamInfo {
     name: "for",
     required: false,
     default: Some("song"),
-    help: "What the rules hold for: song, all (all tracks together), track1 (a track alone) or \
-           view1 (a score view)",
+    help: "What the rules hold for: song (all tracks, and every view without its own), track1 \
+           (a track alone) or view1 (a score view)",
 };
 const LINE_ON: ParamInfo = ParamInfo {
     name: "on",
