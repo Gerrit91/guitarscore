@@ -63,9 +63,10 @@ at 4 bars per line look right on a line of their own; squeezed into one bar's pl
 dense.
 
 - A rest of at least as many bars as fit on a line has a line of its own.
-- Proposed, not decided: a shorter one takes as many places as it has bars, so 2 bars' rest at 4
-  per line take half a line.
-- Open: what counts as a full line with *auto*.
+- With *auto* that is 4 bars on an upright A4 page, and more on a longer line (landscape, a
+  smaller scale), in proportion to its length.
+- A shorter one takes about half the places its bars would need, rounded up: 2 bars' rest take
+  one, 3 take two. To be judged on the page once it is built (maintainer: hard to imagine).
 - Open: whether a section that is only a multi-bar rest needs a new line of its own.
 - Proposed: the lines stay as they are while the cursor opens a rest for writing.
 
