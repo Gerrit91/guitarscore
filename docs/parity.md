@@ -77,54 +77,7 @@ What Guitar Pro 7 has and we do not, from its user guide: `docs/milestones/m33-g
 Milestones and their status: `docs/milestones/README.md`; each milestone's open items are in
 its file in `docs/milestones/`, ideas without a milestone in `docs/milestones/backlog.md`.
 
-## What Guitar Pro 8 adds, and what of it we have
-
-Checked 2026-12-28 against Guitar Pro's own ["what's new" page](https://www.guitar-pro.com/docs/gp8/basics/intro/whats-new),
-[feature list and release notes](https://www.guitar-pro.com/c/10-guitar-pro-new-features) (8.0.2 to
-8.1.5; none found for 8.0.0 and 8.0.1) and our code, not against the program. Nothing missing here is
-needed for v1: that is Guitar Pro 7's list (`docs/milestones/m33-guitar-pro-7-parity.md`).
-
-### Missing
-
-| Feature | What it is | Size and verdict |
-|--------|--------|--------|
-| Nested tuplets | A tuplet inside a tuplet | Medium to large (durations, beams, brackets, playback). We read one tuplet per note, so a file with nested ones probably opens with wrong lengths; not tested, no such file here |
-| Fine tuning of a note's playback | Start, length and loudness of single notes, in ticks | Medium. Our Humanize varies whole tracks, not chosen notes |
-| Decimal tempo | 120.5 BPM | Medium: our tempo is a whole number everywhere |
-| Transposing by interval or scale degree | A third up within the key; chord names move too | Medium. We transpose by semitones |
-| Fixed tempo | The song at one tempo, whatever its tempo changes say | Small. We have speed in percent |
-| Visual metronome and countdown | The beat flashes, also with the click muted | Small |
-| Cautionary accidentals | A reminder sign in parentheses | Small |
-| Sounds previewed on hover while playing | Hear a preset before choosing it | Small to medium |
-| Focus | The shown track louder or softer against the others, on one control | Unsure: helpful, but the mix changes without the faders showing it |
-| Selection edges to drag | Make a selection longer or shorter by its ends | Small |
-| Pinned recent files | Keep a file at the top of the list | Small |
-| PNG and SVG from the app | PNG also of a selection, transparent | PNG of whole pages; `gscore-cli render --transparent --dpi N` writes transparent PNG pages too |
-| Batch converter | A folder of old files to `.gp` | Live: Tools › Convert files… in the desktop app and `gscore-cli convert-all`, with a folder walk and conversion shared in `gscore-session`, background progress and Cancel, and no overwrites (2026-12-28). Not in the browser |
-| Scale diagrams | A scale drawn on a neck above the staff | Undecided. The scale tool itself is not wanted |
-| Piano fingerings | 1 to 5 on keyboard tracks | Small, for keyboards |
-| Numbered notation (jianpu) | Numbers instead of notes (8.1) | Large, for few |
-| Polyphonic tuner | All strings of one strum | Hard to make reliable |
-| File protection | A password to open or edit | Unsure: a forgotten password locks the owner out |
-
-### Here already
-
-| Feature | Ours |
-|--------|--------|
-| Audio track with sync points | Yes, and points found by listening to the recording; video beside it, YouTube in the browser |
-| Transposing the audio track | 12 semitones and 50 cents either way (2026-12-26); not for YouTube |
-| Pedalboard | The sound chain, with plugins, impulse responses and sends |
-| Drum mix | A level and chain per kit part, two recorded kits, presets |
-| Command palette | Also values, places in the score, commands with a silent preview (2026-12-26) |
-| Moving beats and bars by hand (design mode) | Yes; how Guitar Pro 8 stores a moved beat is not known |
-| Slash notation, sustain pedal, wah marks | Yes; pedal and wah are also heard, Guitar Pro never plays the wah marks |
-| Automations in special paste | Yes |
-| Music font | Bravura, Petaluma or Leland |
-
-### Not wanted
-
-The scale tool and Fretlight guitars (2026-12-26). mySongBook, Guitar Pro's score shop, has no
-counterpart here.
+What Guitar Pro 8 adds and what of it we have: `docs/milestones/m35-guitar-pro-8-parity.md`.
 
 ## Testing Policy
 
