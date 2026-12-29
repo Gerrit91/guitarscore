@@ -13316,3 +13316,14 @@ means when the tab is edited later.
   say why.
 - A fixed tempo cannot be chosen while a recording or video sets the tempo; the menu says so and
   what changes it.
+
+## 2026-12-29 — Selections: ends to drag, an image of the bars
+
+- Near an end of the selection the pointer becomes a resize arrow and the end shows as a line; a
+  drag from there moves that end alone, by beats or whole bars as it was selected. Not in design
+  mode, where drags belong to the marks, nor with a modifier key held.
+- The selected bars as one PNG (`excerpt.rs`): the bars as a song of their own, laid out without
+  page and title and cropped to what is drawn. `LayoutOptions::goes_on` leaves out the final
+  barline when the song goes on after them.
+- "Layout of this section…" in a bar's menu, on the section's name and in the command palette opens
+  the views and layouts at that section's row.

@@ -295,6 +295,41 @@ fn an_export_writes_the_song_its_dialog_was_opened_for() {
     assert!(written.windows(5).any(|bytes| bytes == event));
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_selected_bars_are_exported_as_an_image() {
+    let ctx = egui::Context::default();
+    let mut app = app_with_a_dialog_and_an_open(&ctx);
+    let path = std::env::temp_dir().join(format!("gscore-bars-{}.png", std::process::id()));
+    let export = |app: &mut GuitarScoreApp| {
+        app.tasks.deliver(
+            Event::PickedExport {
+                format: crate::export::ExportFormat::Selection,
+                picked: Some(crate::tasks::Picked::from_path(path.clone())),
+            },
+            &ctx,
+        );
+        app.handle_events(&ctx);
+        let started = crate::Instant::now();
+        while app.is_busy() {
+            assert!(started.elapsed().as_secs() < 30, "timed out");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            app.handle_events(&ctx);
+        }
+    };
+    let bar = gscore_model::MeasureIndex::new(0);
+    let editor = app.tabs[0].document.editor_mut();
+    editor.set_selection(Some(gscore_edit::Selection::Measures {
+        anchor: bar,
+        focus: bar,
+        track: None,
+    }));
+    export(&mut app);
+    let written = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(written.starts_with(b"\x89PNG"));
+}
+
 #[test]
 fn a_file_already_open_is_not_shown_behind_a_dialog() {
     let ctx = egui::Context::default();

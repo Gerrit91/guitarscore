@@ -16,6 +16,7 @@ use gscore_model::{
 
 use crate::app::style;
 use crate::canvas::{self, Arrangement, POINTS_PER_SPACE, Surface};
+use crate::excerpt::bars_copy;
 
 /// How much larger the previews are drawn when there is room: the bars shown are few, so
 /// the space is better spent on making them readable.
@@ -775,29 +776,6 @@ pub(in crate::app) fn played_bars(song: &Song, start: usize, end: usize) -> Resu
             .set_directions(at, &[])
             .map_err(|error| error.to_string())?;
     }
-    Ok(copy)
-}
-
-/// `song` cut down to its bars `start..=end`, starting at the tempo in effect at `start`.
-pub(in crate::app) fn bars_copy(song: &Song, start: usize, end: usize) -> Result<Song, String> {
-    let count = song.measure_count();
-    if start > end || end >= count {
-        return Err("the bars are not in this version".to_owned());
-    }
-    let tempo = song.tempo_at(MeasureIndex::new(start));
-    let mut copy = song.clone();
-    while copy.measure_count() > end.saturating_add(1) {
-        let last = copy.measure_count().saturating_sub(1);
-        let _ = copy
-            .delete_measure(MeasureIndex::new(last))
-            .map_err(|error| error.to_string())?;
-    }
-    for _ in 0..start {
-        let _ = copy
-            .delete_measure(MeasureIndex::new(0))
-            .map_err(|error| error.to_string())?;
-    }
-    let _ = copy.set_tempo(tempo).map_err(|error| error.to_string())?;
     Ok(copy)
 }
 

@@ -215,7 +215,8 @@ notes it would change.
 
 ### Selecting with the mouse
 
-A drag over the score selects beats. A double-click selects the bar in its track, a triple-click
+A drag over the score selects beats. Drag the left or right end of a selection to make it longer or
+shorter. A double-click selects the bar in its track, a triple-click
 the whole track.
 
 ### Several cursors
@@ -816,6 +817,11 @@ File › Export › Images (PNG) writes the same pages as images with 300 dots p
 when there are several (`song-1.png`, `song-2.png`). File › Export › Images (SVG) writes them
 as SVG documents, one per page (`song-1.svg`, `song-2.svg`), with each page's size in millimetres. Their signs and letters are
 outlines, so they need no fonts.
+
+File › Export › Selected bars (PNG), or **Save selected bars as image…** in the score's right-click
+menu, writes only the selected bars as one image: cropped, without the title, with their bar numbers.
+It takes whole bars, also when only some of their beats are selected; of the track they are selected
+in, or of all tracks shown when the selection goes over every track.
 
 File › Export › Audio renders the song with the chosen SoundFont as WAV (16-bit stereo,
 44.1 kHz), FLAC (lossless, 24-bit), MP3, Ogg Vorbis or M4A (AAC; the lossy formats at

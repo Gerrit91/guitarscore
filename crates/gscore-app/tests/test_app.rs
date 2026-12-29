@@ -7799,3 +7799,53 @@ fn a_duplicated_view_is_based_on_its_original() {
     assert_eq!(left.arranged_sections(one)[0].bars, Some(4));
     assert_eq!(left.line_base(one), LineBase::Song);
 }
+
+/// A right-click on a section's name leads to its row in the views and layouts, and the
+/// score's menu offers the selected bars as an image only while some are selected.
+#[test]
+fn a_sections_name_leads_to_its_layout() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let section = "set_section measure=2 title=Verse color=4080C0";
+    editor
+        .execute_command(gscore_edit::parse_line(section).unwrap().unwrap())
+        .unwrap();
+    settle(&mut harness);
+    let menu = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        let page = harness.get_by_label("Score page").rect();
+        let at = page.left_top() + egui::vec2(300.0, 300.0);
+        harness.hover_at(at);
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        settle(harness);
+        harness.get_by_label_contains("Paste Ctrl+V");
+        let offered = harness
+            .query_by_label("Save selected bars as image…")
+            .is_some();
+        harness.key_press(egui::Key::Escape);
+        settle(harness);
+        offered
+    };
+    assert!(!menu(&mut harness));
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor.set_selection(Some(gscore_edit::Selection::Measures {
+        anchor: gscore_model::MeasureIndex::new(0),
+        focus: gscore_model::MeasureIndex::new(8),
+        track: None,
+    }));
+    settle(&mut harness);
+    assert!(menu(&mut harness));
+    harness
+        .get_by_label("Edit the section of bar 2")
+        .click_secondary();
+    settle(&mut harness);
+    harness.get_by_label("Layout of this section…").click();
+    settle(&mut harness);
+    harness.get_by_label("Verse (bar 2)");
+}

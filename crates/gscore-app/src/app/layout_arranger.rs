@@ -282,6 +282,14 @@ pub(super) struct Opened {
     new_by_hand: bool,
 }
 
+impl Opened {
+    /// Gives the section that starts at `at` a row and brings it into sight.
+    pub(super) fn show_section(&mut self, at: MeasureIndex) {
+        self.added.push(at);
+        self.new_row = Some(at);
+    }
+}
+
 /// What was done in the table.
 #[derive(Debug, Default)]
 pub(super) struct Answer {
@@ -397,8 +405,7 @@ impl LineTable<'_> {
         let visible = visible.saturating_add(usize::from(others.is_empty()));
         table::surface_with_foot(ui, "layout_table", visible, add_rows, foot);
         if let Some(at) = chosen {
-            opened.added.push(at);
-            opened.new_row = Some(at);
+            opened.show_section(at);
             answer.go_to = Some(at);
         }
         if listed.is_empty() && others.is_empty() {

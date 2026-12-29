@@ -15,11 +15,13 @@ pub(super) struct StaffBar<'a> {
 }
 
 /// Each measure's part in a multi-bar rest: `bars[measure][staff]` is every shown staff's
-/// view of the measure; `pages[measure]` whether a page starts there.
+/// view of the measure; `pages[measure]` whether a page starts there. `ends`: the score ends
+/// with the last of them.
 pub(super) fn rest_runs(
     bars: &[Vec<StaffBar<'_>>],
     pages: &[bool],
     editing: Option<usize>,
+    ends: bool,
 ) -> Vec<RestRun> {
     let count = bars.len();
     let mut runs = vec![RestRun::None; count];
@@ -48,7 +50,7 @@ pub(super) fn rest_runs(
                 *slot = RestRun::Leads {
                     bars: u32::try_from(length).unwrap_or(u32::MAX),
                     // The last bar of the run draws the barline that closes it.
-                    end: run_end(bars.get(end.saturating_sub(1)), end == count),
+                    end: run_end(bars.get(end.saturating_sub(1)), ends && end == count),
                 };
             }
             for slot in runs.iter_mut().take(end).skip(index.saturating_add(1)) {

@@ -676,7 +676,21 @@ impl GuitarScoreApp {
             || "Untitled".to_owned(),
             |s| s.to_string_lossy().into_owned(),
         );
-        let name = format!("{stem}.{}", format.extension());
+        // The bars are in the name, so that it is not the song's own image.
+        let bars = (format == crate::export::ExportFormat::Selection)
+            .then(|| tab.document.editor().selection())
+            .flatten()
+            .map(|selection| {
+                let number = |measure: gscore_model::MeasureIndex| measure.get().saturating_add(1);
+                let (first, last) = (selection.first_measure(), selection.last_measure());
+                if first == last {
+                    format!(" bar {}", number(first))
+                } else {
+                    format!(" bars {}-{}", number(first), number(last))
+                }
+            })
+            .unwrap_or_default();
+        let name = format!("{stem}{bars}.{}", format.extension());
         if let Err(error) = self.tasks.pick_export_file(format, name, ctx) {
             self.notice = Some(error);
         }
@@ -743,6 +757,7 @@ impl GuitarScoreApp {
             ExportFormat::Pdf => self.start_pdf_export(path, ctx),
             ExportFormat::Png => self.start_png_export(path, ctx),
             ExportFormat::Svg => self.start_svg_export(path, ctx),
+            ExportFormat::Selection => self.start_bars_export(path, ctx),
             ExportFormat::Ascii => {
                 let Some(tab) = self.tabs.get(self.active) else {
                     return;
@@ -822,6 +837,34 @@ impl GuitarScoreApp {
         let song = tab.document.song().clone();
         let score = self.printed_score(tab, &song.page_setup());
         if let Err(error) = self.tasks.export_png(song, score, path, ctx) {
+            self.notice = Some(error);
+        }
+    }
+
+    /// Exports the selected bars as one image: of the selected track, or of every track the
+    /// view shows when the selection is over all of them.
+    fn start_bars_export(&mut self, path: PathBuf, ctx: &egui::Context) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let Some(selection) = tab.document.editor().selection() else {
+            self.notice = Some("Not exported: no bars are selected".to_owned());
+            return;
+        };
+        let song = tab.document.song().clone();
+        let mut score = self.printed_score(tab, &song.page_setup());
+        let track = match selection {
+            gscore_edit::Selection::Beats { track, .. } => Some(track),
+            gscore_edit::Selection::Measures { track, .. } => track,
+        };
+        if let Some(track) = track {
+            score.tracks = vec![track.get()];
+        }
+        let bars = (
+            selection.first_measure().get(),
+            selection.last_measure().get(),
+        );
+        if let Err(error) = self.tasks.export_bars(song, score, bars, path, ctx) {
             self.notice = Some(error);
         }
     }

@@ -887,6 +887,12 @@ impl GuitarScoreApp {
                         if response.clicked() {
                             mark_clicked = Some(mark.kind);
                         }
+                        // The name lies over the page, whose own menu does not open here.
+                        if let ScoreMarkKind::Section { measure } = mark.kind {
+                            response.context_menu(|ui| {
+                                page_menu::section_name(ui, measure, &mut choices);
+                            });
+                        }
                     }
                 }
                 // The text being typed: a field over the text it replaces, in its size.

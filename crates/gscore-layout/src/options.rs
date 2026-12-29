@@ -90,6 +90,8 @@ pub struct LayoutOptions {
     /// bar previews): a tempo change on its first bar is then marked as a change. `None`
     /// starts from the song's tempo, which is not marked (Guitar Pro does not either).
     pub tempo_before: Option<u32>,
+    /// The song goes on after the last bar laid out (an excerpt): no final barline there.
+    pub goes_on: bool,
     /// Draw each voice's notes in an ink of its own ([`crate::ColorToken::VoiceFret`],
     /// [`crate::ColorToken::VoiceNotation`]), for a screen that shows which voice is edited.
     /// Nothing moves with it.
@@ -249,6 +251,7 @@ impl LayoutOptions {
             // Which bar the cursor is in changes no measure's layout.
             editing_measure: None,
             tempo_before: None,
+            goes_on: false,
             // Each bar's context names the voice, so the bars of the voices seen are kept.
             dynamics_of: None,
             line_scope: None,
@@ -318,6 +321,7 @@ impl Default for LayoutOptions {
             header: true,
             editing_measure: None,
             tempo_before: None,
+            goes_on: false,
             mark_voices: false,
             dynamics_of: None,
             line_scope: None,

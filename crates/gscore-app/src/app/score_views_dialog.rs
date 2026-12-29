@@ -176,6 +176,14 @@ impl GuitarScoreApp {
         dialog.name_of = None;
     }
 
+    /// Opens it at the section that starts at `measure`: its row is in the table and in sight.
+    pub(super) fn open_section_layout(&mut self, measure: MeasureIndex) {
+        self.open_score_views();
+        if let Some(dialog) = &mut self.score_views {
+            dialog.opened.show_section(measure);
+        }
+    }
+
     /// Opens it on `track` alone, which the score then shows.
     pub(super) fn open_track_layout(&mut self, track: usize) {
         self.choose_score_tracks(ScoreTracks::Cursor);

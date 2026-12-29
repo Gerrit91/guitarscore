@@ -22,6 +22,8 @@ pub(crate) enum ExportFormat {
     Ascii,
     /// The song rendered to audio, in one of the audio file formats.
     Audio(AudioFileFormat),
+    /// The selected bars alone, as one PNG image.
+    Selection,
     /// Guitar Pro 7+.
     Gp,
     /// Guitar Pro 6 (`.gpx`).
@@ -36,10 +38,11 @@ pub(crate) enum ExportFormat {
 
 impl ExportFormat {
     /// Every entry, in menu order (the audio formats form a submenu where the first is).
-    pub(crate) const ALL: [ExportFormat; 16] = [
+    pub(crate) const ALL: [ExportFormat; 17] = [
         ExportFormat::Pdf,
         ExportFormat::Png,
         ExportFormat::Svg,
+        ExportFormat::Selection,
         ExportFormat::Midi,
         ExportFormat::MusicXml,
         ExportFormat::Ascii,
@@ -68,6 +71,7 @@ impl ExportFormat {
             ExportFormat::Pdf => "PDF",
             ExportFormat::Png => "Images (PNG)",
             ExportFormat::Svg => "Images (SVG)",
+            ExportFormat::Selection => "Selected bars (PNG)",
             ExportFormat::Midi => "MIDI (.mid)",
             ExportFormat::MusicXml => "MusicXML (.musicxml)",
             ExportFormat::Ascii => "ASCII tab (.txt)",
@@ -100,7 +104,7 @@ impl ExportFormat {
     pub(crate) fn extension(self) -> &'static str {
         match self {
             ExportFormat::Pdf => "pdf",
-            ExportFormat::Png => "png",
+            ExportFormat::Png | ExportFormat::Selection => "png",
             ExportFormat::Svg => "svg",
             ExportFormat::Midi => "mid",
             ExportFormat::MusicXml => "musicxml",
@@ -120,6 +124,7 @@ impl ExportFormat {
             ExportFormat::Pdf
             | ExportFormat::Png
             | ExportFormat::Svg
+            | ExportFormat::Selection
             | ExportFormat::Midi
             | ExportFormat::MusicXml
             | ExportFormat::Ascii
@@ -139,6 +144,7 @@ impl ExportFormat {
             ExportFormat::Pdf
             | ExportFormat::Png
             | ExportFormat::Svg
+            | ExportFormat::Selection
             | ExportFormat::Midi
             | ExportFormat::MusicXml
             | ExportFormat::Ascii
@@ -183,7 +189,9 @@ mod tests {
     fn every_export_has_a_unique_extension_and_the_score_formats_map_to_their_file_format() {
         let mut seen = Vec::new();
         for format in ExportFormat::ALL {
-            assert!(!seen.contains(&format.extension()), "{format:?}");
+            // The selected bars are an image as the pages are.
+            let image = format == ExportFormat::Selection;
+            assert_eq!(seen.contains(&format.extension()), image, "{format:?}");
             seen.push(format.extension());
             assert_eq!(
                 format.score_format().is_some(),
@@ -192,6 +200,7 @@ mod tests {
                     ExportFormat::Pdf
                         | ExportFormat::Png
                         | ExportFormat::Svg
+                        | ExportFormat::Selection
                         | ExportFormat::Midi
                         | ExportFormat::MusicXml
                         | ExportFormat::Ascii

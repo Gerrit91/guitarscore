@@ -32,6 +32,10 @@ pub(super) enum MenuChoice {
     /// The section editor on a bar: `fresh` starts a new section (no title or colour taken
     /// from the bar), otherwise it edits the one already there.
     Section { measure: MeasureIndex, fresh: bool },
+    /// The selected bars as an image.
+    SelectionImage,
+    /// The views and layouts, at the section that starts at the bar.
+    SectionLayout(MeasureIndex),
 }
 
 /// One of the menus.
@@ -59,7 +63,14 @@ pub(super) struct MenuTarget<'a> {
     pub(super) pickup: bool,
     /// What the cursor's bar starts: a new page is ticked.
     pub(super) system_break: SystemBreak,
+    /// Whether beats or bars are selected.
+    pub(super) selected: bool,
+    /// Where the section the cursor's bar is in starts.
+    pub(super) section_start: Option<MeasureIndex>,
 }
+
+/// Opens the views and layouts at a section.
+pub(super) const SECTION_LAYOUT: &str = "Layout of this section…";
 
 /// Note techniques, toggled like their palette tiles.
 const TECHNIQUES: &[ActionId] = &[
@@ -146,7 +157,20 @@ pub(super) fn with_target<R>(
         pickup: document.song().pickup(),
         // With several tracks shown, the line breaks are the multitrack layout's.
         system_break: super::score_view::shown_break(document.song(), at.track, at.measure, shown),
+        selected: editor.selection().is_some(),
+        section_start: section_start(document.song(), at.measure),
     })
+}
+
+/// Where the section that `measure` is in starts, if one does by then.
+pub(super) fn section_start(
+    song: &gscore_model::Song,
+    measure: MeasureIndex,
+) -> Option<MeasureIndex> {
+    (0..=measure.get())
+        .rev()
+        .map(MeasureIndex::new)
+        .find(|at| song.section(*at).is_some())
 }
 
 impl GuitarScoreApp {
@@ -175,6 +199,10 @@ impl GuitarScoreApp {
                 MenuChoice::EditAutomation(track) => self.open_sound_automation(track.get()),
                 MenuChoice::Grid(action) => self.apply_grid_action(*action),
                 MenuChoice::Section { measure, fresh } => self.open_section_dialog(measure, fresh),
+                MenuChoice::SelectionImage => {
+                    self.ask_export(crate::export::ExportFormat::Selection, ctx);
+                }
+                MenuChoice::SectionLayout(measure) => self.open_section_layout(measure),
             }
         }
     }
@@ -202,6 +230,7 @@ pub(super) fn show(
     ] {
         menu.action(ui, action, None, true);
     }
+    menu.selection_image(ui, target);
     ui.separator();
     if let Some((song, beat)) = clicked {
         super::sound_automation::point_menu(ui, song, beat, keymap, menu.choices);
@@ -225,6 +254,37 @@ pub(super) fn show(
         ui.checkbox(&mut view.show_edit_panel, "Edit palette");
         ui.checkbox(&mut view.show_sync_strip, "Sync strip");
     });
+}
+
+/// The right-click menu of the name of the section that starts at `measure`.
+pub(super) fn section_name(
+    ui: &mut egui::Ui,
+    measure: MeasureIndex,
+    choices: &mut Vec<MenuChoice>,
+) {
+    let entries = [
+        (
+            "Edit section…",
+            MenuChoice::Section {
+                measure,
+                fresh: false,
+            },
+        ),
+        (SECTION_LAYOUT, MenuChoice::SectionLayout(measure)),
+        (
+            "Remove section",
+            MenuChoice::Grid(Box::new(GridAction::Command {
+                command: Command::ClearSection { measure },
+                merge: false,
+            })),
+        ),
+    ];
+    for (label, choice) in entries {
+        if ui.button(label).clicked() {
+            choices.push(choice);
+            ui.close();
+        }
+    }
 }
 
 /// The song grid's right-click menu. `bar` is the bar to cut or copy when none is selected.
@@ -256,6 +316,7 @@ pub(super) fn grid_menu(
     }
     menu.action(ui, ActionId::Paste, None, true);
     menu.action(ui, ActionId::PasteAround, None, true);
+    menu.selection_image(ui, target);
     ui.separator();
     super::paged_menu::submenu(ui, "Bar", |ui| menu.bar(ui, target));
     super::paged_menu::submenu(ui, "Track", |ui| menu.track(ui, target));
@@ -292,6 +353,14 @@ impl Menu<'_> {
     fn grid(&mut self, ui: &mut egui::Ui, label: &str, enabled: bool, action: GridAction) {
         if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
             self.choices.push(MenuChoice::Grid(Box::new(action)));
+            ui.close();
+        }
+    }
+
+    /// The selected bars saved as an image, while some are.
+    fn selection_image(&mut self, ui: &mut egui::Ui, target: &MenuTarget<'_>) {
+        if target.selected && ui.button("Save selected bars as image…").clicked() {
+            self.choices.push(MenuChoice::SelectionImage);
             ui.close();
         }
     }
@@ -471,6 +540,14 @@ impl Menu<'_> {
             measure,
             false,
         );
+        let layout = egui::Button::new(SECTION_LAYOUT);
+        let entry = ui.add_enabled(target.section_start.is_some(), layout);
+        if entry.clicked()
+            && let Some(at) = target.section_start
+        {
+            self.choices.push(MenuChoice::SectionLayout(at));
+            ui.close();
+        }
         self.grid(
             ui,
             "Remove section",

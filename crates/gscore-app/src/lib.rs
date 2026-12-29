@@ -15,6 +15,7 @@ mod clipboard_keys;
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop_entry;
 mod document;
+mod excerpt;
 mod export;
 #[cfg(not(target_arch = "wasm32"))]
 mod file_types;

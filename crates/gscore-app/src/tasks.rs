@@ -1480,6 +1480,23 @@ impl Tasks {
         })
     }
 
+    /// Exports the bars `bars` (first and last) of `song` alone as one PNG image.
+    pub(crate) fn export_bars(
+        &mut self,
+        song: Song,
+        score: PrintedScore,
+        bars: (usize, usize),
+        path: PathBuf,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("PNG export", ctx, move || {
+            let written = crate::excerpt::bars_png(&song, &score, bars)
+                .and_then(|png| write_export(&path, &png))
+                .map(|()| format!("Exported {}", file_name(&path, "export.png")));
+            Event::Exported(written)
+        })
+    }
+
     /// Like [`Self::export_png`], the pages as SVG images (`song-1.svg`, `song-2.svg`, ...).
     pub(crate) fn export_svg(
         &mut self,

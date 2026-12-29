@@ -13,6 +13,7 @@ use super::grid::GridAction;
 use super::grid::lane::{LaneKind, OpenLane};
 use super::icons::Icon;
 use super::note_tools::NoteTool;
+use super::page_menu::section_start;
 use super::tiles::Face;
 use crate::export::ExportFormat;
 use crate::state::{ScoreView, ThemeChoice};
@@ -47,6 +48,8 @@ pub(super) enum Window {
     Tuning,
     KitRoom,
     ScoreViews,
+    /// The views and layouts at the cursor's section.
+    SectionLayout,
     Harmonic,
     Staff(Dialog),
     ImportMidi,
@@ -134,6 +137,7 @@ const WINDOWS: &[Window] = &[
     Window::Tuning,
     Window::KitRoom,
     Window::ScoreViews,
+    Window::SectionLayout,
     Window::Harmonic,
     Window::Staff(Dialog::Tempo),
     Window::Staff(Dialog::Clef),
@@ -250,6 +254,10 @@ impl Window {
                 "Views and layouts…",
                 "score views parts tracks shown layout arranger bars per line break system \
                  sections grid lines arrange",
+            ),
+            Window::SectionLayout => (
+                super::page_menu::SECTION_LAYOUT,
+                "views layouts arranger bars per line lines",
             ),
             Window::Harmonic => ("Harmonic…", "natural artificial pinch tapped"),
             Window::Staff(dialog) => match dialog {
@@ -393,7 +401,7 @@ impl Window {
             Window::PageLayout => Icon::Print,
             Window::Plugins | Window::SoundChain | Window::MasterChain => Icon::StompBox,
             Window::ReverbBus | Window::CompressorBus | Window::ChorusBus => Icon::Mixer,
-            Window::ScoreViews => Icon::Eye,
+            Window::ScoreViews | Window::SectionLayout => Icon::Eye,
             Window::Harmonic => return Sign::Face(Face::Text("Harm.")),
             Window::BarLengths => return Sign::Face(Face::TimeSig),
             Window::Staff(dialog) => {
@@ -500,7 +508,8 @@ impl Window {
             | Window::EditPanel
             | Window::SyncStrip
             | Window::PanelSizes
-            | Window::ScoreViews => "View",
+            | Window::ScoreViews
+            | Window::SectionLayout => "View",
             Window::ImportMidi
             | Window::ImportMusicXml
             | Window::ImportTuxGuitar
@@ -615,6 +624,18 @@ impl GuitarScoreApp {
                         Some("None are shown")
                     }
                     Window::KitRoom if !self.on_drums() => Some("Only for drums"),
+                    Window::SectionLayout
+                        if tab.is_none_or(|tab| {
+                            section_start(tab.document.song(), snapshot.measure).is_none()
+                        }) =>
+                    {
+                        Some("The bar is in no section")
+                    }
+                    Window::Export(ExportFormat::Selection)
+                        if tab.is_none_or(|tab| tab.document.editor().selection().is_none()) =>
+                    {
+                        Some("Select some bars first")
+                    }
                     Window::Video | Window::UnlinkVideo if !self.links_video() => {
                         Some("Link a video first")
                     }
@@ -771,6 +792,14 @@ impl GuitarScoreApp {
             Window::Tuning => self.open_tuning_dialog(track),
             Window::KitRoom => self.open_sound_chain_room(track),
             Window::ScoreViews => self.open_score_views(),
+            Window::SectionLayout => {
+                let at = snapshot
+                    .zip(self.tabs.get(self.active))
+                    .and_then(|(at, tab)| section_start(tab.document.song(), at.measure));
+                if let Some(at) = at {
+                    self.open_section_layout(at);
+                }
+            }
             Window::Harmonic => {
                 if let (Some(tab), Some(snapshot)) = (self.tabs.get_mut(self.active), snapshot) {
                     tab.edit_palette.effects.open_harmonic(snapshot);

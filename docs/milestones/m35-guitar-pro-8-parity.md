@@ -21,7 +21,8 @@ The first four are described for another agent in `m35-handoff-small-topics.md`.
   percent.
 - [x] **Selection edges to drag**: a selection made longer or shorter by its ends, by beats or by
   whole bars, as it was selected.
-- [ ] **PNG of a selection.** After M34 too. Transparent pages: the command line has them
+- [x] **PNG of a selection**: the selected bars alone, cropped, with their bar numbers.
+- [ ] **Transparent images**: the command line has them
   (`gscore-cli render --transparent --dpi N`), the app not.
 - [ ] **Sounds previewed on hover while playing**: a preset heard before it is chosen. Small to
   medium.

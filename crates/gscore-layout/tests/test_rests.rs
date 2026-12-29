@@ -360,3 +360,27 @@ fn a_bar_inserted_into_a_multi_bar_rest_is_shown_while_the_cursor_is_on_it() {
     // Once the cursor leaves it and it is still empty, it joins the run again.
     assert_eq!(counts(&layout_editing(&song, Some(0))), ["44", "6"]);
 }
+
+/// An excerpt whose song goes on ends with a plain barline, after a bar and after a
+/// multi-bar rest.
+#[test]
+fn an_excerpt_that_goes_on_has_no_final_barline() {
+    let song = testing::song(&[GUITAR_6], 3).unwrap();
+    let fonts = Fonts::bundled().unwrap();
+    for multi_bar_rests in [false, true] {
+        let drawn = |goes_on: bool| {
+            let options = LayoutOptions {
+                multi_bar_rests,
+                goes_on,
+                ..LayoutOptions::default()
+            };
+            let track = TrackIndex::new(0);
+            let layout = gscore_layout::layout_track(&song, track, &options, &fonts).unwrap();
+            layout.ops.len()
+        };
+        assert!(
+            drawn(true) < drawn(false),
+            "rests joined: {multi_bar_rests}"
+        );
+    }
+}

@@ -207,7 +207,7 @@ pub(crate) fn layout_with(
             .collect();
         let mut starts = arrange::line_starts(&sections, &pages, count);
         if sections.iter().any(|own| !own.hand.is_empty()) {
-            let whole: Vec<bool> = rests::rest_runs(&bars, &starts, None)
+            let whole: Vec<bool> = rests::rest_runs(&bars, &starts, None, !options.goes_on)
                 .iter()
                 .map(|run| !matches!(run, RestRun::None))
                 .collect();
@@ -217,9 +217,10 @@ pub(crate) fn layout_with(
             &bars,
             &starts,
             options.editing_measure.map(|measure| measure.get()),
+            !options.goes_on,
         );
         if !sections.is_empty() {
-            closed_runs = rests::rest_runs(&bars, &starts, None);
+            closed_runs = rests::rest_runs(&bars, &starts, None, !options.goes_on);
         }
         runs
     } else {
@@ -672,7 +673,7 @@ pub(crate) fn layout_with(
                         .measures
                         .get(plan.measures.start)
                         .map_or(crate::notation::Clef::Treble, |measure| measure.clef()),
-                    last_measure: count,
+                    last_measure: (!options.goes_on).then_some(count),
                     // A track with several staves, or one staff shown as several rows, gets one
                     // line around them all, below.
                     join: !grouped.get(part_index).copied().unwrap_or(false),

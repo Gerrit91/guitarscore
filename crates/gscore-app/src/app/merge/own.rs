@@ -178,7 +178,7 @@ impl MergeTab {
 /// Bar `bar` of track `track` of `song` as a song of its own: that one track and bar, at
 /// the tempo there.
 fn bar_of_track(song: &Song, bar: usize, track: usize) -> Result<Song, String> {
-    let mut excerpt = crate::app::bar_preview::bars_copy(song, bar, bar)?;
+    let mut excerpt = crate::excerpt::bars_copy(song, bar, bar)?;
     for index in (0..excerpt.track_count()).rev() {
         if index != track {
             let _ = excerpt

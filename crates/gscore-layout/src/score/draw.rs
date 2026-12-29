@@ -39,8 +39,8 @@ pub(super) struct System<'a> {
     pub(super) key: i8,
     /// The clef of the notation staff at the system's start.
     pub(super) clef: notation::Clef,
-    /// How many measures the score has (the last one ends with a final barline).
-    pub(super) last_measure: usize,
+    /// How many measures the score has, if the last one ends with a final barline.
+    pub(super) last_measure: Option<usize>,
     /// Whether to draw the line joining this part's staves at the system's start (a
     /// track's staves are joined by one line drawn around them all).
     pub(super) join: bool,
@@ -318,12 +318,14 @@ pub(super) fn draw_part(
             &mut drawn.marks,
         ));
         movable::tags_of(&mut content, 0, (part.track, part.staff, measure.index()));
-        let is_final = system
-            .plan_measures
-            .start
-            .saturating_add(offset)
-            .saturating_add(1)
-            == system.last_measure;
+        let is_final = system.last_measure
+            == Some(
+                system
+                    .plan_measures
+                    .start
+                    .saturating_add(offset)
+                    .saturating_add(1),
+            );
         let end_repeat = measure_marks.repeat.end_repeats.is_some();
         // A multi-bar rest's closing barline belongs to its last bar alone. The lead and
         // the bars folded into it would draw a barline at the same x, and their plain thin

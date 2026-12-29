@@ -176,6 +176,10 @@ impl GuitarScoreApp {
                         }
                     });
                     let mut export = None;
+                    let has_selection = self
+                        .tabs
+                        .get(self.active)
+                        .is_some_and(|tab| tab.document.editor().selection().is_some());
                     let mut stems = false;
                     let mut share = false;
                     ui.add_enabled_ui(has_document, |ui| {
@@ -199,7 +203,11 @@ impl GuitarScoreApp {
                                     }
                                     continue;
                                 }
-                                let mut entry = ui.button(format.label());
+                                let on = format != ExportFormat::Selection || has_selection;
+                                let button = egui::Button::new(format.label());
+                                let mut entry = ui
+                                    .add_enabled(on, button)
+                                    .on_disabled_hover_text("Select some bars first");
                                 if let Some(tip) = format.loses_details() {
                                     entry = entry.on_hover_text(tip);
                                 }
