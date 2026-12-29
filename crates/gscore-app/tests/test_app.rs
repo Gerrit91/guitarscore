@@ -1266,6 +1266,14 @@ fn the_arrow_keys_move_what_is_selected_in_the_design_mode() {
     harness.key_press(egui::Key::ArrowDown);
     harness.run();
     assert_eq!(moved(&harness), 1);
+    // With Ctrl by five; with Alt it stays the mark's too.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::ArrowDown);
+    harness.step();
+    harness.key_press_modifiers(egui::Modifiers::ALT, egui::Key::ArrowUp);
+    harness.run();
+    let off = at(&harness, letter) - start;
+    assert!((off - egui::vec2(0.0, 5.0)).length() < 0.6, "{off:?}");
+    assert_eq!(cursor(&harness), before);
     // One end of a slur alone.
     let (first, last) = ("Start: Slur of beat", "End: Slur of beat");
     let (from, to) = (at(&harness, first), at(&harness, last));

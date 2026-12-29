@@ -54,7 +54,7 @@ has the overview.
 
 Ctrl+Alt+D, or the tile in the edit panel's Staff group, shows what can be moved on the page: thin
 frames around the signs, and handles over the beats and barlines. Drag one, or click it and use the
-arrow keys: a pixel at a time, ten with Shift. Beats and barlines only go sideways, a bar's width by
+arrow keys: a pixel at a time, five with Ctrl, ten with Shift. Beats and barlines only go sideways, a bar's width by
 at least one percent. Escape or a click elsewhere gives the keys back to the cursor. The back arrow
 beside a line resets that line; a right-click on a changed sign resets only that one.
 

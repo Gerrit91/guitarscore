@@ -31,8 +31,10 @@ pub(super) const CHANGED: Color32 = Color32::from_rgb(232, 130, 20);
 const RESET_PLACE: &str = "Reset to its usual place";
 const PUT_BACK_HINT: &str = "Double-click or right-click to put it back";
 
-/// How far an arrow key moves the selected mark, and with Shift, in points on the screen.
+/// How far an arrow key moves the selected mark, with Ctrl and with Shift, in points on the
+/// screen.
 const NUDGE: f32 = 1.0;
+const CTRL_NUDGE: f32 = 5.0;
 const LONG_NUDGE: f32 = 10.0;
 /// The seconds between two arrow keys that are still one undo step.
 const NUDGE_PAUSE: f64 = 1.0;
@@ -125,11 +127,6 @@ impl super::GuitarScoreApp {
                 else {
                     return true;
                 };
-                if modifiers.alt || modifiers.command || modifiers.ctrl {
-                    // An undo, say: the next arrow key starts a step of its own.
-                    state.nudged = None;
-                    return true;
-                }
                 let way = match key {
                     egui::Key::ArrowLeft => Vec2::LEFT,
                     egui::Key::ArrowRight => Vec2::RIGHT,
@@ -139,10 +136,24 @@ impl super::GuitarScoreApp {
                         leave |= *pressed;
                         return false;
                     }
-                    _ => return true,
+                    _ => {
+                        // An undo, say: the next arrow key starts a step of its own.
+                        if *pressed && (modifiers.command || modifiers.ctrl) {
+                            state.nudged = None;
+                        }
+                        return true;
+                    }
                 };
+                // With any modifier the arrow keys are the selected mark's.
                 if *pressed {
-                    by += way * if modifiers.shift { LONG_NUDGE } else { NUDGE };
+                    by += way
+                        * if modifiers.shift {
+                            LONG_NUDGE
+                        } else if modifiers.command || modifiers.ctrl {
+                            CTRL_NUDGE
+                        } else {
+                            NUDGE
+                        };
                 }
                 false
             });
