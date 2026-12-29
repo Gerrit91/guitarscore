@@ -78,6 +78,8 @@ fn a_changed_page_setup_and_page_breaks_are_saved() {
     song.page_setup.page_size.x = 297;
     song.page_setup.page_size.y = 210;
     song.page_setup.page_margin.left = 25;
+    song.page_setup.first_indent = 12;
+    song.page_setup.line_space = -40;
     song.page_setup.header_and_footer |= HEADER_FOOTER_RUNNING_HEADER;
     song.tracks[0].measures[6].line_break = LineBreak::Page;
     song.tracks[0].measures[8].line_break = LineBreak::Protect;

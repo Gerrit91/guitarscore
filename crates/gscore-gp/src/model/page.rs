@@ -275,6 +275,15 @@ pub struct PageSetup {
     /// 1 below, 2 nowhere (GP7's style sheet).
     #[serde(default = "tab_voices")]
     pub tab_voices: [i32; 4],
+    /// GuitarScore addition: how much the score's first line is indented, in millimetres (GP7's
+    /// style sheet).
+    #[serde(default)]
+    pub first_indent: i32,
+    /// GuitarScore addition: how much more (or, below 0, less) space than usual is between two
+    /// lines, in percent. Guitar Pro 7 has no such setting, so it is an attribute of ours
+    /// (`gsLineSpace`).
+    #[serde(default)]
+    pub line_space: i32,
 }
 
 /// Guitar Pro's own choice for [`PageSetup::tab_voices`].
@@ -315,6 +324,8 @@ impl Default for PageSetup {
             concert_tone: false,
             standard_reading: false,
             tab_voices: tab_voices(),
+            first_indent: 0,
+            line_space: 0,
         }
     }
 }
@@ -335,5 +346,7 @@ impl PageSetup {
             && self.concert_tone == other.concert_tone
             && self.standard_reading == other.standard_reading
             && self.tab_voices == other.tab_voices
+            && self.first_indent == other.first_indent
+            && self.line_space == other.line_space
     }
 }

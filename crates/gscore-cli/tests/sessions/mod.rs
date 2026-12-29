@@ -89,6 +89,7 @@ pub const EDITS: &[&str] = &[
     "set_system_break track=T measure=M break=none|line|page",
     "set_score_line_break measure=M on=true|false",
     "set_bars_per_system track=T bars=1..5",
+    "set_lines_from track=T measure=M bars=1..5",
     "set_measure_scale measure=M width=50..200",
     "set_measure_scale track=T measure=M width=50..200",
     "insert_track track=T",

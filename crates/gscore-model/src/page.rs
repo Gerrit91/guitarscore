@@ -14,6 +14,10 @@ const MIN_CONTENT_MM: (u16, u16) = (40, 40);
 pub const SCALE_RANGE: (u16, u16) = (50, 200);
 /// The most bars a line may be limited to.
 pub const MAX_BARS_PER_SYSTEM: u8 = 32;
+/// The widest indent of the first line, in millimetres.
+pub const MAX_FIRST_INDENT_MM: u16 = 100;
+/// The most space between two lines, in percent of the usual one.
+pub const MAX_LINE_SPACE: u16 = 300;
 
 /// Page margins in millimetres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +90,10 @@ pub struct PageSetup {
     pub standard_reading: bool,
     /// Where the tab writes the rhythm of voices 1 to 4.
     pub tab_voices: [TabRhythm; 4],
+    /// How far the score's first line is indented, in millimetres.
+    pub first_indent_mm: u16,
+    /// The space between two lines in percent of the usual one.
+    pub line_space_percent: u16,
 }
 
 /// Where a tab writes the rhythm (stems, beams and flags) of a voice.
@@ -196,6 +204,8 @@ impl Default for PageSetup {
             concert_tone: false,
             standard_reading: false,
             tab_voices: TabRhythm::USUAL,
+            first_indent_mm: 0,
+            line_space_percent: 100,
         }
     }
 }
@@ -252,6 +262,20 @@ impl PageSetup {
                 self.scale_percent
             )));
         }
+        let indent = self.first_indent_mm;
+        if indent > MAX_FIRST_INDENT_MM || across.saturating_sub(indent) < MIN_CONTENT_MM.0 {
+            return Err(ModelError::Invalid(format!(
+                "the first line's indent of {indent} mm is above {MAX_FIRST_INDENT_MM} mm or \
+                 leaves less than {} mm for the music",
+                MIN_CONTENT_MM.0
+            )));
+        }
+        if self.line_space_percent > MAX_LINE_SPACE {
+            return Err(ModelError::Invalid(format!(
+                "space between lines {} % is above {MAX_LINE_SPACE} %",
+                self.line_space_percent
+            )));
+        }
         Ok(())
     }
 
@@ -264,8 +288,13 @@ impl PageSetup {
             width_mm: self.width_mm.clamp(low, high),
             height_mm: self.height_mm.clamp(low, high),
             scale_percent: self.scale_percent.clamp(SCALE_RANGE.0, SCALE_RANGE.1),
+            first_indent_mm: self.first_indent_mm.min(MAX_FIRST_INDENT_MM),
+            line_space_percent: self.line_space_percent.min(MAX_LINE_SPACE),
             ..self
         };
+        if setup.check().is_err() {
+            setup.first_indent_mm = 0;
+        }
         if setup.check().is_err() {
             setup.margins = PageSetup::default().margins;
         }

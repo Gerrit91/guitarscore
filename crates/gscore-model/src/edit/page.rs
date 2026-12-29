@@ -37,6 +37,8 @@ pub(crate) fn store(setup: &PageSetup, gp: &mut gscore_gp::page::PageSetup) {
         TabRhythm::Below => 1,
         TabRhythm::Hidden => 2,
     });
+    gp.first_indent = i32::from(setup.first_indent_mm);
+    gp.line_space = i32::from(setup.line_space_percent).saturating_sub(100);
     for (on, bit) in [
         (setup.page_numbers, HEADER_FOOTER_PAGE_NUMBER),
         (setup.copyright, HEADER_FOOTER_COPYRIGHT),
@@ -81,6 +83,8 @@ pub(crate) fn load(gp: &gscore_gp::page::PageSetup) -> PageSetup {
             2 => TabRhythm::Hidden,
             _ => TabRhythm::Below,
         }),
+        first_indent_mm: u16::try_from(gp.first_indent).unwrap_or(0),
+        line_space_percent: u16::try_from(gp.line_space.saturating_add(100)).unwrap_or(0),
     }
 }
 
@@ -396,4 +400,118 @@ impl Song {
             })
         })
     }
+
+    /// Puts `bars` measures on every line from measure `from` on, which starts one: of
+    /// `track`, or with `None` of all tracks shown together. `None` bars clears the lines
+    /// there instead: as many as fit. Page breaks stay, and lines are counted from them.
+    ///
+    /// A track's measures between the line starts are kept with the one before them, so a line
+    /// is squeezed to hold them all. Its bars per line would cut longer lines: the measures
+    /// before `from` then get breaks in its place.
+    pub fn set_lines_from(
+        &mut self,
+        track: Option<TrackIndex>,
+        from: MeasureIndex,
+        bars: Option<u8>,
+    ) -> Result<Change, ModelError> {
+        let count = self.measure_count();
+        if from.get() >= count {
+            return Err(ModelError::Invalid(format!("{from}: no such measure")));
+        }
+        if let Some(bars) = bars
+            && !(1..=MAX_BARS_PER_SYSTEM).contains(&bars)
+        {
+            return Err(ModelError::Invalid(format!(
+                "{bars} bars per line is outside 1 to {MAX_BARS_PER_SYSTEM}"
+            )));
+        }
+        let own_breaks = |song: &Song, track: TrackIndex| -> Vec<SystemBreak> {
+            song.track(track).map_or_else(Vec::new, |view| {
+                view.measures()
+                    .map(|measure| measure.system_break())
+                    .collect()
+            })
+        };
+        let Some(track) = track else {
+            let mut pages = vec![false; count];
+            for track in 0..self.track_count() {
+                let own = own_breaks(self, TrackIndex::new(track));
+                for (page, own) in pages.iter_mut().zip(own) {
+                    *page |= own == SystemBreak::Page;
+                }
+            }
+            let mut breaks = self.score_line_breaks();
+            let starts = line_plan(&pages, from.get(), bars);
+            for (slot, start) in breaks.iter_mut().zip(starts).skip(from.get()) {
+                *slot = start;
+            }
+            let layout = systems_layout(&breaks);
+            return self.edit_metadata(|inner| {
+                let previous = std::mem::replace(&mut inner.score_systems_layout, layout);
+                Ok(Change {
+                    kind: ChangeKind::ScoreLineBreaks { previous },
+                })
+            });
+        };
+        let limit = self
+            .track(track)
+            .ok_or_else(|| ModelError::Invalid(format!("{track}: no such track")))?
+            .bars_per_system();
+        let mut breaks = own_breaks(self, track);
+        let is_page = |kind: &SystemBreak| *kind == SystemBreak::Page;
+        let pages: Vec<bool> = breaks.iter().map(is_page).collect();
+        let cut = limit.filter(|limit| bars.is_none_or(|bars| *limit < bars));
+        if let Some(limit) = cut {
+            let mut held = 0_u8;
+            for (index, slot) in breaks.iter_mut().enumerate().take(from.get()) {
+                let starts = matches!(slot, SystemBreak::Line | SystemBreak::Page);
+                if index == 0 || starts {
+                    held = 0;
+                } else if held >= limit && *slot == SystemBreak::None {
+                    *slot = SystemBreak::Line;
+                    held = 0;
+                }
+                held = held.saturating_add(1);
+            }
+        }
+        let starts = line_plan(&pages, from.get(), bars);
+        let later = breaks.iter_mut().zip(starts).enumerate().skip(from.get());
+        for (index, (slot, start)) in later {
+            if *slot == SystemBreak::Page || index == 0 {
+                continue;
+            }
+            *slot = match bars {
+                _ if start => SystemBreak::Line,
+                Some(_) => SystemBreak::Keep,
+                None => SystemBreak::None,
+            };
+        }
+        let mut changes = Vec::new();
+        if cut.is_some() {
+            changes.push(self.set_bars_per_system(track, None)?);
+        }
+        let before = own_breaks(self, track);
+        for (index, (new, old)) in breaks.into_iter().zip(before).enumerate() {
+            if new != old {
+                changes.push(self.set_system_break(track, MeasureIndex::new(index), new)?);
+            }
+        }
+        Ok(Change::batch(changes))
+    }
+}
+
+/// Which measures start a line when measure `from` does and every line after it holds `bars`
+/// (`None`: only `from` does), counted anew from every page break in `pages`.
+fn line_plan(pages: &[bool], from: usize, bars: Option<u8>) -> Vec<bool> {
+    let mut held = 0_u8;
+    let plan = pages.iter().enumerate().map(|(index, page)| {
+        if index < from || index == 0 {
+            held = 1;
+            return false;
+        }
+        let starts = index == from || *page || bars.is_some_and(|bars| held >= bars);
+        held = if starts { 1 } else { held.saturating_add(1) };
+        starts
+    });
+    plan.collect()
 }

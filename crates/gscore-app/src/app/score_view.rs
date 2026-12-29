@@ -288,7 +288,8 @@ impl super::GuitarScoreApp {
 }
 
 /// The break the score shows before `measure`: the track's own, or with `several` tracks
-/// shown, the multitrack line break (a page break or a kept bar stays the track's).
+/// shown, the multitrack line break (a page break stays the track's, and a bar is kept when
+/// every track keeps it).
 pub(crate) fn shown_break(
     song: &Song,
     track: TrackIndex,
@@ -306,17 +307,37 @@ pub(crate) fn shown_break(
         .unwrap_or(false)
     {
         SystemBreak::Line
-    } else if own == SystemBreak::Keep {
-        own
+    } else if all_keep(song, measure) {
+        SystemBreak::Keep
     } else {
         SystemBreak::None
     }
+}
+
+/// Whether every track keeps `measure` on the line of the one before, which keeps it there
+/// when they are shown together.
+fn all_keep(song: &Song, measure: MeasureIndex) -> bool {
+    let mut tracks = (0..song.track_count()).map(TrackIndex::new);
+    tracks.all(|track| own_break(song, track, measure) == SystemBreak::Keep)
 }
 
 fn own_break(song: &Song, track: TrackIndex, measure: MeasureIndex) -> SystemBreak {
     song.track(track)
         .and_then(|view| view.measure(measure))
         .map_or(SystemBreak::None, |view| view.system_break())
+}
+
+/// The break `kind` of `measure` for every track that has another one there.
+fn on_every_track(song: &Song, measure: MeasureIndex, kind: SystemBreak) -> Vec<Command> {
+    let tracks = (0..song.track_count()).map(TrackIndex::new);
+    tracks
+        .filter(|track| own_break(song, *track, measure) != kind)
+        .map(|track| Command::SetSystemBreak {
+            track,
+            measure,
+            kind,
+        })
+        .collect()
 }
 
 /// `command` as the score view means it: with `several` tracks shown, a line break (from
@@ -347,11 +368,11 @@ pub(crate) fn for_score(command: Command, song: &Song, several: bool) -> Command
             if score {
                 commands.push(Command::SetScoreLineBreak { measure, on: false });
             }
-            commands.push(command.clone());
+            commands.extend(on_every_track(song, measure, kind));
         }
         SystemBreak::Line => {
             commands.push(Command::SetScoreLineBreak { measure, on: true });
-            if matches!(own, SystemBreak::Page | SystemBreak::Keep) {
+            if own == SystemBreak::Page {
                 commands.push(Command::SetSystemBreak {
                     track,
                     measure,
@@ -363,7 +384,9 @@ pub(crate) fn for_score(command: Command, song: &Song, several: bool) -> Command
             if score {
                 commands.push(Command::SetScoreLineBreak { measure, on: false });
             }
-            if matches!(own, SystemBreak::Page | SystemBreak::Keep) {
+            if all_keep(song, measure) {
+                commands.extend(on_every_track(song, measure, kind));
+            } else if own == SystemBreak::Page {
                 commands.push(command.clone());
             }
         }
@@ -588,8 +611,26 @@ mod tests {
         assert_eq!(keep, line_break(2, SystemBreak::Keep));
         let none = for_score(line_break(2, SystemBreak::None), &song, true);
         assert_eq!(none, line_break(2, SystemBreak::None));
+        // A bar is kept on its line for every track, and let go for every track.
+        let tunings = [
+            gscore_model::testing::GUITAR_6,
+            gscore_model::testing::BASS_4,
+        ];
+        let song = gscore_model::testing::song(&tunings, 4).unwrap();
+        let mut editor = gscore_edit::Editor::new(song);
+        let (one, bar) = (TrackIndex::new(0), MeasureIndex::new(2));
+        editor.execute(line_break(2, SystemBreak::Keep)).unwrap();
+        let shown = |editor: &gscore_edit::Editor| shown_break(editor.song(), one, bar, true);
+        assert_eq!(shown(&editor), SystemBreak::None, "one track's own");
+        let keep = for_score(line_break(2, SystemBreak::Keep), editor.song(), true);
+        editor.execute(keep).unwrap();
+        assert_eq!(shown(&editor), SystemBreak::Keep);
+        let none = for_score(line_break(2, SystemBreak::None), editor.song(), true);
+        editor.execute(none).unwrap();
+        assert_eq!(shown(&editor), SystemBreak::None);
+        assert_eq!(own_break(editor.song(), one, bar), SystemBreak::None);
         // Other commands pass through.
         let tempo = Command::SetTempo { tempo: 90 };
-        assert_eq!(for_score(tempo.clone(), &song, true), tempo);
+        assert_eq!(for_score(tempo.clone(), editor.song(), true), tempo);
     }
 }

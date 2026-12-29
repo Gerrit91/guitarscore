@@ -7180,3 +7180,77 @@ fn a_song_saved_as_a_template_starts_new_songs() {
     assert!(!folder.join("Steel Guitar DADGAD.gp").exists());
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// Beside each line's tablature the design mode has a button for the stems.
+#[test]
+fn the_design_mode_sets_where_the_tab_has_its_stems() {
+    use gscore_model::TabRhythm;
+    let mut harness = wide_app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    let stems = |harness: &Harness<'_, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        song.page_setup().tab_voices
+    };
+    let below = "Voice 1's stems on the tablature: below";
+    harness.state_mut().view_mut().design_mode = true;
+    harness.run();
+    assert!(
+        harness.query_all_by_label(below).next().is_none(),
+        "standard notation has the stems"
+    );
+    // The tablature has them too, from the page settings.
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… Ctrl+,").click();
+    harness.run();
+    harness.get_by_label("Page layout").click();
+    harness.run();
+    let switch = "Tablature stems with standard notation";
+    harness.get_by_label(switch).scroll_to_me();
+    harness.run();
+    harness.get_by_label(switch).click();
+    harness.run();
+    harness.get_by_label("Close Settings").click();
+    harness.run();
+    harness.get_all_by_label(below).next().unwrap().click();
+    harness.run();
+    harness.get_by_label("Stems above the tablature").click();
+    harness.run();
+    assert_eq!(stems(&harness)[0], TabRhythm::Above);
+    let above = "Voice 1's stems on the tablature: above";
+    assert!(harness.query_all_by_label(above).next().is_some());
+}
+
+/// The bars per line window sets them for the whole track, or from a bar on: the one the
+/// cursor's line starts with, unless another is typed.
+#[test]
+fn bars_per_line_are_set_from_the_cursors_line_on() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let track = gscore_model::TrackIndex::new(0);
+    let song =
+        |harness: &Harness<'_, GuitarScoreApp>| harness.state().document().unwrap().song().clone();
+    let bars = song(&harness).measure_count();
+    let open = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        harness.get_by_label("Bars per line…").scroll_to_me();
+        harness.run();
+        harness.get_by_label("Bars per line…").click();
+        harness.run();
+    };
+    open(&mut harness);
+    harness.get_by_label_contains("Fixed number").click();
+    harness.run();
+    harness.get_by_label("From bar").click();
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    // Four a line from the first bar on, and no limit of the track.
+    let after = song(&harness);
+    let view = after.track(track).unwrap();
+    let lines: Vec<usize> = view
+        .measures()
+        .filter(|bar| bar.system_break() == gscore_model::SystemBreak::Line)
+        .map(|bar| bar.index().get())
+        .collect();
+    let wanted: Vec<usize> = (4..bars).step_by(4).collect();
+    assert_eq!(lines, wanted);
+    assert_eq!(view.bars_per_system(), None);
+}

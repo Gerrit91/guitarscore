@@ -532,4 +532,6 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "PageSetup.tab_voices.1",
     "PageSetup.tab_voices.2",
     "PageSetup.tab_voices.3",
+    "PageSetup.first_indent",
+    "PageSetup.line_space",
 ];

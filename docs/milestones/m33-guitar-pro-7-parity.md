@@ -98,13 +98,15 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
   bend amounts, texts, dynamics, chord diagrams, slurs, the P.M. and let ring lines (with their
   ends), and the T, S and P letters. A place holds as long as the notes of the mark's own beat stay.
   Later, if wanted: ties.
-- [ ] Later, in design mode (maintainer, 2026-12-28): place the tab's stems on the score itself, not
-  only in the page settings.
+- [x] The tab's stems per voice are set on the score itself (2026-12-29): a button beside each line's
+  tablature in design mode, for the whole song.
 - [x] **Prevent line break** (2026-12-29): the line is squeezed for the bar; when it would get too
   crowded, the bar before comes down to it. Guitar Pro's guide does not say what it does then.
-- [ ] Bars per line from the current line on ("Start at current system").
-- [ ] Bars whose width was changed marked in design mode (Guitar Pro 8), the space between lines and
-  the first line's indent.
+- [x] **Bars per line from a bar on** (2026-12-29, "Start at current system"), in the bars per line
+  window; the first bar of the cursor's line is proposed.
+- [x] Bars whose width was changed are marked in design mode (2026-12-29, orange), and the page
+  settings have the space between lines and the first line's indent. Check in Guitar Pro 7: that
+  `Global/firstSystemMarginMillimeter` is that indent; the space between lines is ours alone.
 - [x] Bar numbers on all bars, each line or none; hiding dynamics and the "sl." on slides, as Guitar
   Pro's style sheet has it. Hammer-on and pull-off signs always show (decided 2026-12-28).
   In the page settings and the command palette; a song keeps its file's choice.

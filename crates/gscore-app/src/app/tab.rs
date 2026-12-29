@@ -155,6 +155,8 @@ pub(super) struct Tab {
     pub(super) grid_rows: Option<(usize, isize)>,
     /// In the page view: the cursor's page and the page count (1-based), for the status bar.
     pub(super) page_info: Option<(usize, usize)>,
+    /// The first bar of the cursor's line, while pages are shown.
+    pub(super) line_start: Option<MeasureIndex>,
     /// The place last handed to the recovery journal, so an unchanged one is not sent
     /// again ([`Tab::record_place`]).
     pub(super) recorded_place: Option<crate::settings::FilePosition>,
@@ -362,6 +364,7 @@ impl Tab {
             grid_keys: false,
             grid_rows: None,
             page_info: None,
+            line_start: None,
             recorded_place: None,
             song_text: None,
             mixer: MixerState::default(),

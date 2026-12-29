@@ -11,8 +11,8 @@ use egui::{RichText, Sense, Ui};
 use gscore_edit::Command;
 use gscore_layout::{Fonts, Layout, LayoutCache, LayoutOptions, MusicFontChoice, Theme};
 use gscore_model::{
-    BarNumbers, MAX_MARGIN_MM, PAGE_SIZE_MM, PageSetup, PaperSize, SCALE_RANGE, Song, TabRhythm,
-    TrackIndex,
+    BarNumbers, MAX_FIRST_INDENT_MM, MAX_LINE_SPACE, MAX_MARGIN_MM, PAGE_SIZE_MM, PageSetup,
+    PaperSize, SCALE_RANGE, Song, TabRhythm, TrackIndex,
 };
 
 use super::page_lines::PageLines;
@@ -109,6 +109,26 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
             millimetres(ui, "Bottom margin", &mut setup.margins.bottom, margin);
             millimetres(ui, "Left margin", &mut setup.margins.left, margin);
             millimetres(ui, "Right margin", &mut setup.margins.right, margin);
+            let indent = (0, MAX_FIRST_INDENT_MM);
+            millimetres(
+                ui,
+                "First line's indent",
+                &mut setup.first_indent_mm,
+                indent,
+            );
+            ui.label("Space between lines");
+            let response = ui.add(
+                egui::DragValue::new(&mut setup.line_space_percent)
+                    .range(0..=MAX_LINE_SPACE)
+                    .suffix(" %"),
+            );
+            ui.ctx().accesskit_node_builder(response.id, |node| {
+                node.set_label("Space between lines");
+            });
+            response.on_hover_text(
+                "100 % is usual. A full page still spreads its lines down to the bottom.",
+            );
+            ui.end_row();
             ui.label("Score size");
             let response = ui.add(
                 egui::DragValue::new(&mut setup.scale_percent)

@@ -768,6 +768,8 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                     gscore_model::TabRhythm::Hidden,
                     gscore_model::TabRhythm::Below,
                 ],
+                first_indent_mm: 15,
+                line_space_percent: 60,
             },
         },
         Command::SetTrackWrittenPitch {
@@ -819,6 +821,16 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             on: false,
         },
         Command::SetBarsPerSystem { track, bars: None },
+        Command::SetLinesFrom {
+            track: Some(track),
+            measure: MeasureIndex::new(4),
+            bars: Some(3),
+        },
+        Command::SetLinesFrom {
+            track: None,
+            measure: MeasureIndex::new(4),
+            bars: None,
+        },
         Command::SetBeatRest { at: at(0, 1, 0, 2) },
         Command::PasteTie {
             at: at(0, 2, 0, 3),

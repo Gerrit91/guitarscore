@@ -49,6 +49,8 @@ fn the_page_setup_is_set_checked_and_undone() {
         tab_rhythm: true,
         chord_list: true,
         bar_numbers: crate::BarNumbers::EachLine,
+        first_indent_mm: 20,
+        line_space_percent: 40,
         dynamics: false,
         slide_text: false,
         concert_tone: true,
@@ -182,6 +184,61 @@ fn bars_per_line_are_limited_and_undone() {
     }
     song.revert(&change).unwrap();
     assert_unchanged(&before, &song);
+}
+
+#[test]
+fn lines_from_a_measure_on_hold_as_many_bars_as_asked() {
+    use SystemBreak::{Keep, Line, None as Free, Page};
+    let mut song = song(12);
+    let track = TrackIndex::new(0);
+    let _ = song.set_bars_per_system(track, Some(2)).unwrap();
+    let _ = song
+        .set_system_break(track, MeasureIndex::new(9), Page)
+        .unwrap();
+    let before = song.clone();
+    let from = MeasureIndex::new(4);
+    let change = song.set_lines_from(Some(track), from, Some(3)).unwrap();
+    // Two a line before it, as the limit had them; the page break counts anew.
+    assert_eq!(
+        breaks(&song),
+        [
+            Free, Free, Line, Free, Line, Keep, Keep, Line, Keep, Page, Keep, Keep
+        ]
+    );
+    assert_eq!(song.track(track).unwrap().bars_per_system(), None);
+    // And free again from there on; the page break stays.
+    let free = song.set_lines_from(Some(track), from, None).unwrap();
+    assert_eq!(
+        breaks(&song),
+        [
+            Free, Free, Line, Free, Line, Free, Free, Free, Free, Page, Free, Free
+        ]
+    );
+    song.revert(&free).unwrap();
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+
+    // All tracks together have lines of their own, on the same pages.
+    let change = song.set_lines_from(None, from, Some(3)).unwrap();
+    assert_eq!(score_starts(&song), [4, 7, 9]);
+    assert_eq!(breaks(&song), breaks(&before));
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+
+    // From the start of the song nothing starts a line but the lines after it.
+    let _ = song
+        .set_lines_from(None, MeasureIndex::new(0), Some(6))
+        .unwrap();
+    assert_eq!(score_starts(&song), [6, 9]);
+    for (track, from, bars) in [
+        (0, 12, Some(2)),
+        (0, 1, Some(0)),
+        (0, 1, Some(33)),
+        (7, 1, None),
+    ] {
+        let (track, from) = (TrackIndex::new(track), MeasureIndex::new(from));
+        assert!(song.set_lines_from(Some(track), from, bars).is_err());
+    }
 }
 
 #[test]

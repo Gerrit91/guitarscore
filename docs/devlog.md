@@ -13180,8 +13180,18 @@ batch so one undo restores the selection's marks.
 
 - `SystemBreak::Keep`: a bar stays on the line of the bar before it, also past the bars per
   line. The line breaker squeezes the line down to what its notes need; when that is still too
-  wide, the bar before (with those it is kept with) comes down instead. With several tracks,
-  any shown track's kept bar counts. The vertical screen view ignores it, as it does line breaks.
+  wide, the bar before (with those it is kept with) comes down instead. With several tracks
+  a bar is kept when every shown track keeps it. The vertical screen view ignores it, as it does line breaks.
 - GP7 files keep it in the track attribute `gsKeptBars`, beside `gsPageBreaks`; GP5 has it itself.
 - Marks moved by hand were written into share links twice (with every beat and in the notes'
   block); now only in the block.
+
+## 2026-12-29 — Bars per line from a bar on, indent, line space, stems in design mode
+
+- `set_lines_from`: that many bars on every line from a measure on, for a track or for all
+  tracks together. A track's bars between the line starts are kept (`SystemBreak::Keep`), so a
+  line is squeezed to hold them; the lines of all tracks have breaks only. Page breaks stay and
+  the count starts anew there. A smaller bars-per-line limit is replaced by breaks before it.
+- Page setup: `first_indent_mm` (GP7's `Global/firstSystemMarginMillimeter`, not checked in
+  Guitar Pro) and `line_space_percent` (`gsLineSpace`). Screen views have no indent.
+- Design mode: a button per playing voice beside the tablature, when it carries the rhythm.

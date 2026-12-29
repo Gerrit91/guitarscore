@@ -1117,6 +1117,16 @@ const PAGE_PARAMS: &[ParamInfo] = &[
         "below,below,hidden,hidden",
         "Where the tab writes the rhythm of voices 1 to 4: above, below or hidden",
     ),
+    page_mm(
+        "first_indent",
+        "0",
+        "Indent of the first line in millimetres",
+    ),
+    page_mm(
+        "line_space",
+        "100",
+        "Space between two lines in percent of the usual one, 0 to 300",
+    ),
 ];
 
 pub(crate) const SET_PAGE_SETUP: CommandInfo = CommandInfo {
@@ -1204,6 +1214,22 @@ pub(crate) const SET_BARS_PER_SYSTEM: CommandInfo = CommandInfo {
     label: "Set the bars per line",
     help: "Limits how many bars a line of the track holds; auto fits as many as the width allows.",
     params: &[TRACK, BARS],
+};
+
+const LINES_TRACK: ParamInfo = ParamInfo {
+    name: "track",
+    required: false,
+    default: Some("all shown together"),
+    help: "Track, 1-based; left out, the lines of all tracks shown together",
+};
+
+pub(crate) const SET_LINES_FROM: CommandInfo = CommandInfo {
+    id: "set_lines_from",
+    aliases: &[],
+    label: "Set the bars per line from a bar on",
+    help: "Starts a line at the measure and puts that many bars on every line after it; auto \
+           fits as many as the width allows. Page breaks stay.",
+    params: &[LINES_TRACK, MEASURE, BARS],
 };
 
 const STAFF: ParamInfo = ParamInfo {
@@ -2181,6 +2207,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_PAGE_LINE,
     SET_SYSTEM_BREAK,
     SET_BARS_PER_SYSTEM,
+    SET_LINES_FROM,
     SET_MEASURE_SCALE,
     SET_BEAT_SPACING,
     MOVE_MARK,

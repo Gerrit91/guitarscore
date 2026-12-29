@@ -304,7 +304,42 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
                     });
                 });
             });
-            hint(ui, "This applies to the whole shown track.");
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let tokens = super::style::tokens(ui);
+                let whole = state.bars_from.is_none();
+                let button = super::style::choice_button(whole, "Whole track", tokens);
+                if ui.add(button).clicked() {
+                    state.bars_from = None;
+                }
+                let button = super::style::choice_button(!whole, "From bar", tokens);
+                if ui.add(button).clicked() && whole {
+                    state.bars_from = Some(state.line_start);
+                }
+                let mut from = state.bars_from.unwrap_or(state.line_start);
+                let response =
+                    ui.add(egui::DragValue::new(&mut from).range(1..=state.last_bar.max(1)));
+                ui.ctx().accesskit_node_builder(response.id, |node| {
+                    node.set_label("First bar of these lines");
+                });
+                if response.changed() {
+                    state.bars_from = Some(from);
+                }
+            });
+            hint(
+                ui,
+                match (state.bars_from, state.together) {
+                    (None, _) => "At most this many bars on every line of the track.",
+                    (Some(_), false) => {
+                        "Replaces the line breaks from there on. Page breaks and the lines \
+                         before stay."
+                    }
+                    (Some(_), true) => {
+                        "Replaces the line breaks from there on, for the tracks shown together. \
+                         Page breaks and the lines before stay."
+                    }
+                },
+            );
         }
     }
 }
