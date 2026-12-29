@@ -171,14 +171,70 @@ fn one_cursor_takes_them_as_far_apart_as_they_were() {
 }
 
 #[test]
+fn one_cursor_preserves_spacing_over_longer_sounding_beats() {
+    let mut editor = editor(&[FOUR, "2:9/2 2:9/2"]);
+    copied(&mut editor, &[spot(0, 0, 1), spot(0, 2, 1)]);
+    go(&mut editor, &[spot(1, 0, 1)]);
+    plain(&mut editor, ActionId::Paste);
+    assert_eq!(read(editor.song(), 1), "1:1+2:9/4 -/4 1:3+2:9/4 -/4");
+    editor.undo().unwrap();
+    assert_eq!(read(editor.song(), 1), "2:9/2 2:9/2");
+}
+
+#[test]
+fn pasting_a_group_preserves_onsets_across_subdivisions_and_undo() {
+    let sources = [
+        ("1:5/8 -/8 -/4 1:7/4 -/4", 3),
+        ("1:5/8t -/8t -/8t -/4 1:7/8t -/8t -/8t -/4", 4),
+        ("1:5/4 -/4 1:7/8 -/8 -/4", 2),
+    ];
+    for (source, second) in sources {
+        for destination in ["2:9/2 2:9/2", "-/1", "2:9/4 -/4 2:9/4 -/4"] {
+            for whole in [false, true] {
+                let mut editor = editor(&[source, destination]);
+                let before = editor.song().clone();
+                go(&mut editor, &[spot(0, 0, 1), spot(0, second, 1)]);
+                if whole {
+                    plain(&mut editor, ActionId::SelectBeat);
+                }
+                plain(&mut editor, ActionId::Copy);
+                go(&mut editor, &[spot(1, 0, 1)]);
+                plain(&mut editor, ActionId::Paste);
+                let track = editor.song().track(TrackIndex::new(0)).unwrap();
+                let measure = track.measure(MeasureIndex::new(1)).unwrap();
+                let mut elapsed = gscore_model::Duration::ZERO;
+                let mut notes = Vec::new();
+                for beat in measure.voices().next().unwrap().beats() {
+                    for note in beat.notes().filter(|n| n.string().unwrap() == string(1)) {
+                        notes.push((elapsed, note.fret().unwrap().get()));
+                    }
+                    elapsed = elapsed.checked_add(beat.duration().unwrap()).unwrap();
+                }
+                assert_eq!(
+                    notes,
+                    [
+                        (gscore_model::Duration::ZERO, 5),
+                        (gscore_model::Duration::new(1, 2).unwrap(), 7)
+                    ],
+                    "{source} into {destination}, whole={whole}"
+                );
+                assert_eq!(elapsed, gscore_model::Duration::new(1, 1).unwrap());
+                editor.undo().unwrap();
+                assert!(differences(&before, editor.song()).is_empty());
+            }
+        }
+    }
+}
+
+#[test]
 fn a_piece_inside_a_longer_beat_splits_it() {
     let mut editor = editor(&[FOUR, "2:9/1", "-/4 2:9/2 -/4", "2:9/2"]);
     copied(&mut editor, &[spot(0, 0, 1), spot(0, 2, 1)]);
     for (bar, beat, expected) in [
         (1, 0, "1:1+2:9/4 -/4 1:3/4 -/4"),
         (2, 0, "1:1/4 2:9/4 1:3/4 -/4"),
-        // A bar that is too short gets the rests it needs.
-        (3, 0, "1:1+2:9/4 1:3/4 -/4"),
+        // Even in a short bar the third quarter stays on beat three.
+        (3, 0, "1:1+2:9/4 -/4 1:3/4 -/4"),
     ] {
         go(&mut editor, &[spot(bar, beat, 1)]);
         plain(&mut editor, ActionId::Paste);
