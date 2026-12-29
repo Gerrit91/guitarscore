@@ -13256,3 +13256,6 @@ only their bars are listed. *Make it fit* follows, so it allows more bars on a l
 The list of views shows a track's color and instrument instead of its number.
 A click on crowded bars shows the whole line above the window, not only the cursor's staff. The
 staves of a view's tracks are switched with the track panel's tiles.
+The layout's section names have more room and end in "…" where they are too long, as all text in
+the app's tables. The window says that single lines are changed in the design mode, and what that
+means when the tab is edited later.

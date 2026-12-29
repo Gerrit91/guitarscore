@@ -22,7 +22,10 @@ use super::table::{self, cell_button, cell_list, paint_text};
 /// The least width of the names, and the widths of the other columns: the four rules, what is
 /// said about the row, and the trash can.
 const NAME_WIDTH: f32 = 130.0;
-const COLUMNS: [f32; 6] = [92.0, 84.0, 98.0, 126.0, 132.0, 34.0];
+const COLUMNS: [f32; 6] = [88.0, 72.0, 98.0, 110.0, 76.0, 34.0];
+/// The room of a section's bar number after its name, and the least space between them.
+const BAR_WIDTH: f32 = 50.0;
+const BAR_GAP: f32 = 8.0;
 /// The room of a trash can, as the last column.
 const HAND_TRASH: f32 = 34.0;
 /// The numbers of bars offered.
@@ -436,8 +439,9 @@ impl LineTable<'_> {
         // Names may come twice: the bar tells the rows apart.
         let name = format!("{} (bar {bar})", row.name);
         let id = ("layout_section", bar);
-        let tip = "Show this section in the score";
-        let (text_cell, bar_cell) = name_cell.split_left_right_at_x(name_cell.right() - 52.0);
+        let tip = format!("Show “{}” in the score", row.name);
+        let (text_cell, bar_cell) = name_cell.split_left_right_at_x(name_cell.right() - BAR_WIDTH);
+        let text_cell = text_cell.with_max_x(text_cell.right() - BAR_GAP);
         let click = cell_button(ui, name_cell, id, "", tokens.text, &name);
         let ink = if click.hovered() {
             tokens.accent
@@ -707,6 +711,8 @@ type Place = (MeasureIndex, usize, String);
 
 /// The columns of a crowded place: its section, what is wrong, and the button.
 const CROWDED_COLUMNS: [f32; 3] = [150.0, 300.0, 90.0];
+/// The room of a crowded place's bars.
+const CROWDED_BARS: f32 = 118.0;
 
 /// The columns' title of the crowded bars.
 fn crowded_title(ui: &mut egui::Ui, crowded: &[CrowdedBars]) {
@@ -734,6 +740,12 @@ fn crowded_rows(ui: &mut egui::Ui, crowded: &[CrowdedBars], places: &[Place], an
         let tokens = style::tokens(ui);
         let rect = table::cells_row(ui);
         let (bars, [section, said, fit]) = table::cut(rect, NAME_WIDTH, CROWDED_COLUMNS);
+        // The section gets what the bars leave.
+        let section = Rect::from_x_y_ranges(
+            (bars.left() + CROWDED_BARS)..=(section.right() - BAR_GAP),
+            section.y_range(),
+        );
+        let bars = bars.with_max_x(section.left() - BAR_GAP);
         let start = own.measures.start;
         let show = rect.with_max_x(fit.left());
         let name = format!("Show crowded {}", place.to_lowercase());

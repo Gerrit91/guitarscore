@@ -1059,6 +1059,10 @@ fn take_file_lines(song: &Song, scope: LineScope) -> Command {
     }
 }
 
+/// Said under the layout: where one line is changed, and what that means for later edits.
+const BY_HAND_HINT: &str = "For one-off fixes, the design mode changes single lines by hand. \
+     They keep their number of bars, so the layout can become uneven when the tab is edited later.";
+
 /// The layout of the song or of one view.
 fn layout_editor(
     ui: &mut egui::Ui,
@@ -1081,6 +1085,7 @@ fn layout_editor(
              view only."
         ),
     };
+    let hint = format!("{hint} {BY_HAND_HINT}");
     ui.add(egui::Label::new(RichText::new(hint).weak()).wrap());
     ui.horizontal(|ui| {
         if scope != LineScope::Song {

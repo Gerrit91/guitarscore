@@ -205,17 +205,16 @@ pub(super) fn paint_check(
     }
 }
 
-/// Text in a cell, clipped at its end.
+/// Text in a cell, with "…" at its end where it is longer than the cell.
 pub(super) fn paint_text(ui: &egui::Ui, cell: Rect, text: &str, size: f32, color: Color32) {
+    let font = FontId::proportional(size);
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(cell.width());
+    let galley = ui.painter().layout_job(job);
+    let place = Align2::LEFT_CENTER.anchor_size(cell.left_center(), galley.size());
     ui.painter()
         .with_clip_rect(cell.intersect(ui.clip_rect()))
-        .text(
-            pos2(cell.left(), cell.center().y),
-            Align2::LEFT_CENTER,
-            text,
-            FontId::proportional(size),
-            color,
-        );
+        .galley(place.min, galley, color);
 }
 
 /// A cell that is clicked; `name` is for screen readers.
