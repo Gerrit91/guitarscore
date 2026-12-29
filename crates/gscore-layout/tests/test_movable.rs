@@ -141,7 +141,8 @@ fn a_moved_mark_stands_where_it_was_put() {
                 assert!(count > 0, "{what}");
                 // The others are drawn with several lines.
                 let single = matches!(mark.mark.kind, MarkKind::Text | MarkKind::Dynamic);
-                if single || BeatMark::of_note(mark.mark.kind) {
+                let circled = mark.mark.kind == MarkKind::StringNumber;
+                if single || (BeatMark::of_note(mark.mark.kind) && !circled) {
                     assert!(count <= 2, "{what}: {count} operations moved");
                 }
                 let _ = song

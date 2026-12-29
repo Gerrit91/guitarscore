@@ -97,8 +97,9 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 - [x] **Marks moved by hand** in design mode (2026-12-28), which Guitar Pro has not: H and P, "sl.",
   bend amounts, texts, dynamics, chord diagrams, slurs, the P.M. and let ring lines (with their
   ends), and the T, S and P letters. A place holds as long as the notes of the mark's own beat stay.
-  Later, if wanted: ties.
-- [x] The tab's stems per voice are set on the score itself (2026-12-29): a button beside each line's
+  Every other sign too since 2026-12-29 (sections, tempos, endings, vibratos, tuplets, fingers).
+  Later, if wanted: ties, bar numbers, lyrics.
+- [x] The tab's stems per voice are set on the score itself (2026-12-29): a button beside the first
   tablature in design mode, for the whole song.
 - [x] **Prevent line break** (2026-12-29): the line is squeezed for the bar; when it would get too
   crowded, the bar before comes down to it. Guitar Pro's guide does not say what it does then.
