@@ -908,6 +908,7 @@ impl GuitarScoreApp {
                                 "Undo",
                                 &format!("Take back the last decision ({key_undo})"),
                             )
+                            .on_disabled_hover_text("Undo\nNo decision was made yet")
                             .clicked()
                             {
                                 actions.push(MergeAction::Undo);
@@ -920,6 +921,7 @@ impl GuitarScoreApp {
                                 "Redo",
                                 &format!("Make the decision again ({key_redo})"),
                             )
+                            .on_disabled_hover_text("Redo\nNo decision was taken back")
                             .clicked()
                             {
                                 actions.push(MergeAction::Redo);

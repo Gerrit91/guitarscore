@@ -335,7 +335,11 @@ impl TuningDialog {
             let room = own.len() < MAX_TUNINGS;
             let save = ui.add_enabled_ui(room, |ui| {
                 let tip = "Save this tuning under a name, to use it in any song";
-                icons::button(ui, Icon::Save, "Save this tuning", tip)
+                icons::button(ui, Icon::Save, "Save this tuning", tip).on_disabled_hover_text(
+                    format!(
+                        "{tip}\nThere is room for {MAX_TUNINGS} saved tunings: delete one first"
+                    ),
+                )
             });
             if save.inner.clicked() {
                 let name = mine.and_then(|index| own.get(index));
@@ -347,7 +351,9 @@ impl TuningDialog {
             }
             let remove = ui.add_enabled_ui(mine.is_some(), |ui| {
                 let tip = "Delete this saved tuning (songs keep it)";
-                icons::button(ui, Icon::Delete, "Delete this tuning", tip)
+                icons::button(ui, Icon::Delete, "Delete this tuning", tip).on_disabled_hover_text(
+                    "Delete this saved tuning\nThe tuning chosen is not one of your saved ones",
+                )
             });
             delete = remove.inner.clicked();
         });

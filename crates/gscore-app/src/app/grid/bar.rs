@@ -77,6 +77,9 @@ pub(super) fn header(
                     "Delete the shown track",
                     "Delete the shown track",
                 )
+                .on_disabled_hover_text(
+                    "Delete the shown track\nA song needs at least one track, and the master stays",
+                )
                 .clicked()
                 {
                     actions.push(GridAction::Command {
@@ -101,6 +104,11 @@ pub(super) fn header(
                     "Move track up",
                     "Move the shown track up",
                 )
+                .on_disabled_hover_text(if shown == 0 {
+                    "Move the shown track up\nIt is the first track"
+                } else {
+                    "Move the shown track up\nThe master stays below the tracks"
+                })
                 .clicked()
                 {
                     let to = shown.saturating_sub(1);
@@ -127,6 +135,11 @@ pub(super) fn header(
                     "Move track down",
                     "Move the shown track down",
                 )
+                .on_disabled_hover_text(if shown < rows.len() {
+                    "Move the shown track down\nIt is the last track"
+                } else {
+                    "Move the shown track down\nThe master stays below the tracks"
+                })
                 .clicked()
                 {
                     actions.push(GridAction::CommandShowing {
@@ -250,6 +263,9 @@ pub(super) fn header(
                         "Zoom the grid out",
                         "Smaller measure squares, to see the whole song",
                     )
+                    .on_disabled_hover_text(
+                        "Zoom the grid out\nThe squares are as small as they get",
+                    )
                     .clicked()
                     {
                         actions.push(GridAction::SetGridZoom(view.zoom / step));
@@ -262,7 +278,8 @@ pub(super) fn header(
                         egui::Button::new(RichText::new(&text).size(11.0))
                             .min_size(vec2(46.0, 22.0)),
                     )
-                    .on_hover_text("Back to 100 %");
+                    .on_hover_text("Back to 100 %")
+                    .on_disabled_hover_text("The grid is at 100 %");
                 ui.ctx().accesskit_node_builder(reset.id, |node| {
                     node.set_label(format!("Grid zoom: {text}"));
                 });
@@ -275,6 +292,9 @@ pub(super) fn header(
                         Icon::ZoomIn,
                         "Zoom the grid in",
                         "Larger measure squares",
+                    )
+                    .on_disabled_hover_text(
+                        "Zoom the grid in\nThe squares are as large as they get",
                     )
                     .clicked()
                     {
