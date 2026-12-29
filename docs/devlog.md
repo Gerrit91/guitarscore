@@ -13346,3 +13346,6 @@ means when the tab is edited later.
   document's sound now, and the loudness measurement leaves a tried tone alone. Tested through the
   whole app with the pointer on real rows.
 - Design mode: Ctrl with an arrow key moves by five, and no arrow key leaves the selected sign.
+- Setting the program of a track's second or later sound stopped playback, by a click and so also on
+  hover (choosing an acoustic tone sets the program). It is sent to the player now, like the first
+  sound's. Adding, moving and deleting sounds and placing their switches play on as well.

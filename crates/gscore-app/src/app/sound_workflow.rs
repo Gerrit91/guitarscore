@@ -793,75 +793,104 @@ fn a_program_the_pointer_rests_on_is_heard_and_given_back() {
     assert_eq!(now.track_sound(TrackIndex::new(0)).unwrap().program, own);
 }
 
-/// In the whole app, frame after frame: what the lists show stays the song's own sound, so
-/// no list scrolls away under the pointer, and playback keeps the tone it was given.
+/// In the whole app, frame after frame, for each of the track's sounds: what the lists show
+/// stays the song's own sound, so no list scrolls away under the pointer; playback keeps the
+/// tone it was given, and plays on, also when the row is chosen.
 #[test]
 fn a_tone_stays_heard_and_its_list_still_while_the_pointer_rests_on_it() {
     use egui_kittest::kittest::Queryable;
+    type App<'a> = egui_kittest::Harness<'a, GuitarScoreApp>;
     let electric = Some(gscore_play::TrackEngine::Modelled(
         gscore_play::StringKind::Electric,
     ));
+    let soundfont = Some(gscore_play::TrackEngine::SoundFont);
     // As it comes; played by electric strings without a tone; by the SoundFont.
-    for engine in [None, electric, Some(gscore_play::TrackEngine::SoundFont)] {
+    let engines = [None, electric, soundfont];
+    for (engine, edited) in engines.into_iter().flat_map(|e| [(e, 0), (e, 1)]) {
         let dir = TempDir::new("tone-hover-app");
         let path = dir.0.join("song.gp");
         copy_song(&path);
-        let mut harness = egui_kittest::Harness::builder()
+        let mut harness: App<'_> = egui_kittest::Harness::builder()
             .with_size(egui::vec2(1400.0, 900.0))
             .build_eframe(|cc| {
                 let ctx = &cc.egui_ctx;
                 let mut app = app(ctx, &dir.0);
                 open(&mut app, ctx, &path);
+                switch_to_amp(&mut app);
+                let active = app.active;
+                app.tabs[active].set_selected_sound(0, edited);
                 if let Some(engine) = engine {
                     app.set_track_engine(0, engine);
                 }
+                app.sync_song_sound();
                 let song = app.document().unwrap().song().clone();
                 app.playback.play_pause(&song, None).unwrap();
                 settle(&mut app, ctx);
                 app
             });
         harness.run_steps(4);
-        let rows =
-            |harness: &egui_kittest::Harness<'_, GuitarScoreApp>| harness.state().sound_rows(0);
-        let before = rows(&harness);
-        let given = |harness: &egui_kittest::Harness<'_, GuitarScoreApp>| {
+        // The panel shows the sound at the cursor first.
+        let active = harness.state().active;
+        harness.state_mut().tabs[active].set_selected_sound(0, edited);
+        harness.run_steps(4);
+        assert_eq!(harness.state().tabs[active].selected_sound(0), edited);
+        let what = format!("{engine:?}, sound {edited}");
+        let rows = |harness: &App<'_>| harness.state().sound_rows(0);
+        let playing =
+            |harness: &App<'_>| harness.state().playback.state() == gscore_play::PlayState::Playing;
+        let given = |harness: &App<'_>| {
             let app = harness.state();
-            let chains = app.playback.monitor_chains(0);
-            let program = app.playback.sequence().unwrap().performance.tracks[0]
-                .sound
-                .program;
-            (chains[0].setting.blocks.clone(), program)
+            let mut chains = Vec::new();
+            for chain in app.playback.monitor_chains(0) {
+                chains.push((chain.sound, chain.setting.blocks));
+            }
+            (chains, app.playback.sequence().cloned())
         };
+        let place = |harness: &App<'_>, label: &str| {
+            let node = harness.query_all_by_label(label).next();
+            node.map(|node| node.rect())
+        };
+        let before = rows(&harness);
         let own = given(&harness);
-        let at = before.iter().position(|row| row.selected).unwrap_or(0);
-        // The rows in view around the current one.
-        let near = before
-            .iter()
-            .enumerate()
-            .filter(|(index, row)| *index != at && index.abs_diff(at) <= 3 && !row.selected);
-        let mut heard = 0;
-        for (_, row) in near {
-            let place = |harness: &egui_kittest::Harness<'_, GuitarScoreApp>| {
-                let node = harness.query_all_by_label(&row.label).next();
-                node.map(|node| node.rect())
-            };
-            let Some(rect) = place(&harness) else {
+        // The rows in view of the list, which shows eight.
+        let title = harness.query_all_by_label_contains("TONE PRESETS").next();
+        let top = title.expect("the list's title").rect().bottom();
+        let in_view = egui::Rangef::new(top + 40.0, top + 180.0);
+        let mut heard = None;
+        for row in before.iter().filter(|row| !row.selected) {
+            let now = place(&harness, &row.label);
+            let Some(rect) = now.filter(|rect| in_view.contains(rect.center().y)) else {
                 continue;
             };
             harness.hover_at(rect.center());
-            harness.run_steps(8);
+            for _ in 0..8 {
+                harness.step();
+                assert!(playing(&harness), "{what}: {} stops it", row.label);
+            }
             let first = given(&harness);
             for _ in 0..12 {
                 harness.step();
-                assert!(given(&harness) == first, "{} came and went", row.label);
-                assert_eq!(rows(&harness), before, "{}", row.label);
-                assert_eq!(place(&harness), Some(rect), "{}", row.label);
+                assert!(playing(&harness), "{what}: {} stops it", row.label);
+                assert!(given(&harness) == first, "{what}: {} goes", row.label);
+                assert_eq!(rows(&harness), before, "{what}: {}", row.label);
+                assert_eq!(place(&harness, &row.label), Some(rect), "{what}");
             }
-            heard += usize::from(first != own);
+            if first != own {
+                heard = Some((rect, row.label.clone()));
+            }
         }
-        assert!(heard > 0, "{engine:?}: nothing was heard");
+        let (rect, label) = heard.unwrap_or_else(|| panic!("{what}: nothing was heard"));
         harness.hover_at(egui::pos2(600.0, 500.0));
         harness.run_steps(3);
-        assert!(given(&harness) == own, "{engine:?}");
+        assert!(given(&harness) == own, "{what}");
+        assert!(playing(&harness), "{what}");
+        // Chosen, it plays on too.
+        assert_eq!(place(&harness, &label), Some(rect));
+        harness.drag_at(rect.center());
+        harness.step();
+        harness.drop_at(rect.center());
+        harness.run_steps(3);
+        assert!(rows(&harness) != before, "{what}: {label} is chosen");
+        assert!(playing(&harness), "{what}: choosing {label} stops it");
     }
 }

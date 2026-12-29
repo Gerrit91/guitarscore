@@ -2275,6 +2275,11 @@ impl Command {
             | Command::SetDirections { .. }
             | Command::SetPickup { .. }
             | Command::SetFreeTime { .. }
+            | Command::AddTrackSound { .. }
+            | Command::DeleteTrackSound { .. }
+            | Command::MoveTrackSound { .. }
+            | Command::SetSoundSwitch { .. }
+            | Command::RemoveSoundSwitch { .. }
             // A bar with a repeat sign plays the bar before it.
             | Command::SetSimileMark { .. } => true,
             Command::Batch { commands } => commands.iter().any(Command::rebuilds_playback),
@@ -2291,6 +2296,7 @@ impl Command {
             | Command::SetTrackVisible { .. }
             | Command::SetMultiVoice { .. }
             | Command::RenameTrack { .. }
+            | Command::RenameTrackSound { .. }
             | Command::SetTrackShortName { .. }
             | Command::SetTrackColor { .. }
             | Command::SetTrackSymbol { .. }
@@ -2375,6 +2381,7 @@ impl Command {
             | Command::SetTrackReverb { track, .. }
             | Command::SetTrackChorus { track, .. }
             | Command::SetTrackProgram { track, .. }
+            | Command::SetTrackSoundProgram { track, .. }
             | Command::SetMixPoint { track, .. }
             | Command::SwitchMixPoints { track, .. }
             | Command::RemoveMixPoint { track, .. } => Some(*track),
