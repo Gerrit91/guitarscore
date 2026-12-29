@@ -25,9 +25,6 @@ pub struct FoundSession {
     pub dir: PathBuf,
     /// The file the document came from, if it had one.
     pub source: Option<PathBuf>,
-    /// Journal entries since the document was opened or last saved: every step of a drag, and
-    /// each undo and redo.
-    pub edits: usize,
     /// How many undo steps the document is away from where it was opened or last saved, as
     /// the user's own change history counts them. 0 when they are not known (a damaged
     /// journal), or when every change was undone again.
@@ -110,14 +107,14 @@ pub fn find_sessions(root: &Path) -> Vec<FoundSession> {
             };
             let since_save = edits_since_save(&entries);
             let beyond = snapshot_beyond(&dir, entries.len(), damaged);
-            let edits = since_save.max(beyond);
             let changes = if beyond > 0 {
                 0
             } else {
                 let first = entries.len().saturating_sub(since_save);
                 undo_steps(entries.get(first..).unwrap_or_default())
             };
-            if edits == 0 {
+            // Not `changes`: with everything undone there is still something to redo.
+            if since_save == 0 && beyond == 0 {
                 let _ = std::fs::remove_dir_all(&dir);
                 return None;
             }
@@ -127,7 +124,6 @@ pub fn find_sessions(root: &Path) -> Vec<FoundSession> {
             Some(FoundSession {
                 source: read_source(&dir),
                 dir,
-                edits,
                 changes,
                 modified,
             })
