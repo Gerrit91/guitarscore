@@ -1,7 +1,7 @@
 # M34: The layout arranger
 
-**Status:** designed with the maintainer on 2026-12-29. Steps 1 to 3 are built (Tools › Layout
-arranger…), waiting for the maintainer's look.
+**Status:** designed with the maintainer on 2026-12-29. Steps 1 to 3 and 6 are built (eye
+button or View menu › Layout arranger…), waiting for the maintainer's second look.
 
 The bars per line are set per section of the song, not by line breaks. The lines are worked out
 from these rules after every edit.
@@ -26,19 +26,22 @@ new line, an edit in the verse changes the lines of the verse only.
 
 ## The arranger
 
-A window with one row for the whole song and one per section. A row without a value of its own
-follows the row for the whole song. The score changes at once behind the window.
+The score views window has it as its second tab, *Lines*. The list at its left holds **Global**,
+all tracks, the song's score views and every single track; the title names the one chosen, and the
+score behind shows it. Each has the same table: a row for the whole song and one per section. A
+row without a value of its own follows the one above it, a view follows Global. The score changes
+at once, and a click on a section shows it there.
 
-| Section | Bars per line | Even grid | Starts |
-|---|---|---|---|
-| **Whole song** | auto, or a number | off | on a new line |
-| Solo | 3 | as the song | as the song |
+| Global | Bars per line | Even grid | Section start | Last line |
+|---|---|---|---|---|
+| **Whole song** | auto, or a number | off | on a new line | auto |
+| Solo | 3 | as the song | as the song | as the song |
 
 - **Bars per line.** *Auto* fits as many as read well. A *number* is taken literally.
 - **Even grid** ("static width" in the discussion). Every bar has the same width: with 4 bars per
   line each is a quarter of the line, so the bar lines stand below each other. Off by default, as
   a dense bar gets no more room than an empty one.
-- **Starts.** *Flows on*, *new line* or *new page*. The default is a new line without the even
+- **Section start.** *Flows on*, *new line* or *new page*. The default is a new line without the even
   grid, and flowing on with it. A section with a number of its own always starts on a new line,
   since one line cannot follow two numbers.
 - **The same for every section of that name**: a shortcut, as each row is set by itself.
@@ -46,12 +49,16 @@ follows the row for the whole song. The score changes at once behind the window.
 
 ### Leftover bars
 
-- *Auto*: a single leftover bar joins the line before it.
-- *A number*: it does not. The user wants that many bars per line, so the leftover has a line of
-  its own.
-- With the even grid the leftover keeps its place in the grid, with empty room after it. Without
-  it, lines are stretched to the full width, but a section's last line is not when it is mostly
-  empty, as the song's last line is treated today.
+Decided after the first version was tried: a short last line looks unusual, with and without the
+even grid. **Last line** is *auto*, *stretch*, *join line before* or *leave short*. *Auto*:
+
+- Up to half a line of leftover bars (one or two at 4 per line) join the line before, if no bar is
+  crowded there. Otherwise they fill a line of their own.
+- More than half fill a line of their own.
+- In the even grid such a line has equal bars of its own, so its bar lines do not stand below
+  those of the lines above.
+- Without a number of bars, a few left over that do not fit on the line before share its bars, so
+  that the last two lines are about equally full.
 
 ### Crowded lines
 
@@ -88,18 +95,18 @@ The same song is shown in several ways: one track alone, all tracks together, or
 more than one track shares a second set, so breaks made for all tracks also cut the lines of a
 score view with two.
 
-Proposed, not decided:
+Decided:
 
-- One set of rules for the song, used in every view.
-- **An override belongs to a view**, not only to a track: "Guitar alone", "All tracks" or a score
-  view by its name. A solo that is dense for the guitar is not for the bass, and all tracks
-  together may need fewer bars per line than a part. The window has a choice at its top: *Song*,
-  or *the view shown now*; a row there without a value follows the song's.
-- A track deleted or moved, a view renamed or deleted: the override follows it, as score views
-  follow their tracks. A view whose tracks change keeps its overrides.
+- The rules under *Global* hold in every view.
+- **A view may differ**: all tracks, a score view, or a track alone. What it leaves open follows
+  Global. For a section the order is: the view's section, Global's section, the view's whole song,
+  Global's whole song. A solo set once under Global thus holds in a view with another number for
+  the rest.
+- A view can have rules while Global has none; only that view is arranged then.
+- The rules follow their track or score view when it is moved or renamed.
 - *Auto* fits the bars to the view's densest track. A multi-bar rest is one only where every
   track shown rests, so its room is worked out per view.
-- One bar more or fewer on a line belongs to its view as well.
+- Proposed: one bar more or fewer on a line belongs to its view as well.
 - Tablature, notation or both make no difference to the rules or the lines set by hand.
 - **Screen views** have no paper: the vertical one fills the window and the horizontal one is a
   single line, so both leave the rules aside, as they leave line breaks aside today.
@@ -113,6 +120,25 @@ Proposed, not decided:
 - The bars per line window gives way to the arranger.
 - New line breaks by hand are not needed any more. Those of existing files are kept until the
   arranger is used.
+
+## What people want to do
+
+To be thought through with the maintainer: Guitar Pro's way is easy to understand but takes many
+steps. Each wish should take few steps here without having to know the rules.
+
+| Wish | Now | Missing |
+|---|---|---|
+| The same number of bars on every line | Global, one list | |
+| Bar lines below each other | Global, one list | |
+| The dense solo with fewer bars | the solo's row, one list | reaching it from the solo itself |
+| Room to turn the page: the solo on a new page | the solo's row, one list | reaching it from the solo itself |
+| One line looks bad, one bar more or fewer there | not possible | step 5, on the line itself |
+| A printed part for one player | the view's own rules | |
+| The song on one page | trying numbers and score sizes | "fit on so many pages" |
+| Leave a Guitar Pro file as it is | nothing to do | |
+
+The two that start from a place in the score suggest a way in from there, such as the right-click
+menu of a section or a line.
 
 ## Working together with Guitar Pro
 
@@ -149,7 +175,7 @@ how it counts a multi-bar rest in `SystemsLayout`; and what it leaves of our rul
 3. [x] The window with the live score, and a warning on crowded rows. First version to try.
 4. [ ] Guitar Pro's own fields written from the rules, and changes made there noticed.
 5. [ ] One bar more or fewer on a line, in design mode.
-6. [ ] Overrides per view: a track alone, all tracks, a score view.
+6. [x] Overrides per view: a track alone, all tracks, a score view.
 7. [ ] The bars per line window and the break commands taken out of the menus.
 
 Chosen while building, to be judged on the page:
@@ -159,7 +185,7 @@ Chosen while building, to be judged on the page:
 - The grid starts after the clef, at the same place on every line, so bar lines stand below each
   other in the whole song. An indent is taken off the first bar.
 - A short rest takes fewer places than its share when the line has at least half of them left.
-- The bars before a long rest are a last line too: not stretched when mostly empty.
+- The bars before a long rest are a last line too, by the same rule.
 - Notes keep at least a quarter of the room they need. Where that is not enough the lines hold
   fewer bars than their number, and the row says so.
 - The rules are kept in our part of the song's notes, a section's by its name. Merging takes each

@@ -13213,3 +13213,13 @@ batch so one undo restores the selection's marks.
 - Found by the random print test: a flag on the parenthesis of a ghost note, and the first
   voice's dots under the second voice's heads. Both fixed.
 - Open: with more random songs (`SEEDS=12`) older faults show, see the backlog.
+
+## 2026-12-29 — Layout arranger, second version
+
+- One window for score views and lines: Global, all tracks, score views and single tracks, with
+  the tabs Tracks and Lines. Opened from the eye button, the View menu, the page layout settings
+  and the command palette; no longer in the Tools menu.
+- Rules per view (`LineScope`, `for=` in the two commands). A track's go by its key, a score
+  view's by a new key of its own, so they follow both. Merged view by view.
+- `LastLine` and its automatic rule: a few leftover bars join the line before.
+- `LayoutOptions::line_scope` says whose rules hold; without it the number of tracks decides.
