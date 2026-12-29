@@ -189,6 +189,18 @@ impl GuitarScoreApp {
                     self.notice = Some(format!("Not imported: {error}"));
                 }
                 Event::ExportedTone(None) | Event::PickedTone(None) => {}
+                Event::PickedBatchFolder { input, path } => {
+                    if let (Some(window), Some(path)) = (self.batch_convert.as_mut(), path) {
+                        if input {
+                            window.input = Some(path);
+                        } else {
+                            window.output = Some(path);
+                        }
+                        window.report = None;
+                        window.error = None;
+                    }
+                }
+                Event::BatchConverted { id, result } => self.batch_converted(id, result),
                 Event::Saved {
                     path,
                     revision,

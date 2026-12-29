@@ -12,6 +12,7 @@ mod autosave;
 mod bar_lengths;
 mod bar_preview;
 mod bars;
+mod batch_convert;
 mod beat_text_editor;
 mod block_icons;
 mod change_table;
@@ -329,6 +330,10 @@ pub struct GuitarScoreApp {
     settings_window: Option<settings_window::SettingsWindow>,
     /// The About window, while it is open.
     about: Option<about::AboutWindow>,
+    /// Tools › Convert files…, while it is open.
+    batch_convert: Option<batch_convert::BatchConvertWindow>,
+    /// The id number the next batch conversion job gets.
+    next_batch_convert: u64,
     /// The application-log window, while it is open.
     logs: Option<logs::LogsWindow>,
     /// The tuner window, while it is open.
@@ -678,6 +683,8 @@ impl GuitarScoreApp {
             startup_active: None,
             settings_window: None,
             about: None,
+            batch_convert: None,
+            next_batch_convert: 0,
             logs: None,
             tuner: None,
             note_tools: note_tools::NoteTools::from_settings(&settings.note_tools),
@@ -1899,6 +1906,7 @@ impl GuitarScoreApp {
         self.show_score_views(&ctx);
         self.show_track_window(&ctx);
         self.show_about(&ctx);
+        self.show_batch_convert(&ctx);
         self.show_logs(&ctx);
         self.show_tuner(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
