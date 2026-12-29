@@ -1063,8 +1063,25 @@ fn the_design_mode_moves_marks_by_hand() {
     harness.run();
     assert!(moved(&harness).is_empty());
     assert!((center(&harness) - start).length() < 0.5);
+    // It stays near its note however far the pointer goes, and can be taken again there.
+    for (by, back) in [(900.0, -20.0), (-900.0, 20.0)] {
+        let from = center(&harness);
+        harness.drag_at(from);
+        harness.step();
+        for _ in 0..3 {
+            harness.hover_at(from + egui::vec2(by, by));
+            harness.step();
+        }
+        harness.drop_at(from + egui::vec2(by, by));
+        harness.run();
+        let off = center(&harness) - start;
+        assert!(off.x.abs() > 1.0 && off.x.abs() < 60.0, "{off:?}");
+        assert!(off.y.abs() > 20.0 && off.y.abs() < 60.0, "{off:?}");
+        assert_eq!(off.x > 0.0, by > 0.0);
+        drag(&mut harness, egui::vec2(0.0, back));
+    }
     // The line's reset button puts it back too.
-    drag(&mut harness, egui::vec2(20.0, -25.0));
+    drag(&mut harness, egui::vec2(5.0, 5.0));
     harness
         .get_all_by_label("Reset the line's layout")
         .rfind(|button| button.rect().center().y < start.y)
@@ -6671,6 +6688,92 @@ fn only_an_edit_at_the_cursor_brings_the_view_back_to_it() {
     harness.key_press(egui::Key::Num5);
     harness.run_steps(30);
     assert!(page_top(&harness) < top - 100.0, "a note at the cursor");
+}
+
+/// Undoing and redoing an edit of the design mode leaves cursor and view alone, wherever the
+/// cursor was when it was made; only a change that is out of sight is brought into view.
+#[test]
+fn the_view_stays_when_a_layout_edit_is_undone() {
+    use gscore_edit::Command;
+    let mut harness = app_with(Some(testdata("basic/staff.gp")));
+    let page_top = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.get_by_label("Score page").rect().top()
+    };
+    let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().editor().cursor()
+    };
+    let first = cursor(&harness);
+    harness.key_press(egui::Key::PageDown);
+    harness.run_steps(30);
+    // A bar in the middle of what is seen now.
+    let song = harness.state().document().unwrap().song().clone();
+    let bar = (0..song.measure_count())
+        .rev()
+        .map(gscore_model::MeasureIndex::new)
+        .find(|&measure| {
+            let at = gscore_model::BeatPosition {
+                measure,
+                ..first.position()
+            };
+            song.beat(at).is_some()
+        })
+        .expect("a bar");
+    let at = gscore_model::BeatPosition {
+        measure: bar,
+        ..first.position()
+    };
+    let text = gscore_model::BeatMark {
+        kind: gscore_model::MarkKind::Text,
+        string: None,
+    };
+    let edits = [
+        Command::SetBeatText {
+            at,
+            text: "here".to_owned(),
+        },
+        Command::MoveMark {
+            at,
+            mark: text,
+            place: Some(gscore_model::MarkPlace { x: 100, y: -500 }),
+        },
+        Command::SetBeatSpacing {
+            at,
+            offset: Some(50),
+        },
+        Command::SetMeasureScale {
+            track: None,
+            staff: at.staff,
+            measure: bar,
+            percent: Some(110),
+        },
+    ];
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for edit in edits {
+        editor.execute_command(edit).unwrap();
+    }
+    // Clicked somewhere else since: the cursor stays there too.
+    editor.set_cursor(gscore_edit::Cursor {
+        measure: gscore_model::MeasureIndex::new(1),
+        ..first
+    });
+    harness.run_steps(30);
+    let there = cursor(&harness);
+    // The changed bar is out of sight: undoing shows it, and from then on nothing moves.
+    let away = page_top(&harness);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run_steps(30);
+    let top = page_top(&harness);
+    assert!(away - top > 100.0, "the bar is shown");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Y);
+    harness.run_steps(30);
+    for (key, name) in [(egui::Key::Z, "undo"), (egui::Key::Y, "redo")] {
+        for step in 0..3 {
+            harness.key_press_modifiers(egui::Modifiers::COMMAND, key);
+            harness.run_steps(30);
+            assert_eq!(cursor(&harness), there, "{name} {step}");
+            assert!((page_top(&harness) - top).abs() < 1.0, "{name} {step}");
+        }
+    }
 }
 
 #[test]

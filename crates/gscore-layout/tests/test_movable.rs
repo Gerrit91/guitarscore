@@ -6,7 +6,7 @@ mod common;
 
 use common::{TESTDATA, layout, open};
 use gscore_layout::{ColorToken, DrawOp, Layout, MovableMark};
-use gscore_model::{MarkKind, MarkPlace, ScaleScope};
+use gscore_model::{MarkKind, MarkPlace, MeasureIndex, ScaleScope, SystemBreak, TrackIndex};
 
 fn holds(mark: &MovableMark, at: gscore_layout::Point) -> bool {
     let rect = mark.rect;
@@ -97,10 +97,9 @@ fn a_moved_mark_stands_where_it_was_put() {
                 assert_eq!(own.origin, mark.origin, "{what}");
                 let stands = |own: &MovableMark| {
                     let bottom = own.rect.origin.y + own.rect.height;
-                    assert!(
-                        (own.rect.origin.x - own.origin.x - 1.3).abs() < 0.01,
-                        "{what}"
-                    );
+                    let across = own.rect.origin.x - own.origin.x;
+                    let wanted = 1.3_f32.clamp(own.across.0, own.across.1);
+                    assert!((across - wanted).abs() < 0.01, "{what}");
                     assert!((bottom - own.origin.y + 7.0).abs() < 0.01, "{what}");
                 };
                 stands(&own);
@@ -136,4 +135,55 @@ fn a_moved_mark_is_the_files_own_song_again_when_put_back() {
     assert_ne!(layout(&song, 0).ops, before.ops);
     let _ = song.set_mark_place(mark.at, mark.mark, None).unwrap();
     assert_eq!(layout(&song, 0), before);
+}
+
+/// A mark put over the clef of a line's first bar, or past a bar's end, stays inside its own
+/// bar when that bar comes to stand elsewhere, and is where it was when the bar comes back.
+#[test]
+fn a_moved_mark_never_leaves_its_bar() {
+    let mut tried = 0;
+    let mut kept_in = 0;
+    for path in TESTDATA {
+        let imported = open(path);
+        for track in 0..imported.track_count() {
+            let before = layout(&imported, track);
+            for x in [-4000, 4000] {
+                let mut song = imported.clone();
+                for mark in &before.movable {
+                    let place = MarkPlace { x, y: -300 };
+                    let _ = song
+                        .set_mark_place(mark.at, mark.mark, Some(place))
+                        .unwrap();
+                }
+                let put = layout(&song, track);
+                // Every bar on a line of its own, then all as before.
+                let mut other = song.clone();
+                for measure in (1..song.measure_count()).map(MeasureIndex::new) {
+                    let _ = other
+                        .set_system_break(TrackIndex::new(track), measure, SystemBreak::Line)
+                        .unwrap();
+                }
+                for page in [&put, &layout(&other, track)] {
+                    for mark in &page.movable {
+                        let Some(bar) = page
+                            .staff_places(mark.at.track, mark.at.staff)
+                            .and_then(|places| places.measure(mark.at.measure))
+                        else {
+                            panic!("{path}: no bar");
+                        };
+                        let natural = (mark.origin.x, mark.origin.x + mark.rect.width);
+                        let left = mark.rect.origin.x;
+                        let right = left + mark.rect.width;
+                        let what = format!("{:?} in {path}: {left} {right}", mark.mark);
+                        assert!(left > bar.left.min(natural.0) - 0.01, "{what}");
+                        assert!(right < bar.right.max(natural.1) + 0.01, "{what}");
+                        assert!((left - natural.0).abs() < 5.01, "{what}");
+                        tried += 1;
+                        kept_in += usize::from((left - natural.0).abs() < 4.99);
+                    }
+                }
+            }
+        }
+    }
+    assert!(tried > 100 && kept_in > 20, "{tried} {kept_in}");
 }

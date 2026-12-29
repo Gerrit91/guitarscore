@@ -501,10 +501,21 @@ impl GuitarScoreApp {
         let previewing = document.is_previewing();
         let preview_starts = previewing && !std::mem::replace(&mut tab.previewed, previewing);
         tab.previewed = previewing;
+        // An edit of the design mode undone or redone: the view stays, unless none of what
+        // changed is in it.
+        let design_places = match tab.shown_cursor {
+            Some((shown, seen)) if shown == cursor && seen != revision => document
+                .editor()
+                .last_command()
+                .map(|command| command.design_places((cursor.track, cursor.staff)))
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
         let scroll_to_cursor = grid_jump
             || preview_starts
             || match tab.shown_cursor {
                 Some((shown, _)) if shown != cursor => true,
+                Some(_) if !design_places.is_empty() => false,
                 Some((_, seen)) if seen != revision => tab.cursor_in_view || !edited_elsewhere,
                 Some(_) => false,
                 None => true,
@@ -880,6 +891,20 @@ impl GuitarScoreApp {
                             ui.scroll_to_rect(target, align);
                         }
                     }
+                }
+                let changed: Vec<Rect> = design_places
+                    .iter()
+                    .filter_map(|at| {
+                        layout
+                            .staff_places(at.track, at.staff)?
+                            .column_rect(at.measure, at.voice, at.beat)
+                            .map(to_screen)
+                    })
+                    .collect();
+                if let Some(first) = changed.first()
+                    && !changed.iter().any(|spot| ui.clip_rect().intersects(*spot))
+                {
+                    ui.scroll_to_rect(*first, None);
                 }
                 let point_to_screen = |p: Point| origin + arrangement.to_display(p) * scale;
                 // Guitar Pro's design mode: dashed guides, drag handles and the buttons that

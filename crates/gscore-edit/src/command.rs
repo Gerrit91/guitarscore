@@ -1,11 +1,12 @@
 //! The command enum: what an edit is, whether it can run, and how it applies.
 
 use gscore_model::{
-    BeatEffect, BeatKind, BeatPosition, BeatView, BendShape, Change, ChordDiagram, Clef, Direction,
-    Dynamic, Feel, Fermata, Fret, InstrumentSymbol, MAX_BARS_PER_SYSTEM, MAX_SECTION_TITLE_CHARS,
-    MAX_TEMPO, MeasureIndex, ModelError, NoteEffect, NoteValue, PageLine, PageLineKind, PageSetup,
-    Pitch, Repeat, ScaleScope, SimileMark, Song, SongTextField, StaffIndex, StringNumber,
-    SystemBreak, TimeSignature, TrackColor, TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
+    BeatEffect, BeatIndex, BeatKind, BeatPosition, BeatView, BendShape, Change, ChordDiagram, Clef,
+    Direction, Dynamic, Feel, Fermata, Fret, InstrumentSymbol, MAX_BARS_PER_SYSTEM,
+    MAX_SECTION_TITLE_CHARS, MAX_TEMPO, MeasureIndex, ModelError, NoteEffect, NoteValue, PageLine,
+    PageLineKind, PageSetup, Pitch, Repeat, ScaleScope, SimileMark, Song, SongTextField,
+    StaffIndex, StringNumber, SystemBreak, TimeSignature, TrackColor, TrackIndex, TrackStaves,
+    ViewTrack, VoiceIndex,
 };
 
 use crate::info::{
@@ -1979,6 +1980,9 @@ impl Command {
             | Command::DeleteScoreView { .. }
             | Command::SetTrackVisible { .. }
             | Command::SetMultiVoice { .. }
+            | Command::SetMeasureScale { .. }
+            | Command::SetBeatSpacing { .. }
+            | Command::MoveMark { .. }
             | Command::InsertTrack { .. }
             | Command::DeleteTrack { .. }
             | Command::DuplicateTrack { .. }
@@ -1987,6 +1991,41 @@ impl Command {
                 !commands.is_empty() && commands.iter().all(Command::is_away_from_cursor)
             }
             _ => false,
+        }
+    }
+
+    /// Whether undoing or redoing the command leaves the cursor where it is: it was made
+    /// somewhere else, and every track is still the same one.
+    pub(crate) fn keeps_cursor(&self) -> bool {
+        self.is_away_from_cursor() && !self.changes_tracks()
+    }
+
+    /// The beats a design mode edit (a bar's width, a moved beat or mark) was made at, for the
+    /// view to show; empty for any other command. `shown` is the staff to name for a width of
+    /// the whole song.
+    pub fn design_places(&self, shown: (TrackIndex, StaffIndex)) -> Vec<BeatPosition> {
+        match self {
+            Command::SetBeatSpacing { at, .. } | Command::MoveMark { at, .. } => vec![*at],
+            Command::SetMeasureScale {
+                track,
+                staff,
+                measure,
+                ..
+            } => {
+                let (track, staff) = track.map_or(shown, |track| (track, *staff));
+                vec![BeatPosition {
+                    track,
+                    staff,
+                    measure: *measure,
+                    voice: VoiceIndex::new(0),
+                    beat: BeatIndex::new(0),
+                }]
+            }
+            Command::Batch { commands } => commands
+                .iter()
+                .flat_map(|command| command.design_places(shown))
+                .collect(),
+            _ => Vec::new(),
         }
     }
 

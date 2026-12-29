@@ -13,11 +13,15 @@ use gscore_model::{
 use crate::Context;
 use crate::draw::{DrawOp, Point, Rect};
 use crate::measure::{mark_area, move_op};
-use crate::place::BeatPlace;
+use crate::place::MeasurePlace;
 use crate::score_mark::{ScoreMark, ScoreMarkKind};
 
 /// How near two places must be to be the same one, in staff spaces.
 const NEAR: f32 = 0.05;
+
+/// How far a mark can be moved from where the layout puts it, across and up or down, in staff
+/// spaces: enough to get out of another mark's way, and it still belongs to its beat.
+const REACH: (f32, f32) = (5.0, 6.0);
 
 /// Says whose mark the operations before it draw. Never in a finished layout.
 #[derive(Debug, Clone, PartialEq)]
@@ -89,6 +93,11 @@ pub struct MovableMark {
     /// What its place is measured from: its left side where the layout puts it, and its
     /// staff's edge.
     pub origin: Point,
+    /// The first and last place across that it can have, from `origin`: near its note, and
+    /// never out of its own bar.
+    pub across: (f32, f32),
+    /// The highest and lowest place it can be given, from `origin`.
+    pub down: (f32, f32),
 }
 
 fn bottom(rect: &Rect) -> f32 {
@@ -102,6 +111,14 @@ fn touch(a: &Rect, b: &Rect) -> bool {
         && b.origin.y < bottom(a)
 }
 
+/// How far left and right a mark of `area` can go in `bar`. One that reaches over the bar's
+/// edge by itself (a long text) can stay as far out as it is.
+fn across(area: &Rect, bar: &MeasurePlace) -> (f32, f32) {
+    let left = (bar.left - area.origin.x).clamp(-REACH.0, 0.0);
+    let right = (bar.right - area.origin.x - area.width).clamp(0.0, REACH.0);
+    (left, right)
+}
+
 /// What is known of one tagged mark.
 struct Found {
     ops: Range<usize>,
@@ -111,15 +128,21 @@ struct Found {
     edge: f32,
     at: BeatPosition,
     mark: BeatMark,
+    /// As [`MovableMark::across`].
+    across: (f32, f32),
 }
 
 /// Takes the tags out of `ops` and moves the marks that have a place of their own, with their
-/// boxes among `clickable`. `beats` gives a bar's beats with their columns.
+/// boxes among `clickable`. `bar` gives a staff's bar with its columns.
+///
+/// A place across is measured from the note. When the lines break somewhere else the bar's
+/// clef may be gone or another bar stand beside it, so a mark is kept inside its own bar here;
+/// the place the song has for it stays what it was.
 pub(crate) fn place<'a>(
     ops: &mut Vec<DrawOp>,
     clickable: &mut [ScoreMark],
     song: &Song,
-    beats: impl Fn(TrackIndex, StaffIndex, MeasureIndex) -> &'a [BeatPlace],
+    bar: impl Fn(TrackIndex, StaffIndex, MeasureIndex) -> Option<&'a MeasurePlace>,
     ctx: &Context<'_>,
 ) -> Vec<MovableMark> {
     let mut found: Vec<Found> = Vec::new();
@@ -133,7 +156,11 @@ pub(crate) fn place<'a>(
             kind: tag.kind,
             string: tag.string.and_then(|string| StringNumber::new(string).ok()),
         };
-        let owner = beats(track, staff, measure)
+        let Some(bar) = bar(track, staff, measure) else {
+            continue;
+        };
+        let owner = bar
+            .beats
             .iter()
             .filter(|beat| (beat.x - tag.x).abs() < NEAR)
             .map(|beat| BeatPosition {
@@ -154,6 +181,7 @@ pub(crate) fn place<'a>(
                 edge: tag.edge,
                 at,
                 mark,
+                across: across(&area, bar),
             });
         }
     }
@@ -175,7 +203,7 @@ pub(crate) fn place<'a>(
         let place = song.mark_place(owner.at, owner.mark);
         let by = place.map_or(Point::new(0.0, 0.0), |place| {
             Point::new(
-                f32::from(place.x) / 100.0,
+                (f32::from(place.x) / 100.0).clamp(found.across.0, found.across.1),
                 found.edge + f32::from(place.y) / 100.0 - bottom(&found.area),
             )
         });
@@ -202,6 +230,7 @@ pub(crate) fn place<'a>(
                 }
             }
         }
+        let home = bottom(&found.area) - found.edge;
         marks.push(MovableMark {
             at: found.at,
             mark: found.mark,
@@ -211,6 +240,8 @@ pub(crate) fn place<'a>(
             },
             moved: place.is_some(),
             origin: Point::new(found.area.origin.x, found.edge),
+            across: found.across,
+            down: (home - REACH.1, home + REACH.1),
         });
         first_of.push(found);
     }

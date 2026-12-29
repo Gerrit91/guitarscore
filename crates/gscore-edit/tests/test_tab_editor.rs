@@ -216,6 +216,24 @@ fn undo_and_redo_restore_song_and_cursor() {
     ));
 }
 
+/// An edit made away from the cursor (here the mixer's) is undone without moving it.
+#[test]
+fn undoing_an_edit_made_elsewhere_leaves_the_cursor() {
+    let mut e = editor(2);
+    let track = TrackIndex::new(0);
+    let _ = e
+        .execute_command(Command::SetTrackVolume { track, volume: 20 })
+        .unwrap();
+    for _ in 0..3 {
+        plain(&mut e, ActionId::CursorRight);
+    }
+    let here = e.cursor();
+    for id in [ActionId::Undo, ActionId::Redo, ActionId::Undo] {
+        plain(&mut e, id);
+        assert_eq!(e.cursor(), here);
+    }
+}
+
 #[test]
 fn playback_and_saving_are_requests_for_the_app() {
     let mut e = editor(1);

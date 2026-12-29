@@ -368,8 +368,8 @@ pub(super) fn overlay(
 /// How far around a mark the pointer still takes it, and its frame is drawn, in points.
 const MARK_PAD: f32 = 3.0;
 
-/// The marks that can be moved: a thin frame around the one under the pointer, dragging moves
-/// it and a double-click puts it back. One with a place of its own is always tinted.
+/// The marks that can be moved, each in a thin frame (a stronger one under the pointer):
+/// dragging moves it, within its reach, and a double-click puts it back. One with a place of its own is always tinted.
 #[allow(clippy::too_many_arguments)]
 fn marks(
     ui: &mut egui::Ui,
@@ -412,10 +412,17 @@ fn marks(
         if movable.moved {
             painter.rect_filled(rect, 2.0, ink.gamma_multiply(0.14));
         }
-        if active || response.hovered() {
+        let hot = active || response.hovered();
+        if hot {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
-            painter.rect_stroke(rect, 2.0, Stroke::new(1.0, ink), egui::StrokeKind::Outside);
         }
+        let frame = if hot { ink } else { ink.gamma_multiply(0.45) };
+        painter.rect_stroke(
+            rect,
+            2.0,
+            Stroke::new(1.0, frame),
+            egui::StrokeKind::Outside,
+        );
         if response.drag_started() {
             state.mark = Some(MarkDrag {
                 at,
@@ -432,7 +439,13 @@ fn marks(
             && let Some(drag) = state.mark.as_mut()
             && (drag.at, drag.mark) == (at, mark)
         {
-            let place = Some(place_at(drag.from + by / scale));
+            // Near its note and inside its bar: further out it would not be seen to belong
+            // there, and lie elsewhere when the lines break differently.
+            let offset = (drag.from + by / scale).clamp(
+                Vec2::new(movable.across.0, movable.down.0),
+                Vec2::new(movable.across.1, movable.down.1),
+            );
+            let place = Some(place_at(offset));
             // Held still, nothing changes.
             if design.song.mark_place(at, mark) != place {
                 let merge = std::mem::replace(&mut drag.sent, true);
