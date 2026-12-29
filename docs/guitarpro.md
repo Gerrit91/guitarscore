@@ -629,6 +629,7 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
 70. MusicXML (2026-12-29). Count the staff bars after padding shorter parts to the
     longest one before allocating them. When voice names change across the score,
     give the four available voices to sounding notes first and report excess notes
-    in the import preview and song notices. Reject a change of transposition after
-    the first notes because a track has only one transposition. Regression tests
+    in the import preview and song notices. A track has only one transposition: after
+    a change of instrument the later notes and keys are rewritten for the first one, so
+    that every note sounds as it should, and a notice says so. Regression tests
     are in `gscore-io/tests/test_musicxml_import.rs`.

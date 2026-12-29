@@ -629,6 +629,13 @@ pub(super) fn song(score: &Score, plans: &[Option<Plan>]) -> Song {
             "Imported from MusicXML: {moved} note(s) outside the range of the strings were moved by an octave."
         ));
     }
+    let planned = score.parts.iter().zip(plans);
+    for (part, _) in planned.filter(|(part, plan)| part.rewritten && plan.is_some()) {
+        song.notice.push(format!(
+            "Imported from MusicXML: {} changes to an instrument in another key; its notes sound right and are written for the first one.",
+            if part.name.is_empty() { "a part" } else { &part.name }
+        ));
+    }
     if dropped > 0 {
         song.notice.push(format!(
             "Imported from MusicXML: {dropped} note(s) did not fit the available voices or strings and were left out."

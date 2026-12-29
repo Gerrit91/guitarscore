@@ -10,9 +10,14 @@ journal, undo history starts at that snapshot. A clean cut after the most
 recent snapshot can still lose later edits without a detectable partial line.
 Recovery skips an inaccessible lock and leaves the folder for a later start.
 
-**MusicXML (2026-12-29).** A part with a change of transposition after notes
-have sounded must be split into separate parts before import. At most four
+**MusicXML (2026-12-29).** A part that changes to an instrument in another key
+sounds right, but all of it is written for the first instrument, and chord names
+after the change stay as the file writes them. At most four
 sounding voices per staff and measure are kept. Extra notes count as dropped.
+
+**Bars pasted at the start of a song (2026-12-29).** A song starts with the
+mixer's volume and pan. Bars pasted before the first one whose volume or pan is
+moving already therefore begin at the mixer's value, not at the copied one.
 
 **Batch conversion (2026-12-29).** Existing output names, including dangling
 symlinks, are skipped. A concurrent change between the check and the write

@@ -372,13 +372,31 @@ fn a_fifth_sounding_voice_is_counted_in_the_preview_and_the_song() {
     );
 }
 
+/// A clarinet in B flat goes on in A: every note sounds as its own instrument plays it, and
+/// the part is written for the first one.
 #[test]
-fn changing_transposition_cannot_retune_earlier_notes() {
-    let note = "<note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration></note>";
-    let shift = "<attributes><transpose><chromatic>-2</chromatic></transpose></attributes>";
-    let measures = format!("<measure>{note}</measure><measure>{shift}{note}</measure>");
-    let error = MidiImport::read(&score(&[("", &measures)])).err().unwrap();
-    assert!(error.to_string().contains("transposition"), "{error}");
+fn a_change_of_instrument_keeps_what_every_note_sounds() {
+    let bar = |fifths: i8, chromatic: i8, step: &str| {
+        format!(
+            "<measure><attributes><key><fifths>{fifths}</fifths></key>\
+             <transpose><chromatic>{chromatic}</chromatic></transpose></attributes>{}</measure>",
+            pitched(step, 4, "")
+        )
+    };
+    // A concert C major throughout: read in D major, then in E flat major.
+    let measures = bar(2, -2, "D") + &bar(-3, -3, "E") + &bar(2, -2, "A");
+    let song = import(&score(&[("", &measures)]));
+    let track = song.track(TrackIndex::new(0)).unwrap();
+    let mut pitches = Vec::new();
+    for bar in 0..3 {
+        let bar = MeasureIndex::new(bar);
+        let voice = track.measure(bar).unwrap().voices().next().unwrap();
+        assert_eq!(song.key_signature(bar).unwrap().key, 0);
+        let note = voice.beats().next().unwrap().notes().next().unwrap();
+        pitches.push(track.written_pitch(&note).unwrap().get());
+    }
+    assert_eq!(pitches, [60, 61, 67]);
+    assert!(song.notes().any(|line| line.contains("another key")));
 }
 
 #[test]

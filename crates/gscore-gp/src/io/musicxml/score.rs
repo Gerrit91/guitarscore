@@ -99,6 +99,8 @@ pub(super) struct Part {
     pub(super) percussion: bool,
     /// The semitones it sounds above what is written.
     pub(super) transpose: i16,
+    /// Later notes were written for an instrument in another key.
+    pub(super) rewritten: bool,
     /// The octaves its first clef moves the notes (−1 for the G clef with an 8 below it).
     pub(super) clef_octave: Option<i16>,
     pub(super) staves: Vec<Staff>,
@@ -193,7 +195,7 @@ impl Score {
             let head = heads.iter().find(|head| head.attribute("id") == id);
             let mut reader = Reader::new(&mut score, head.copied(), own);
             for (index, bar) in bars.into_iter().enumerate() {
-                reader.bar(index, bar)?;
+                reader.bar(index, bar);
             }
             let part = reader.finish();
             score.parts.push(part);
@@ -378,8 +380,11 @@ struct Reader<'a> {
     marks: Marks,
     /// Divisions of a quarter note.
     divisions: i64,
-    /// Once notes use the part's transposition it cannot change retroactively.
+    /// Whether the part has notes: they keep the transposition they were read with.
     has_notes: bool,
+    /// Semitones from a pitch read here to the one the part's own transposition writes:
+    /// not 0 once the player has changed to an instrument in another key.
+    shift: i16,
     clefs: Vec<Option<MeasureClef>>,
     ending: u8,
     /// How many bars a repeated bar's sign repeats, and how many bars have it so far.
@@ -422,6 +427,7 @@ impl<'a> Reader<'a> {
             marks: Marks::default(),
             divisions: 1,
             has_notes: false,
+            shift: 0,
             clefs: Vec::new(),
             ending: 0,
             simile: None,
@@ -456,7 +462,7 @@ impl<'a> Reader<'a> {
         bars.get_mut(index)
     }
 
-    fn bar(&mut self, index: usize, bar: &'a Element) -> GpResult<()> {
+    fn bar(&mut self, index: usize, bar: &'a Element) {
         let mut at = 0_i64;
         // Where the last note started: the others of its chord do, too.
         let mut struck = 0_i64;
@@ -468,11 +474,7 @@ impl<'a> Reader<'a> {
         for element in &bar.children {
             match element.name.as_str() {
                 "attributes" => {
-                    let before = self.part.transpose;
                     self.attributes(index, at, element);
-                    if self.has_notes && before != self.part.transpose {
-                        return Err("MusicXML: changing transposition within a part is unsupported. Split the instruments into separate parts.".into());
-                    }
                 }
                 "note" => {
                     let chord = element.has("chord");
@@ -548,7 +550,6 @@ impl<'a> Reader<'a> {
                 bar.clef = bar.clef.take().or(clef);
             }
         }
-        Ok(())
     }
 
     fn attributes(&mut self, index: usize, at: i64, attributes: &Element) {
@@ -565,7 +566,15 @@ impl<'a> Reader<'a> {
             let chromatic = transpose.number::<f64>("chromatic").unwrap_or(0.0);
             let chromatic = (-24..=24_i16).find(|own| (f64::from(*own) - chromatic).abs() < 0.5);
             let semitones = octaves.clamp(-4, 4).saturating_mul(12);
-            self.part.transpose = semitones.saturating_add(chromatic.unwrap_or(0));
+            let transpose = semitones.saturating_add(chromatic.unwrap_or(0));
+            if self.has_notes {
+                // A track has one transposition: what follows is written for the first
+                // instrument, and sounds as the new one does.
+                self.shift = transpose.saturating_sub(self.part.transpose);
+                self.part.rewritten |= self.shift != 0 && !self.part.percussion;
+            } else {
+                self.part.transpose = transpose;
+            }
         }
         for clef in attributes.all("clef") {
             self.clef(index, at, clef);
@@ -594,7 +603,10 @@ impl<'a> Reader<'a> {
         {
             self.score.key_part = (!sounding).then_some(own_index);
             bar.key = Some(KeySignature {
-                key: key.number::<i8>("fifths").unwrap_or(0).clamp(-7, 7),
+                key: key_shifted(
+                    key.number::<i8>("fifths").unwrap_or(0).clamp(-7, 7),
+                    i32::from(self.shift),
+                ),
                 is_minor: key.text("mode") == "minor",
             });
         }
@@ -684,7 +696,8 @@ impl<'a> Reader<'a> {
         } else if let Some(pitch) = element.child("pitch") {
             let alter = pitch.number("alter").unwrap_or(0.0);
             let octave = pitch.number("octave").unwrap_or(4);
-            note::pitch_of(pitch.text("step"), alter, octave)
+            let read = note::pitch_of(pitch.text("step"), alter, octave);
+            read.map(|pitch| pitch.saturating_add(self.shift))
         } else {
             let id = element.child("instrument");
             let id = id.map_or("", |instrument| instrument.attribute("id"));
@@ -699,7 +712,9 @@ impl<'a> Reader<'a> {
         self.has_notes |= !rest;
         let (own, percussion) = (self.own, self.part.percussion);
         let (mut own_note, own_beat) = note::read(element, read.unwrap_or(0), percussion, own);
-        own_note.spelled = element.child("pitch").and_then(note::spelled);
+        // Another instrument's spelling is not the one of the pitch written now.
+        let pitch = element.child("pitch").filter(|_| self.shift == 0);
+        own_note.spelled = pitch.and_then(note::spelled);
         let voice = element.text("voice");
         let voice = (voice.parse().unwrap_or(1), voice.to_owned());
         let Some(bar) = self.staff_bar(staff_of(element), index) else {
