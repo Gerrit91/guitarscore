@@ -4,7 +4,7 @@ use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use gscore_edit::{Recorded, TabEditor};
+use gscore_edit::{Command, Recorded, TabEditor};
 use gscore_io::{FileFormat, detect_format, import_guitar_pro_from_bytes};
 use gscore_model::{Song, TrackIndex};
 use gscore_sound_state::state::for_editing;
@@ -25,8 +25,13 @@ pub struct FoundSession {
     pub dir: PathBuf,
     /// The file the document came from, if it had one.
     pub source: Option<PathBuf>,
-    /// Edits since the document was opened or last saved.
+    /// Journal entries since the document was opened or last saved: every step of a drag, and
+    /// each undo and redo.
     pub edits: usize,
+    /// How many undo steps the document is away from where it was opened or last saved, as
+    /// the user's own change history counts them. 0 when they are not known (a damaged
+    /// journal), or when every change was undone again.
+    pub changes: usize,
     /// When the journal was last written.
     pub modified: Option<SystemTime>,
 }
@@ -103,8 +108,15 @@ pub fn find_sessions(root: &Path) -> Vec<FoundSession> {
                     return None;
                 }
             };
-            let edits =
-                edits_since_save(&entries).max(snapshot_beyond(&dir, entries.len(), damaged));
+            let since_save = edits_since_save(&entries);
+            let beyond = snapshot_beyond(&dir, entries.len(), damaged);
+            let edits = since_save.max(beyond);
+            let changes = if beyond > 0 {
+                0
+            } else {
+                let first = entries.len().saturating_sub(since_save);
+                undo_steps(entries.get(first..).unwrap_or_default())
+            };
             if edits == 0 {
                 let _ = std::fs::remove_dir_all(&dir);
                 return None;
@@ -116,6 +128,7 @@ pub fn find_sessions(root: &Path) -> Vec<FoundSession> {
                 source: read_source(&dir),
                 dir,
                 edits,
+                changes,
                 modified,
             })
         })
@@ -308,6 +321,34 @@ fn edits_since_save(entries: &[String]) -> usize {
         .count()
 }
 
+/// How many undo steps lie between the song before `entries` and the song after them: the
+/// steps undone there that were made before, and those made since that still stand. The parts
+/// of one drag are one step.
+fn undo_steps(entries: &[String]) -> usize {
+    // Steps on the undo history more than before the entries, and the fewest there were when
+    // something was edited: from there on it is another song.
+    let (mut now, mut fork) = (0_i64, 0_i64);
+    for entry in entries {
+        match Recorded::parse(entry) {
+            Ok(Some(entry)) => match entry.command {
+                Command::Undo => now = now.saturating_sub(1),
+                Command::Redo => now = now.saturating_add(1),
+                // The rest of a drag; the first of these entries may be one, too.
+                _ if entry.merged && now > fork => {}
+                _ => {
+                    fork = fork.min(now);
+                    now = now.saturating_add(1);
+                }
+            },
+            // Nothing after it is replayed either.
+            _ => break,
+        }
+    }
+    let common = fork.min(now);
+    let steps = now.saturating_sub(common).saturating_sub(common);
+    usize::try_from(steps).unwrap_or(0)
+}
+
 /// The recorded place, if there is one of a sane size in UTF-8.
 fn read_place(dir: &Path) -> Option<String> {
     let bytes = std::fs::read(dir.join(PLACE)).ok()?;
@@ -380,4 +421,34 @@ fn format_of_name(path: &Path) -> Option<FileFormat> {
     ]
     .into_iter()
     .find(|format| format.extension() == extension)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::undo_steps;
+
+    /// The number the user is told is the one of their change history: a drag is one change
+    /// however many steps it was written in, and undone changes are none.
+    #[test]
+    fn a_drag_is_one_change_and_an_undone_one_none() {
+        let count = |entries: &[&str]| {
+            let entries: Vec<String> = entries.iter().map(|entry| (*entry).to_owned()).collect();
+            undo_steps(&entries)
+        };
+        let (edit, part) = (
+            "set_track_volume track=1 volume=20",
+            "merge set_track_volume track=1 volume=21",
+        );
+        assert_eq!(count(&[]), 0);
+        assert_eq!(count(&[edit]), 1);
+        assert_eq!(count(&[edit, part, part, part, edit, part]), 2);
+        assert_eq!(count(&[edit, edit, "undo"]), 1);
+        assert_eq!(count(&[edit, edit, "undo", "redo"]), 2);
+        assert_eq!(count(&[edit, "undo"]), 0);
+        // What was undone was made before the last save.
+        assert_eq!(count(&["undo", "undo"]), 2);
+        assert_eq!(count(&["undo", "redo"]), 0);
+        assert_eq!(count(&["undo", edit, part]), 2);
+        assert_eq!(count(&["undo", "undo", edit, "undo"]), 2);
+    }
 }

@@ -143,7 +143,10 @@ fn restore_reports_an_incomplete_record_after_the_last_edit() {
     let app = harness.state();
     assert!(differences(&edited, app.document().unwrap().song()).is_empty());
     let status = app.status().unwrap();
-    assert!(status.contains("1 could not be recovered"), "{status}");
+    assert!(
+        status.contains("the last ones could not be recovered"),
+        "{status}"
+    );
 }
 
 #[test]
@@ -211,7 +214,7 @@ fn a_crashed_document_is_restored_with_its_edits_and_undo() {
     assert!(differences(&edited, document.song()).is_empty());
     assert!(document.is_dirty(), "recovered edits are not saved yet");
     assert!(
-        app.status().unwrap().contains("Recovered 1 edit"),
+        app.status().unwrap().contains("Recovered 1 change,"),
         "{:?}",
         app.status()
     );
