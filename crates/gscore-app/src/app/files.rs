@@ -742,6 +742,7 @@ impl GuitarScoreApp {
         match format {
             ExportFormat::Pdf => self.start_pdf_export(path, ctx),
             ExportFormat::Png => self.start_png_export(path, ctx),
+            ExportFormat::Svg => self.start_svg_export(path, ctx),
             ExportFormat::Ascii => {
                 let Some(tab) = self.tabs.get(self.active) else {
                     return;
@@ -821,6 +822,18 @@ impl GuitarScoreApp {
         let song = tab.document.song().clone();
         let score = self.printed_score(tab, &song.page_setup());
         if let Err(error) = self.tasks.export_png(song, score, path, ctx) {
+            self.notice = Some(error);
+        }
+    }
+
+    /// Exports the pages the PDF would have as SVG images, one file each.
+    fn start_svg_export(&mut self, path: PathBuf, ctx: &egui::Context) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let song = tab.document.song().clone();
+        let score = self.printed_score(tab, &song.page_setup());
+        if let Err(error) = self.tasks.export_svg(song, score, path, ctx) {
             self.notice = Some(error);
         }
     }

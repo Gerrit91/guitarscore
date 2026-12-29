@@ -14,7 +14,7 @@ here. So what changes how a file is read or written waits for files saved from G
 The first four are described for another agent in `m35-handoff-small-topics.md`.
 
 - [x] **Pinned recent files**: a file kept at the top of the list.
-- [ ] **SVG from the app**, an image per page as with PNG.
+- [x] **SVG from the app**, an image per page as with PNG.
 - [ ] **Visual metronome**: the beat is seen, also with the click muted. Gentler here than in Guitar
   Pro: the toolbar's icon blinks softly, nothing flashes over the score (maintainer, 2026-12-29).
 - [ ] **Fixed tempo**: the song at one tempo, whatever its tempo changes say. We have speed in

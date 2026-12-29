@@ -13211,3 +13211,11 @@ batch so one undo restores the selection's marks.
 - Pinned songs are kept apart (up to 20), do not count towards the 20 recent files, stay on
   "Clear recent files" and stay in the browser's list when the copy is gone. The settings
   file merges them like the recent list; a file from before has none.
+
+## 2026-12-29 — SVG images from the app
+
+- `Layout::page_to_svg` (and `svg::page_to_svg`) writes one page as an SVG document with
+  that page's size in millimetres and only its own operations; `to_svg` is unchanged.
+- File › Export › Images (SVG), also in the command palette, writes one `.svg` per page
+  (`song-1.svg`, ...), asking about overwriting and reporting as PNG does, and downloads
+  each page in the browser as PNG does.

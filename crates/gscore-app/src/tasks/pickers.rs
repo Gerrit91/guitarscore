@@ -247,9 +247,12 @@ impl Tasks {
             })
         };
         // A page an image: several files, which the dialog cannot name. They download.
-        let asked = (format != crate::export::ExportFormat::Png)
-            .then(|| crate::browser_save::ask(&name, format.extension(), format.label()))
-            .flatten();
+        let asked = (!matches!(
+            format,
+            crate::export::ExportFormat::Png | crate::export::ExportFormat::Svg
+        ))
+        .then(|| crate::browser_save::ask(&name, format.extension(), format.label()))
+        .flatten();
         let Some(promise) = asked else {
             self.deliver(
                 Event::PickedExport {

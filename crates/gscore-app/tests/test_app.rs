@@ -241,6 +241,27 @@ fn command_palette_filters_and_runs_a_window_action_without_a_song() {
 }
 
 #[test]
+fn svg_export_is_in_the_file_menu_and_the_command_palette() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Export").click();
+    harness.run();
+    harness.get_by_label("Images (SVG)");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness
+        .get_by_label("Command palette… Ctrl+Shift+P")
+        .click();
+    harness.run();
+    harness.event(egui::Event::Text("svg".into()));
+    harness.run();
+    harness.get_by_label("File: Export Images (SVG)…");
+}
+
+#[test]
 fn the_empty_workspace_matches_its_snapshot() {
     let _gpu = common::lock_gpu();
     let settings = Settings {

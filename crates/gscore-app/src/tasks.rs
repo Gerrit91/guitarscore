@@ -1474,6 +1474,19 @@ impl Tasks {
         })
     }
 
+    /// Like [`Self::export_png`], the pages as SVG images (`song-1.svg`, `song-2.svg`, ...).
+    pub(crate) fn export_svg(
+        &mut self,
+        song: Song,
+        score: PrintedScore,
+        path: PathBuf,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("SVG export", ctx, move || {
+            Event::Exported(export_svg(&song, &score, &path))
+        })
+    }
+
     /// Asks `system` for its printers in the background, for the print window `dialog`.
     pub(crate) fn find_printers(
         &mut self,
@@ -2030,9 +2043,13 @@ fn page_file(path: &std::path::Path, page: usize, pages: usize) -> PathBuf {
     let stem = path
         .file_stem()
         .map_or_else(|| "page".into(), |stem| stem.to_string_lossy());
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or("png");
     let digits = pages.to_string().len();
     let number = page.saturating_add(1);
-    path.with_file_name(format!("{stem}-{number:0digits$}.png"))
+    path.with_file_name(format!("{stem}-{number:0digits$}.{extension}"))
 }
 
 /// The work of [`Tasks::export_png`]: the status message, or why it failed.
@@ -2074,6 +2091,47 @@ fn export_png(song: &Song, score: &PrintedScore, path: &std::path::Path) -> Resu
             file_name(
                 &page_file(path, pages.saturating_sub(1), pages),
                 "export.png"
+            )
+        ),
+    })
+}
+
+/// The work of [`Tasks::export_svg`]: the status message, or why it failed.
+fn export_svg(song: &Song, score: &PrintedScore, path: &std::path::Path) -> Result<String, String> {
+    let layout = printed_layout(song, score)?;
+    let pages = layout.pages.len();
+    // Only the first file was asked about in the save dialog: never overwrite the others.
+    #[cfg(not(target_arch = "wasm32"))]
+    if pages > 1
+        && let Some(taken) = (0..pages)
+            .map(|page| page_file(path, page, pages))
+            .find(|file| file.exists())
+    {
+        return Err(format!(
+            "{} exists already; choose another name",
+            file_name(&taken, "the file")
+        ));
+    }
+    for page in 0..pages {
+        let svg = layout
+            .page_to_svg(
+                page,
+                &gscore_layout::Theme::LIGHT,
+                score.options.staff_space_mm,
+                score.music,
+            )
+            .map_err(|e| e.to_string())?;
+        write_export(&page_file(path, page, pages), svg.as_bytes())?;
+    }
+    let first = file_name(&page_file(path, 0, pages), "export.svg");
+    Ok(match pages {
+        0 => return Err("the score has no pages".to_owned()),
+        1 => format!("Exported {first}"),
+        _ => format!(
+            "Exported {pages} pages, {first} to {}",
+            file_name(
+                &page_file(path, pages.saturating_sub(1), pages),
+                "export.svg"
             )
         ),
     })
@@ -2763,11 +2821,72 @@ mod tests {
     }
 
     #[test]
+    fn an_svg_export_writes_a_file_per_page_with_only_that_page() {
+        let dir = std::env::temp_dir().join(format!("gscore-svg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let score = |song: &Song| PrintedScore {
+            tracks: vec![0],
+            options: gscore_layout::LayoutOptions::default()
+                .with_page_setup(&song.page_setup())
+                .on_pages(),
+            music: gscore_layout::MusicFontChoice::Bravura,
+        };
+        let long = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 200).unwrap();
+        let path = dir.join("long.svg");
+        let message = export_svg(&long, &score(&long), &path).unwrap();
+        let layout = printed_layout(&long, &score(&long)).unwrap();
+        let pages = layout.pages.len();
+        assert!(pages > 1, "{pages}");
+        assert!(message.contains("pages"), "{message}");
+        assert!(!path.exists());
+        let mm = |value: f32| {
+            let text = format!("{value:.2}");
+            text.trim_end_matches('0').trim_end_matches('.').to_owned()
+        };
+        for (index, page) in layout.pages.iter().enumerate() {
+            let file = dir.join(format!(
+                "long-{:0width$}.svg",
+                index + 1,
+                width = pages.to_string().len()
+            ));
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.starts_with("<svg "), "{file:?}");
+            let width = format!(
+                "width=\"{}mm\"",
+                mm(page.width * score(&long).options.staff_space_mm)
+            );
+            let height = format!(
+                "height=\"{}mm\"",
+                mm(page.height * score(&long).options.staff_space_mm)
+            );
+            assert!(text.contains(&width), "{file:?}: {width}");
+            assert!(text.contains(&height), "{file:?}: {height}");
+            assert!(text.contains(&format!("Page {}/", index + 1)), "{file:?}");
+            for other in 0..pages {
+                if other != index {
+                    assert!(
+                        !text.contains(&format!("Page {}/", other + 1)),
+                        "{file:?} has page {}",
+                        other + 1
+                    );
+                }
+            }
+        }
+        // The save dialog could not ask about the later files.
+        let error = export_svg(&long, &score(&long), &path).unwrap_err();
+        assert!(error.contains("long-1.svg exists already"), "{error}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn page_files_sort_by_their_number() {
         let file = |page, pages| page_file(std::path::Path::new("a/song.png"), page, pages);
         assert_eq!(file(0, 1), PathBuf::from("a/song.png"));
         assert_eq!(file(0, 12), PathBuf::from("a/song-01.png"));
         assert_eq!(file(11, 12), PathBuf::from("a/song-12.png"));
+        let svg = |page, pages| page_file(std::path::Path::new("a/song.svg"), page, pages);
+        assert_eq!(svg(0, 1), PathBuf::from("a/song.svg"));
+        assert_eq!(svg(1, 2), PathBuf::from("a/song-2.svg"));
     }
 
     #[test]
