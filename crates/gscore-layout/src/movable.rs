@@ -20,7 +20,7 @@ use crate::score_mark::{ScoreMark, ScoreMarkKind};
 const NEAR: f32 = 0.05;
 
 /// How far a mark can be moved, in staff spaces: across from where the layout puts it, and up
-/// or down from there or from its staff's outer lines, so it can go to the staff's other side.
+/// or down from there or from the outer lines of its staves, so it can go to their other side.
 /// Enough to get out of another mark's way, and it still belongs to its beat.
 const REACH: (f32, f32) = (5.0, 6.0);
 
@@ -120,10 +120,13 @@ fn across(area: &Rect, bar: &MeasurePlace) -> (f32, f32) {
     (left, right)
 }
 
-/// How far up and down from `edge` a mark can go that the layout puts at `home`: beyond both
-/// sides of its staff, the one `edge` is of.
-fn down(home: f32, edge: f32, system: &SystemPlace) -> (f32, f32) {
-    let (top, end) = if edge > system.tab_top - NEAR {
+/// How far up and down from `edge` a mark can go that the layout puts at `home`. A note's mark
+/// can go beyond both sides of its staff, the one `edge` is of; a beat's (a dynamic, a text, a
+/// chord diagram) stands for the notation and the tab alike, and can go beyond both.
+fn down(kind: MarkKind, home: f32, edge: f32, system: &SystemPlace) -> (f32, f32) {
+    let (top, end) = if !BeatMark::of_note(kind) {
+        (system.top, system.tab_bottom())
+    } else if edge > system.tab_top - NEAR {
         (system.tab_top, system.tab_bottom())
     } else {
         (system.top, system.top + crate::notation::staff().height())
@@ -199,7 +202,7 @@ pub(crate) fn place<'a>(
                 at,
                 mark,
                 across: across(&area, bar),
-                down: down(bottom(&area) - tag.edge, tag.edge, system),
+                down: down(tag.kind, bottom(&area) - tag.edge, tag.edge, system),
             });
         }
     }

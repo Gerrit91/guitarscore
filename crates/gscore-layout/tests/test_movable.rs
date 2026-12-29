@@ -6,7 +6,9 @@ mod common;
 
 use common::{TESTDATA, layout, open};
 use gscore_layout::{ColorToken, DrawOp, Layout, MovableMark};
-use gscore_model::{MarkKind, MarkPlace, MeasureIndex, ScaleScope, SystemBreak, TrackIndex};
+use gscore_model::{
+    BeatMark, MarkKind, MarkPlace, MeasureIndex, ScaleScope, SystemBreak, TrackIndex,
+};
 
 fn holds(mark: &MovableMark, at: gscore_layout::Point) -> bool {
     let rect = mark.rect;
@@ -188,26 +190,33 @@ fn a_moved_mark_never_leaves_its_bar() {
     assert!(tried > 100 && kept_in > 20, "{tried} {kept_in}");
 }
 
-/// Every mark can go above and below its own staff.
+/// A note's mark can go above and below its own staff, a beat's above and below them all.
 #[test]
-fn a_mark_reaches_both_sides_of_its_staff() {
-    let song = open("basic/ornaments.gp5");
-    let page = layout(&song, 0);
-    let mut tab = 0;
-    for mark in &page.movable {
-        let places = page.staff_places(mark.at.track, mark.at.staff).unwrap();
-        let line = places.measure(mark.at.measure).unwrap().system;
-        let system = places.systems.get(line).unwrap();
-        let (first, last) = (mark.origin.y + mark.down.0, mark.origin.y + mark.down.1);
-        if mark.origin.y >= system.tab_top {
-            tab += 1;
-            assert!(first < system.tab_top - 5.0, "{mark:?}");
-            assert!(last > system.tab_bottom() + 5.0, "{mark:?}");
-        } else {
-            assert!(first < system.top - 5.0, "{mark:?}");
-            assert!(last > system.top + 9.0, "{mark:?}");
+fn a_mark_reaches_both_sides_of_its_staves() {
+    let mut kinds = std::collections::BTreeSet::new();
+    for path in TESTDATA {
+        let song = open(path);
+        for track in 0..song.track_count() {
+            let page = layout(&song, track);
+            for mark in &page.movable {
+                let places = page.staff_places(mark.at.track, mark.at.staff).unwrap();
+                let line = places.measure(mark.at.measure).unwrap().system;
+                let system = places.systems.get(line).unwrap();
+                let first = mark.origin.y + mark.down.0;
+                let last = mark.origin.y + mark.down.1;
+                let (top, end) = if !BeatMark::of_note(mark.mark.kind) {
+                    (system.top, system.tab_bottom())
+                } else if mark.origin.y > system.tab_top - 0.05 {
+                    (system.tab_top, system.tab_bottom())
+                } else {
+                    (system.top, system.top + 4.0)
+                };
+                assert!(first < top - 5.9, "{path} {mark:?}");
+                assert!(last > end + 5.9, "{path} {mark:?}");
+                kinds.insert((mark.mark.kind, system.tab_top - system.top > 1.0));
+            }
         }
-        assert!(last - first < 26.0, "{mark:?}");
     }
-    assert!(tab > 0 && tab < page.movable.len());
+    assert!(kinds.contains(&(MarkKind::Dynamic, true)), "{kinds:?}");
+    assert!(kinds.contains(&(MarkKind::HammerTab, true)), "{kinds:?}");
 }

@@ -13109,7 +13109,7 @@ batch so one undo restores the selection's marks.
   beats and marks of the whole song in one undo step.
 - Every mark that can be moved has a thin frame in design mode. It stays within 5 staff spaces
   across of where the layout puts it and inside its own bar, and up or down within 6 of there or
-  of its staff's outer lines, so it can go to the staff's other side. The bar is checked
+  of the outer lines of its staff (a dynamic, text or chord diagram: of all its track's staves). The bar is checked
   when the page is drawn: a mark put over a line's clef would otherwise lie in the bar before once
   the lines break differently. The song keeps the place given.
 - Undoing an edit made away from the cursor (design mode, mixer, texts) leaves the cursor alone;
