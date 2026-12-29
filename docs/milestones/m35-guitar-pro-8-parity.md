@@ -19,8 +19,8 @@ The first four are described for another agent in `m35-handoff-small-topics.md`.
   Pro: the toolbar's button lights up on the beat, nothing flashes over the score (maintainer, 2026-12-29).
 - [x] **Fixed tempo**: the song at one tempo, whatever its tempo changes say. We have speed in
   percent.
-- [ ] **Selection edges to drag**: a selection made longer or shorter by its ends. After the layout
-  arranger (M34), which changes the same code.
+- [x] **Selection edges to drag**: a selection made longer or shorter by its ends, by beats or by
+  whole bars, as it was selected.
 - [ ] **PNG of a selection.** After M34 too. Transparent pages: the command line has them
   (`gscore-cli render --transparent --dpi N`), the app not.
 - [ ] **Sounds previewed on hover while playing**: a preset heard before it is chosen. Small to

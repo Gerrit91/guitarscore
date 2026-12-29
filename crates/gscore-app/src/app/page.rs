@@ -734,8 +734,22 @@ impl GuitarScoreApp {
                 let to_layout = |pos: egui::Pos2| arrangement.layout_point((pos - origin) / scale);
                 let mut notes_area: Option<Rect> = None;
                 // The selection: one solid band per system line it touches.
+                // Where its ends can be dragged, on the screen.
+                let mut edges: Vec<SelectionEdge> = Vec::new();
                 if let Some(selection) = shown_selection {
-                    let bands = layout_selection_bands(&layout, document.shown_song(), selection);
+                    let staves = staff_selection_bands(&layout, document.shown_song(), selection);
+                    if !practice && !design_mode {
+                        for bands in &staves {
+                            edges.extend(selection_edges(bands, |band| {
+                                let band = arrangement.rect(band);
+                                Rect::from_min_size(
+                                    origin + Vec2::new(band.origin.x, band.origin.y) * scale,
+                                    Vec2::new(band.width, band.height) * scale,
+                                )
+                            }));
+                        }
+                    }
+                    let bands: Vec<gscore_layout::Rect> = staves.into_iter().flatten().collect();
                     let count = bands.len();
                     for (index, band) in bands.into_iter().enumerate() {
                         let band = arrangement.rect(band);
@@ -1148,6 +1162,34 @@ impl GuitarScoreApp {
                             });
                         });
                 }
+                // An end of the selection under the pointer: it shows as a line, and a drag
+                // moves that end alone.
+                let plain = ui.input(|input| !input.modifiers.any());
+                if response.drag_started() && plain {
+                    let press = ui.input(|input| input.pointer.press_origin());
+                    tab.drag_edge = press
+                        .and_then(|pos| edge_at(&edges, pos))
+                        .zip(shown_selection)
+                        .map(|(edge, selection)| held_at_other_end(selection, edge.start));
+                }
+                let hovered = response.hover_pos().and_then(|pos| edge_at(&edges, pos));
+                if tab.drag_edge.is_some() {
+                    ui.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                } else if let Some(edge) = hovered.filter(|_| plain && !response.dragged()) {
+                    ui.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                    let stroke = egui::Stroke::new(2.5, canvas::color(theme.selection));
+                    painter.vline(edge.x, edge.y, stroke);
+                }
+                if let Some(held) = tab.drag_edge
+                    && response.dragged()
+                    && let Some(pos) = response.interact_pointer_pos()
+                    && let Some((selection, focus)) =
+                        dragged_to(held, &layout, document.editor().cursor(), to_layout(pos))
+                {
+                    document.editor_mut().set_selection(Some(selection));
+                    document.editor_mut().set_cursor(focus);
+                    tab.selection = measure_selection(selection);
+                }
                 // A drag selects beats of the voice it started in, across bar lines and system
                 // lines; the cursor follows the drag so the keyboard can go on from there. In
                 // the design mode the drag edits the layout instead. With Shift held the press
@@ -1155,6 +1197,7 @@ impl GuitarScoreApp {
                 // click that moves a few points must behave as one that does not.
                 if !designing
                     && !practice
+                    && tab.drag_edge.is_none()
                     && response.drag_started()
                     && let Some((track, hit)) = hit
                 {
@@ -1227,6 +1270,7 @@ impl GuitarScoreApp {
                 }
                 if response.drag_stopped() {
                     tab.drag_anchor = None;
+                    tab.drag_edge = None;
                 }
                 if practice {
                     let bar = response
@@ -1732,31 +1776,152 @@ pub(super) fn line_spot(
     })
 }
 
-/// The selection's highlight over a laid-out score. A beat selection follows its track's
-/// places (also when several tracks are shown); a measure selection covers every shown
-/// track's staves.
-fn layout_selection_bands(
+/// How near the pointer must be to an end of the selection to take hold of it, in points.
+const EDGE_REACH: f32 = 5.0;
+
+/// An end of the selection on the screen: a line at `x`, as high as its staff's band.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SelectionEdge {
+    /// Its first beat's side, else its last one's.
+    start: bool,
+    x: f32,
+    y: egui::Rangef,
+}
+
+/// The ends of a selection whose highlight on one staff is `bands`, in reading order.
+fn selection_edges(
+    bands: &[gscore_layout::Rect],
+    to_screen: impl Fn(gscore_layout::Rect) -> Rect,
+) -> Vec<SelectionEdge> {
+    let edge = |band: &gscore_layout::Rect, start: bool| {
+        let rect = to_screen(*band);
+        SelectionEdge {
+            start,
+            x: if start { rect.left() } else { rect.right() },
+            y: rect.y_range(),
+        }
+    };
+    let first = bands.first().map(|band| edge(band, true));
+    let last = bands.last().map(|band| edge(band, false));
+    first.into_iter().chain(last).collect()
+}
+
+/// The end of the selection at `pos`: the nearer one where both are in reach.
+fn edge_at(edges: &[SelectionEdge], pos: egui::Pos2) -> Option<SelectionEdge> {
+    let away = |edge: &SelectionEdge| (edge.x - pos.x).abs();
+    edges
+        .iter()
+        .filter(|edge| edge.y.contains(pos.y) && away(edge) <= EDGE_REACH)
+        .min_by(|a, b| away(a).total_cmp(&away(b)))
+        .copied()
+}
+
+/// `selection` with its anchor at the end that stays while its `start` (or its end) is dragged.
+fn held_at_other_end(selection: Selection, start: bool) -> Selection {
+    fn ends<T: Ord + Copy>(a: T, b: T, start: bool) -> (T, T) {
+        let (first, last) = (a.min(b), a.max(b));
+        if start { (last, first) } else { (first, last) }
+    }
+    match selection {
+        Selection::Beats {
+            track,
+            staff,
+            voice,
+            anchor,
+            focus,
+        } => {
+            let (anchor, focus) = ends(anchor, focus, start);
+            Selection::Beats {
+                track,
+                staff,
+                voice,
+                anchor,
+                focus,
+            }
+        }
+        Selection::Measures {
+            anchor,
+            focus,
+            track,
+        } => {
+            let (anchor, focus) = ends(anchor, focus, start);
+            Selection::Measures {
+                anchor,
+                focus,
+                track,
+            }
+        }
+    }
+}
+
+/// `held` with its free end at the layout `point`, and the cursor there: by beats of its voice
+/// or by whole bars, as it was selected. Past the other end it grows to that side.
+fn dragged_to(
+    held: Selection,
+    layout: &Layout,
+    cursor: Cursor,
+    point: Point,
+) -> Option<(Selection, Cursor)> {
+    match held {
+        Selection::Beats {
+            track,
+            staff,
+            voice,
+            anchor,
+            ..
+        } => {
+            let hit = layout.hit_in_voice_on(point, track, staff, voice)?;
+            let focus = Cursor {
+                staff,
+                track,
+                measure: hit.measure,
+                voice,
+                beat: hit.beat,
+                string: hit.string,
+            };
+            let selection = Selection::Beats {
+                track,
+                staff,
+                voice,
+                anchor,
+                focus: BeatSpot::of(focus),
+            };
+            Some((selection, focus))
+        }
+        Selection::Measures { anchor, track, .. } => {
+            let (_, hit) = layout.hit(point)?;
+            let selection = Selection::Measures {
+                anchor,
+                focus: hit.measure,
+                track,
+            };
+            let focus = Cursor {
+                measure: hit.measure,
+                beat: BeatIndex::new(0),
+                ..cursor
+            };
+            Some((selection, focus))
+        }
+    }
+}
+
+/// The selection's highlight on the page, staff by staff (see [`selection_bands`]).
+fn staff_selection_bands(
     layout: &Layout,
     song: &Song,
     selection: Selection,
-) -> Vec<gscore_layout::Rect> {
+) -> Vec<Vec<gscore_layout::Rect>> {
     match selection {
         Selection::Beats { track, staff, .. } => layout
             .staff_places(track, staff)
             .map(|places| selection_bands(places, song, selection, track))
-            .unwrap_or_default(),
-        Selection::Measures {
-            track: Some(track), ..
-        } => layout
-            .tracks
-            .iter()
-            .filter(|places| places.track == track)
-            .flat_map(|places| selection_bands(&places.places, song, selection, track))
+            .into_iter()
             .collect(),
-        Selection::Measures { track: None, .. } => layout
+        Selection::Measures { track, .. } => layout
             .tracks
             .iter()
-            .flat_map(|track| selection_bands(&track.places, song, selection, track.track))
+            .filter(|places| track.is_none_or(|track| places.track == track))
+            .map(|places| selection_bands(&places.places, song, selection, places.track))
             .collect(),
     }
 }

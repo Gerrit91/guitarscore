@@ -3868,3 +3868,65 @@ fn a_double_click_selects_the_bar_and_a_triple_click_the_track() {
     };
     assert_eq!((track, all), (Some(0), count));
 }
+
+/// The ends of a selection are dragged on their own: a beat selection by beats, a bar
+/// selection by whole bars; the other end stays, also when dragged past it.
+#[test]
+fn the_ends_of_a_selection_are_dragged() {
+    use gscore_edit::Selection;
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let selection = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .editor()
+            .selection()
+            .unwrap()
+    };
+    let spots = |harness: &Harness<'static, GuitarScoreApp>| match selection(harness) {
+        Selection::Beats { anchor, focus, .. } => (anchor.min(focus), anchor.max(focus)),
+        other => panic!("not a beat selection: {other:?}"),
+    };
+    let page = harness.get_by_label("Score page").rect();
+    let at = |dx: f32| egui::pos2(page.left() + dx, page.top() + 300.0);
+    drag_page(&mut harness, at(250.0), at(380.0), Modifiers::NONE);
+    let (first, last) = spots(&harness);
+    // Where its right end is: the last place a press there takes hold of.
+    let held = |harness: &mut Harness<'static, GuitarScoreApp>, from: f32, to: f32| {
+        let mut dx = from;
+        while dx != to {
+            harness.hover_at(at(dx));
+            harness.run_steps(2);
+            if harness.output().platform_output.cursor_icon == egui::CursorIcon::ResizeHorizontal {
+                return dx;
+            }
+            dx += (to - from).signum();
+        }
+        panic!("no end to drag between {from} and {to}");
+    };
+    let right = held(&mut harness, 370.0, 430.0) + 2.0;
+    drag_page(&mut harness, at(right), at(300.0), Modifiers::NONE);
+    let (start, end) = spots(&harness);
+    assert_eq!(start, first, "the other end stays");
+    assert!(end < last, "shorter now");
+    // The left end, dragged past the right one.
+    let left = held(&mut harness, 260.0, 200.0) - 2.0;
+    drag_page(&mut harness, at(left), at(380.0), Modifiers::NONE);
+    assert_eq!(spots(&harness), (end, last));
+    // Whole bars stay whole bars.
+    let measure = |index| MeasureIndex::new(index);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor.set_selection(Some(Selection::Measures {
+        anchor: first.measure,
+        focus: first.measure,
+        track: None,
+    }));
+    harness.run();
+    let right = held(&mut harness, 300.0, page.width()) + 2.0;
+    drag_page(&mut harness, at(right), at(right + 60.0), Modifiers::NONE);
+    let bars = selection(&harness);
+    assert!(matches!(bars, Selection::Measures { track: None, .. }));
+    assert_eq!(bars.first_measure(), first.measure);
+    assert_eq!(bars.last_measure(), measure(first.measure.get() + 1));
+}

@@ -106,6 +106,8 @@ pub(super) struct Tab {
     pub(super) edit_palette: EditPaletteState,
     /// Where a drag on the page started, while selecting beats.
     pub(super) drag_anchor: Option<Cursor>,
+    /// The selection whose end is being dragged; its anchor is the end that stays.
+    pub(super) drag_edge: Option<gscore_edit::Selection>,
     /// Beat hit when opening the menu, even if the cursor stayed in a selection.
     pub(super) menu_beat: Option<BeatPosition>,
     /// Guitar Pro's design mode on the page: the drag in progress between frames.
@@ -355,6 +357,7 @@ impl Tab {
             track_panel: TrackPanelState::default(),
             edit_palette: EditPaletteState::default(),
             drag_anchor: None,
+            drag_edge: None,
             menu_beat: None,
             design: super::design::DesignState::default(),
             palette_anchor: None,
