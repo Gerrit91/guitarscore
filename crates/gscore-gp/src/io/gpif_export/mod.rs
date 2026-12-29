@@ -228,6 +228,10 @@ impl WriteGpifInGpifStringOrder for Song {
             if t_idx == 0 && self.page_setup.concert_tone {
                 xml.push_str(" gsConcertTone=\"true\"");
             }
+            if t_idx == 0 && self.page_setup.line_space != 0 {
+                let percent = self.page_setup.line_space;
+                xml.push_str(&format!(" gsLineSpace=\"{percent}\""));
+            }
             // GuitarScore addition: the most bars per line.
             if let Some(bars) = track.bars_per_system {
                 xml.push_str(&format!(" gsBarsPerSystem=\"{bars}\""));

@@ -1679,14 +1679,22 @@ fn page_setup_arg(args: &mut Args) -> Result<PageSetup, ParseError> {
             })?,
             None => d.tab_voices,
         },
+        first_indent_mm: number_or(args, "first_indent", d.first_indent_mm, mm)?,
+        line_space_percent: number_or(
+            args,
+            "line_space",
+            d.line_space_percent,
+            "a whole percentage",
+        )?,
     };
     setup.check().map_err(|_| {
         bad(
             args.command,
             "width",
             &format!("{}x{}", setup.width_mm, setup.height_mm),
-            "a page of 70 to 1000 mm with margins leaving 40 mm for the music, and a scale \
-             of 50 to 200 %",
+            "a page of 70 to 1000 mm with margins (and the first line's indent, at most \
+             100 mm) leaving 40 mm for the music, a scale of 50 to 200 % and a line space \
+             of 0 to 300 %",
         )
     })?;
     Ok(setup)

@@ -99,7 +99,25 @@ fn page_setup_text(setup: &PageSetup) -> String {
             ""
         },
         tab_voices(setup.tab_voices),
-    )
+    ) + &lines_text(setup)
+}
+
+/// The first line's indent and the space between lines, unless they are as usual.
+fn lines_text(setup: &PageSetup) -> String {
+    let mut said = String::new();
+    if setup.first_indent_mm != 0 {
+        said.push_str(&format!(
+            ", first line indented {} mm",
+            setup.first_indent_mm
+        ));
+    }
+    if setup.line_space_percent != 100 {
+        said.push_str(&format!(
+            ", space between lines {} %",
+            setup.line_space_percent
+        ));
+    }
+    said
 }
 
 /// Where the tab writes each voice's rhythm, unless it is as usual.

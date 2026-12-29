@@ -3,7 +3,7 @@
 //! Kept apart from the column layout in the parent module: this file only positions and
 //! paints, while `measure/mod.rs` decides the widths.
 
-use gscore_model::{BeatIndex, Dynamic, SlideKind, TabRhythm};
+use gscore_model::{BeatIndex, Dynamic, MarkKind, SlideKind, TabRhythm};
 
 use super::effects::LANE_CLEARANCE;
 use super::{
@@ -12,6 +12,7 @@ use super::{
 
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont, mark_voice};
+use crate::movable;
 use crate::notation::{self, BeamPlan, Chord, Head, NotationItem};
 use crate::ornaments::{self, Fret};
 use crate::place::{BeatPlace, MeasurePlace};
@@ -1005,6 +1006,10 @@ impl MeasureLayout {
                     .collect();
                 let from = ops.len();
                 notation::draw_measure(&placed, slash_top, right, true, 0, ctx, ops);
+                // Their places are for the notation and the tab.
+                let drawn = ops.split_off(from);
+                let mark = |op: &DrawOp| matches!(op, DrawOp::Mark(_));
+                ops.extend(drawn.into_iter().filter(|op| !mark(op)));
                 mark_voice(ops, from, Some(voice), ctx);
             }
         }
@@ -1176,6 +1181,7 @@ impl MeasureLayout {
             let (left, right_end) = (middle - half, middle + half);
             // The line runs through the middle of the number's digits.
             let y = baseline - 0.42;
+            let from = ops.len();
             let mut line = |from: (f32, f32), to: (f32, f32)| {
                 ops.push(DrawOp::Line {
                     from: Point::new(from.0, from.1),
@@ -1196,6 +1202,7 @@ impl MeasureLayout {
                 anchor: TextAnchor::Middle,
                 color: ColorToken::Notation,
             });
+            movable::tag(ops, from, MarkKind::TupletTab, None, start, baseline);
         }
     }
 
@@ -1971,6 +1978,7 @@ fn draw_octave(
         top - reach.map_or(1.5, |reach| reach - 0.65)
     };
     let label = octave.label();
+    let drawn = ops.len();
     ops.push(DrawOp::Text {
         text: label.to_owned(),
         at: Point::new(x, y),
@@ -1991,6 +1999,7 @@ fn draw_octave(
             color: ColorToken::Annotation,
         });
     }
+    movable::tag(ops, drawn, MarkKind::Octave, None, x, top);
 }
 
 /// A large cross across a staff for a dead slapped beat, centered on `x`.

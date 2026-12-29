@@ -2,12 +2,13 @@
 //! signs the music jumps to (segno, coda) at the bar's start, what it does at the bar's end
 //! ("Fine", "D.S. al Coda", "To Coda") right-aligned at its end.
 
-use gscore_model::Direction;
+use gscore_model::{Direction, MarkKind};
 
 use super::Placed;
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::glyph::Glyph;
+use crate::movable::tag;
 use crate::score_mark::{ScoreMark, ScoreMarkKind};
 
 /// How much taller the row is than a row of text: the coda sign reaches below its baseline.
@@ -75,6 +76,7 @@ pub(super) fn draw(
     // The targets, left to right from the bar's start.
     let start = placed.left + GAP;
     let mut x = start;
+    let from = ops.len();
     for glyph in directions
         .iter()
         .flat_map(|&direction| target_glyphs(direction))
@@ -90,6 +92,7 @@ pub(super) fn draw(
         bottom = bottom.max(baseline - bbox.y_min * SIGN_SCALE);
         x += (bbox.x_max - bbox.x_min) * SIGN_SCALE + GAP;
     }
+    tag(ops, from, MarkKind::Target, None, start, baseline);
     if x > start {
         clickable.push(ScoreMark::new(
             ScoreMarkKind::Directions { measure },
@@ -103,6 +106,7 @@ pub(super) fn draw(
     // "Fine  D.C. al Fine").
     let end = placed.right - GAP;
     let mut right = end;
+    let from = ops.len();
     for (text, sign) in directions.iter().rev().filter_map(|&d| end_text(d)) {
         if let Some(glyph) = sign {
             let bbox = font.bbox(glyph);
@@ -130,6 +134,7 @@ pub(super) fn draw(
         // runs wider than regular: the estimate is used as it is.
         right -= ctx.fonts.text.width(text, TEXT_SIZE) + TEXT_GAP;
     }
+    tag(ops, from, MarkKind::Jump, None, start, baseline);
     if right < end {
         clickable.push(ScoreMark::new(
             ScoreMarkKind::Directions { measure },

@@ -2,12 +2,13 @@
 //! thin line between them, in a row under all else that belongs to the track. A line held
 //! over the end of a system goes on in the next one.
 
-use gscore_model::PedalSpan;
+use gscore_model::{MarkKind, PedalSpan};
 
 use super::{MeasureMarks, Placed};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point};
 use crate::glyph::Glyph;
+use crate::movable::tag_run;
 
 const SCALE: f32 = 0.8;
 /// How far left of its beat "Ped." starts, and a star ends.
@@ -68,6 +69,7 @@ pub(crate) fn draw(
         x.unwrap_or(placed.content)
     };
     for part in &placed.marks.pedals {
+        let drawn = ops.len();
         let mut sign = |glyph: Glyph, right: bool, x: f32| {
             let bbox = ctx.fonts.music.bbox(glyph);
             let width = (bbox.x_max - bbox.x_min) * SCALE;
@@ -98,5 +100,8 @@ pub(crate) fn draw(
                 color: ColorToken::Notation,
             });
         }
+        let goes_on = (part.down.is_none(), part.up.is_none());
+        let x = part.down.map_or(placed.left, at);
+        tag_run(ops, drawn, MarkKind::Pedal, x, baseline, goes_on);
     }
 }

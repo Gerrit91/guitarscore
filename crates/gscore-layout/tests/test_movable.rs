@@ -139,7 +139,10 @@ fn a_moved_mark_stands_where_it_was_put() {
                 let changed = |op: &(&DrawOp, &DrawOp)| op.0 != op.1;
                 let count = before.ops.iter().zip(&after.ops).filter(changed).count();
                 assert!(count > 0, "{what}");
-                if !matches!(mark.mark.kind, MarkKind::Chord) {
+                // The others are drawn with several lines.
+                let single = matches!(mark.mark.kind, MarkKind::Text | MarkKind::Dynamic);
+                let circled = mark.mark.kind == MarkKind::StringNumber;
+                if single || (BeatMark::of_note(mark.mark.kind) && !circled) {
                     assert!(count <= 2, "{what}: {count} operations moved");
                 }
                 let _ = song
@@ -207,11 +210,18 @@ fn a_moved_mark_never_leaves_its_bar() {
                             panic!("{path}: no bar");
                         };
                         let natural = (mark.usual.x, mark.usual.x + mark.rect.width);
+                        // One over several bars has all of them.
+                        let places = page.staff_places(mark.at.track, mark.at.staff).unwrap();
+                        let mut bars = places.measures.iter();
+                        let last = bars
+                            .find(|own| own.system == bar.system && own.right > natural.1 - 0.01)
+                            .filter(|own| own.measure > bar.measure)
+                            .unwrap_or(bar);
                         let left = mark.rect.origin.x;
                         let right = left + mark.rect.width;
                         let what = format!("{:?} in {path}: {left} {right}", mark.mark);
                         assert!(left > bar.left.min(natural.0) - 0.01, "{what}");
-                        assert!(right < bar.right.max(natural.1) + 0.01, "{what}");
+                        assert!(right < last.right.max(natural.1) + 0.01, "{what}");
                         // All the way to the bar's edge it was moved to.
                         tried += 1;
                         let edge = if x < 0 {
@@ -247,6 +257,16 @@ fn a_mark_reaches_both_sides_of_its_staves() {
                         | MarkKind::SlurStaff
                         | MarkKind::GraceSlurStaff
                         | MarkKind::LegatoStaff
+                        | MarkKind::TrillStaff
+                        | MarkKind::OrnamentStaff
+                        | MarkKind::TapStaff
+                        | MarkKind::BrushStaff
+                        | MarkKind::TupletStaff
+                        | MarkKind::StringNumber
+                        | MarkKind::FingerLeft
+                        | MarkKind::FingerRight
+                        | MarkKind::Accent
+                        | MarkKind::Staccato
                 );
                 let (top, end) = match notation {
                     Some(notation) if !BeatMark::of_one_staff(mark.mark.kind) => {

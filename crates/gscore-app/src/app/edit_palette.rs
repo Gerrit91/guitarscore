@@ -129,6 +129,10 @@ pub(super) struct PaletteSnapshot {
     /// click on it undoes that and brings their notes back.
     pub(super) rest_was_last: bool,
     pub(super) measure: MeasureIndex,
+    /// The most bars on one line of the pages shown.
+    pub(super) fullest_line: Option<usize>,
+    /// Several tracks are shown, whose lines are the song's.
+    pub(super) together: bool,
     pub(super) tempo: Option<u32>,
     pub(super) time_signature: Option<gscore_model::TimeSignature>,
     pub(super) key: Option<gscore_model::KeySignature>,
@@ -464,6 +468,8 @@ impl PaletteSnapshot {
             rest_beats,
             rest_was_last: false,
             measure,
+            fullest_line: None,
+            together: false,
             tempo: song
                 .tempo_change(measure)
                 .or_else(|| (measure.get() == 0).then(|| song.tempo())),
@@ -543,6 +549,8 @@ impl PaletteSnapshot {
     /// The same with the staves the score of `tab` shows: a score view has its own.
     pub(super) fn in_score_of(mut self, tab: &super::tab::Tab) -> Self {
         let score = tab.shown_score(true);
+        self.together = score.tracks.len() > 1;
+        self.fullest_line = tab.fullest_line;
         let own = score.staves.iter().find(|(at, _)| *at == self.lyric_track);
         if let Some((at, staves)) = own
             && let Some(track) = tab.document.song().track(*at)

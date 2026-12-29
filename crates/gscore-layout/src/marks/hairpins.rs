@@ -149,6 +149,9 @@ pub(super) fn depth_beside(
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Wedge {
     kind: Hairpin,
+    /// The bar it starts in, and its first column.
+    measure: gscore_model::MeasureIndex,
+    x: f32,
     left: f32,
     right: f32,
     /// The baseline of the dynamics' row there.
@@ -184,6 +187,8 @@ pub(super) fn wedge(
     let share = |columns: usize| columns as f32 / part.total.max(1) as f32;
     Some(Wedge {
         kind: part.kind,
+        measure: placed.layout.index(),
+        x: first,
         left,
         right: right.max(left + SHORTEST),
         baseline,
@@ -199,7 +204,11 @@ pub(super) fn wedge(
 /// Draws the wedges of one line of music: the pieces of one hairpin as a single straight
 /// one, as low as its lowest measure needs. One that goes on to the next line stays partly
 /// open there and opens (or closes) on from that.
-pub(crate) fn draw(pieces: &[Wedge], ops: &mut Vec<DrawOp>) {
+pub(crate) fn draw(
+    pieces: &[Wedge],
+    (track, staff): (gscore_model::TrackIndex, gscore_model::StaffIndex),
+    ops: &mut Vec<DrawOp>,
+) {
     let mut joined: Vec<Wedge> = Vec::new();
     for piece in pieces {
         match joined.last_mut() {
@@ -219,6 +228,7 @@ pub(crate) fn draw(pieces: &[Wedge], ops: &mut Vec<DrawOp>) {
         } * OPENING
             / 2.0;
         let middle = wedge.baseline - MIDDLE_RISE;
+        let from = ops.len();
         for side in [-1.0, 1.0] {
             ops.push(DrawOp::Line {
                 from: Point::new(wedge.left, middle + side * open(wedge.done.0)),
@@ -227,5 +237,8 @@ pub(crate) fn draw(pieces: &[Wedge], ops: &mut Vec<DrawOp>) {
                 color: ColorToken::Notation,
             });
         }
+        let kind = gscore_model::MarkKind::Hairpin;
+        crate::movable::tag_run(ops, from, kind, wedge.x, middle, (false, false));
+        crate::movable::tags_of(ops, from, (track, staff, wedge.measure));
     }
 }

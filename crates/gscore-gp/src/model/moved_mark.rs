@@ -43,6 +43,88 @@ pub enum MarkKind {
     LetRing,
     /// The T, S or P of a tapped, slapped or popped beat.
     Slap,
+    /// A section's name. This and the next eight belong to the whole bar and are kept on
+    /// its first beat.
+    Section,
+    /// The tempo at the bar's start.
+    Tempo,
+    /// "Free time".
+    FreeTime,
+    /// The swing feel.
+    Feel,
+    /// An alternative ending's bracket.
+    Ending,
+    /// The codas and segnos a jump goes to.
+    Target,
+    /// "D.C. al Fine" and the like.
+    Jump,
+    /// How often a repeat is played.
+    RepeatCount,
+    /// The sustain pedal's line. This and the next two are kept on the beat at or before
+    /// them.
+    Pedal,
+    /// A tempo inside the bar.
+    TempoChange,
+    /// A sound change.
+    Sound,
+    /// A fermata.
+    Fermata,
+    /// A crescendo or decrescendo.
+    Hairpin,
+    /// A barre with its line.
+    Barre,
+    /// "rasg." with its line.
+    Rasgueado,
+    /// "8va" and the like.
+    Octave,
+    /// A vibrato's wave.
+    Vibrato,
+    /// The whammy bar's line.
+    Whammy,
+    /// A pick stroke's sign.
+    PickStroke,
+    /// A fade's sign.
+    Fade,
+    /// The wah pedal's sign.
+    Wah,
+    /// A golpe with a finger.
+    Golpe,
+    /// A golpe with the thumb.
+    GolpeThumb,
+    /// An accent.
+    Accent,
+    /// A staccato dot.
+    Staccato,
+    /// "PH".
+    PinchHarmonic,
+    /// "P.S.".
+    PickSlide,
+    /// A trill's sign over the tab.
+    TrillTab,
+    /// That sign at the notation staff.
+    TrillStaff,
+    /// A mordent or turn over the tab.
+    OrnamentTab,
+    /// That sign at the notation staff.
+    OrnamentStaff,
+    /// A left-hand tap's circled T over the tab.
+    TapTab,
+    /// That sign at the notation staff.
+    TapStaff,
+    /// The arrow of a brush or an arpeggio on the tab.
+    BrushTab,
+    /// That arrow on the notation staff.
+    BrushStaff,
+    /// A tuplet's bracket at the tab, on its first beat.
+    TupletTab,
+    /// That bracket at the notation staff.
+    TupletStaff,
+    /// A note's circled string number.
+    StringNumber,
+    /// The left hand's finger beside a note.
+    FingerLeft,
+    /// The right hand's finger beside a note.
+    FingerRight,
 }
 
 /// How far the two ends of a slur or a line were moved from where they usually are on it:

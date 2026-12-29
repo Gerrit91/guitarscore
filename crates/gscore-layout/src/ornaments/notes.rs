@@ -407,6 +407,18 @@ const VIBRATO_OVER_MARKS: f32 = 0.25;
 const WIGGLE_HALF: f32 = 0.5;
 
 impl LaneMark {
+    fn kind(self) -> MarkKind {
+        match self {
+            LaneMark::Staccato => MarkKind::Staccato,
+            LaneMark::Accent | LaneMark::HeavyAccent => MarkKind::Accent,
+            LaneMark::Pinch => MarkKind::PinchHarmonic,
+            LaneMark::PickSlide => MarkKind::PickSlide,
+            LaneMark::Tap => MarkKind::TapTab,
+            LaneMark::Trill => MarkKind::TrillTab,
+            LaneMark::Ornament(_) => MarkKind::OrnamentTab,
+        }
+    }
+
     /// How far its ink reaches below and above its lane line.
     fn extent(self, ctx: &Context<'_>) -> (f32, f32) {
         let cap = ctx.fonts.text.cap_height;
@@ -584,7 +596,9 @@ pub(crate) fn draw_lane_stack(
     ops: &mut Vec<DrawOp>,
 ) {
     for (mark, line) in marks.iter().zip(lane_lines(marks, ctx)) {
+        let from = ops.len();
         mark.draw(x, top - line, ctx, ops);
+        crate::movable::tag(ops, from, mark.kind(), None, x, top);
     }
 }
 

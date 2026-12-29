@@ -797,6 +797,9 @@ impl SongGpifOps for Song {
                 track.transpose_set = true;
             }
             self.page_setup.concert_tone |= g_track.concert_tone == Some(true);
+            if let Some(percent) = g_track.line_space {
+                self.page_setup.line_space = percent;
+            }
 
             // GP7: the mixer volume and pan are parameters of the RSE channel strip.
             let (volume, pan) = g_track

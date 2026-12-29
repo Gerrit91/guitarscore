@@ -13175,3 +13175,29 @@ batch so one undo restores the selection's marks.
   background with "N of M" progress and Cancel, then shows the counts and a scrolling list of
   skipped or failed paths with reasons; existing files are never overwritten. Escape closes it
   (cancelling a running conversion). In the command palette too; not in the browser.
+
+## 2026-12-29 — Prevent line break and bars per line from a bar on, taken out again
+
+- Both were built and removed before they reached `main`: the bars per line are to be set per
+  section of the song instead (`docs/milestones/m34-layout-arranger.md`).
+- Marks moved by hand were written into share links twice (with every beat and in the notes'
+  block); now only in the block.
+
+## 2026-12-29 — Indent, line space, stems in design mode
+
+- Page setup: `first_indent_mm` (GP7's `Global/firstSystemMarginMillimeter`, not checked in
+  Guitar Pro) and `line_space_percent` (`gsLineSpace`). Screen views have no indent.
+- Design mode: a button per playing voice beside the first tablature, when it carries the
+  rhythm. It is the page settings' own choice, for the whole song.
+
+## 2026-12-29 — Every sign can be moved by hand
+
+- 40 more kinds of marks: sections, tempos, swing feel, endings, jumps, repeat counts, pedals,
+  sound changes, fermatas, hairpins, barres, rasgueados, octave signs, vibratos, whammy lines,
+  all signs of beats and notes, tuplets, fingers and string numbers.
+- A bar's marks are kept on its first beat, those at a place in the bar on the beat at or before
+  it. Their places hold until the bar has the mark no more, whatever its notes are.
+- A mark over barlines (`Shape::Run`) moves as one. On the next line of the page it is a mark of
+  its own. `every_sign.txt` has one of each sign; a test moves every one of them alone.
+- Bars per line: the number for a whole track is called a maximum, and the window says when it
+  changes nothing.

@@ -37,6 +37,8 @@ pub(crate) fn store(setup: &PageSetup, gp: &mut gscore_gp::page::PageSetup) {
         TabRhythm::Below => 1,
         TabRhythm::Hidden => 2,
     });
+    gp.first_indent = i32::from(setup.first_indent_mm);
+    gp.line_space = i32::from(setup.line_space_percent).saturating_sub(100);
     for (on, bit) in [
         (setup.page_numbers, HEADER_FOOTER_PAGE_NUMBER),
         (setup.copyright, HEADER_FOOTER_COPYRIGHT),
@@ -81,6 +83,8 @@ pub(crate) fn load(gp: &gscore_gp::page::PageSetup) -> PageSetup {
             2 => TabRhythm::Hidden,
             _ => TabRhythm::Below,
         }),
+        first_indent_mm: u16::try_from(gp.first_indent).unwrap_or(0),
+        line_space_percent: u16::try_from(gp.line_space.saturating_add(100)).unwrap_or(0),
     }
 }
 

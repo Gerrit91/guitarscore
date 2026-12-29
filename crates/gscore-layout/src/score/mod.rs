@@ -264,10 +264,20 @@ pub(crate) fn layout_with(
     // The tracks' short names stand before every system, turned to read upwards along
     // their staves (the header lists the full names).
     let named = multi;
+    // The first line's indent, never more than half a line. It is part of what the line
+    // starts with, as the clef is.
+    let indent = options
+        .first_indent
+        .min(options.line_width() / 2.0)
+        .max(0.0);
+    let mut starts = prefixes.clone();
+    if let Some(first) = starts.first_mut() {
+        *first += indent;
+    }
     let plans = break_systems(
         &widths,
         options.line_width(),
-        &prefixes,
+        &starts,
         Breaks {
             forced: &forced,
             glued: &glued,
@@ -512,7 +522,7 @@ pub(crate) fn layout_with(
     // The placed blocks in order: every piece of every system.
     let mut block = 0_usize;
     for (index, plan) in plans.iter().enumerate() {
-        let left = options.margin_left;
+        let left = options.margin_left + if index == 0 { indent } else { 0.0 };
         let x = left
             + prefixes
                 .get(plan.measures.start)

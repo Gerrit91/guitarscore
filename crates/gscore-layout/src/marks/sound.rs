@@ -37,6 +37,7 @@ pub(super) fn draw(
         let label = fit(name, room - ICON - 0.35, ctx);
         let width = (ICON + ctx.fonts.text.width(&label, 1.0) + 0.35).min(room);
         let y = baseline - 1.2;
+        let from = ops.len();
         ops.push(DrawOp::Rect {
             rect: Rect {
                 origin: Point::new(x, y),
@@ -65,6 +66,8 @@ pub(super) fn draw(
                 color: ColorToken::Notation,
             });
         }
+        let kind = gscore_model::MarkKind::Sound;
+        crate::movable::tag(ops, from, kind, None, anchor(*position), baseline);
         clickable.push(ScoreMark::new(
             ScoreMarkKind::SoundSwitch {
                 track: gscore_model::TrackIndex::new(placed.marks.track),

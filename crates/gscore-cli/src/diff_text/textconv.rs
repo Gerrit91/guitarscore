@@ -340,7 +340,7 @@ fn push_summaries(out: &mut String, song: &Song) {
     out.push_str(&format!("  tracks = {}\n", song.track_count()));
     let page = song.page_setup();
     out.push_str(&format!(
-        "  page = {} x {} mm; margins {}/{}/{}/{} mm; scale {}%; page numbers {}; copyright {}; running header {}{}{}{}{}{}{}{}{}\n",
+        "  page = {} x {} mm; margins {}/{}/{}/{} mm; scale {}%; page numbers {}; copyright {}; running header {}{}{}{}{}{}{}{}{}{}{}\n",
         page.width_mm,
         page.height_mm,
         page.margins.top,
@@ -379,6 +379,14 @@ fn push_summaries(out: &mut String, song: &Song) {
         } else {
             let places = page.tab_voices.map(TabRhythm::id).join("/");
             format!("; tab rhythm {places}")
+        },
+        match page.first_indent_mm {
+            0 => String::new(),
+            indent => format!("; first line indented {indent} mm"),
+        },
+        match page.line_space_percent {
+            100 => String::new(),
+            percent => format!("; space between lines {percent}%"),
         },
     ));
     if let Some(audio) = song.embedded_audio() {

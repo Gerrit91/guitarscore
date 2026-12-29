@@ -2,6 +2,8 @@
 //! flags, beams, dots, rests, ties and tuplet numbers, and the marks by the heads
 //! ([`super::marks`]).
 
+use gscore_model::MarkKind;
+
 use super::beams::{BeatSpot, beam_groups, draw_beams, draw_ties};
 use super::marks;
 use super::pitch::key_alters;
@@ -9,6 +11,7 @@ use super::{Alter, Chord, Clef, DOT_GAP, MIDDLE, NotationItem};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::glyph::{Flag, Glyph};
+use crate::movable::tag;
 use crate::ornaments::{CIRCLE_RADIUS, draw_circled_symbol, draw_slanted_wiggle};
 use crate::staff::Staff;
 
@@ -737,7 +740,9 @@ fn draw_string_numbers(
             continue;
         };
         for (number, y) in string_number_spots(chord) {
+            let from = ops.len();
             draw_circled_symbol(&number.to_string(), p.x, top + y, CIRCLE_RADIUS, ctx, ops);
+            tag(ops, from, MarkKind::StringNumber, Some(number), p.x, top);
         }
     }
 }
@@ -951,6 +956,9 @@ pub(crate) fn draw_rhythm_slash(x: f32, y: f32, hollow: bool, ops: &mut Vec<Draw
 /// its baseline below the staff's top line.
 pub(super) struct FingerSpot {
     sign: &'static str,
+    /// Whose finger it is, and the note's string.
+    kind: MarkKind,
+    string: Option<u8>,
     pub(super) left: f32,
     right: f32,
     baseline: f32,
@@ -1012,7 +1020,12 @@ pub(super) fn finger_spots(chord: &Chord, up: bool, ctx: &Context<'_>) -> Vec<Fi
         let y = y_of(0.0, head.position);
         let (high, low) = (y - cap / 2.0, y + cap / 2.0);
         let mut right = edge - super::FINGER_GAP;
-        for sign in [head.finger_left, head.finger_right].into_iter().flatten() {
+        let signs = [
+            (head.finger_left, MarkKind::FingerLeft),
+            (head.finger_right, MarkKind::FingerRight),
+        ];
+        for (sign, kind) in signs {
+            let Some(sign) = sign else { continue };
             let width = ctx.fonts.text.width(sign, super::FINGER_SIZE);
             while let Some(&(left, _, _, _)) = taken.iter().find(|&&(left, end, top, bottom)| {
                 left < right && end > right - width && top < low && bottom > high
@@ -1023,6 +1036,8 @@ pub(super) fn finger_spots(chord: &Chord, up: bool, ctx: &Context<'_>) -> Vec<Fi
             taken.push((left, right, high, low));
             spots.push(FingerSpot {
                 sign,
+                kind,
+                string: head.string,
                 left,
                 right,
                 baseline: low,
@@ -1131,6 +1146,7 @@ fn draw_heads(
         }
     }
     for finger in finger_spots(chord, up, ctx) {
+        let from = ops.len();
         ops.push(DrawOp::Text {
             text: finger.sign.to_owned(),
             at: Point::new(x + finger.right, top + finger.baseline),
@@ -1139,6 +1155,7 @@ fn draw_heads(
             anchor: TextAnchor::End,
             color: ColorToken::Notation,
         });
+        tag(ops, from, finger.kind, finger.string, x, top);
     }
     // The dots: one column right of the whole chord (also of a head moved right of an
     // up-stem), one dot per space (see `Chord::dot_positions`).

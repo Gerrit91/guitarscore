@@ -1270,7 +1270,7 @@ impl Command {
                 "{id} width={} height={} top={} right={} bottom={} left={} scale={} \
                  page_numbers={} copyright={} header={} tab_rhythm={} chord_list={} \
                  bar_numbers={} dynamics={} slide_text={} concert_tone={} \
-                 standard_reading={} tab_voices={}",
+                 standard_reading={} tab_voices={} first_indent={} line_space={}",
                 setup.width_mm,
                 setup.height_mm,
                 setup.margins.top,
@@ -1288,7 +1288,9 @@ impl Command {
                 setup.slide_text,
                 setup.concert_tone,
                 setup.standard_reading,
-                setup.tab_voices.map(gscore_model::TabRhythm::id).join(",")
+                setup.tab_voices.map(gscore_model::TabRhythm::id).join(","),
+                setup.first_indent_mm,
+                setup.line_space_percent
             ),
             Command::SetSystemBreak {
                 track,

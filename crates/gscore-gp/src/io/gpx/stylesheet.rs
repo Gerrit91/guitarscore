@@ -38,6 +38,8 @@ const TAB_VOICES: [&str; 4] = [
     "TablatureNotation/tabRhythmPlacementVoice3",
     "TablatureNotation/tabRhythmPlacementVoice4",
 ];
+/// The first line's indent. Named by what it says; not checked in Guitar Pro.
+const FIRST_INDENT: &str = "Global/firstSystemMarginMillimeter";
 const CHORD_LIST: &str = "Global/DrawChords";
 const BAR_NUMBERS: &str = "System/barIndexDrawType";
 const HIDE_DYNAMICS: &str = "StandardNotation/hideDynamics";
@@ -210,6 +212,9 @@ pub(crate) fn apply_page_setup(sheet: &Stylesheet, setup: &mut PageSetup) {
             *place = *own;
         }
     }
+    if let Some(StyleValue::Int(indent @ 0..=500)) = sheet.get(FIRST_INDENT) {
+        setup.first_indent = *indent;
+    }
     page_texts::load(sheet, setup);
 }
 
@@ -255,6 +260,9 @@ pub(crate) fn store_page_setup(setup: &PageSetup, sheet: &mut Stylesheet) {
         if place != usual || sheet.get(name).is_some() {
             sheet.set(name, StyleValue::Int(place));
         }
+    }
+    if setup.first_indent != 0 || sheet.get(FIRST_INDENT).is_some() {
+        sheet.set(FIRST_INDENT, StyleValue::Int(setup.first_indent));
     }
     page_texts::store(setup, sheet);
 }
@@ -409,10 +417,12 @@ mod tests {
         // Nothing is added to a file that says nothing.
         store_page_setup(&setup, &mut sheet);
         assert_eq!(sheet.get(HEARD_TUNINGS), None);
+        assert_eq!(sheet.get(FIRST_INDENT), None);
         assert!(TAB_VOICES.iter().all(|name| sheet.get(name).is_none()));
 
         setup.standard_reading = true;
         setup.tab_voices = [0, 1, 2, 1];
+        setup.first_indent = 15;
         store_page_setup(&setup, &mut sheet);
         assert_eq!(sheet.get(HEARD_TUNINGS), Some(&StyleValue::Bool(false)));
         assert_eq!(sheet.get(TAB_VOICES[0]), Some(&StyleValue::Int(0)));
@@ -421,6 +431,7 @@ mod tests {
         apply_page_setup(&sheet, &mut read);
         assert!(read.standard_reading);
         assert_eq!(read.tab_voices, setup.tab_voices);
+        assert_eq!(read.first_indent, 15);
 
         // A place that is not known is left as it was.
         sheet.set(TAB_VOICES[0], StyleValue::Int(7));

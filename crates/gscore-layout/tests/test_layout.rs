@@ -1005,3 +1005,52 @@ fn the_heading_lists_each_chord_once_when_asked() {
     assert!(heading.iter().all(|at| at.x <= right + 0.01));
     assert!(first < top(&off) + 50.0, "{first}");
 }
+
+/// The first line starts further right by its indent and ends where the others do; the
+/// space between lines grows and shrinks with its setting.
+#[test]
+fn the_first_line_is_indented_and_lines_stand_as_far_apart_as_asked() {
+    let fonts = Fonts::bundled().unwrap();
+    let song = testing::song(&[GUITAR_6], 24).unwrap();
+    let lay = |indent, space| {
+        let setup = gscore_model::PageSetup {
+            first_indent_mm: indent,
+            line_space_percent: space,
+            ..song.page_setup()
+        };
+        let options = LayoutOptions::default().with_page_setup(&setup).on_pages();
+        let layout = layout_track(&song, TrackIndex::new(0), &options, &fonts).unwrap();
+        assert_on_page(&layout, &format!("indent {indent}, space {space}"));
+        layout
+    };
+    let edges = |layout: &Layout, system: usize| {
+        let bars = layout.places.measures.iter();
+        let line: Vec<_> = bars.filter(|bar| bar.system == system).collect();
+        (line[0].left, line.last().unwrap().right)
+    };
+    let usual = lay(0, 100);
+    let indented = lay(30, 100);
+    let (left, right) = edges(&usual, 0);
+    let (moved, end) = edges(&indented, 0);
+    // 30 mm at 1.5 mm a space.
+    assert!((moved - left - 20.0).abs() < 1e-3, "{left} to {moved}");
+    assert!((end - right).abs() < 1e-3, "{right} to {end}");
+    assert!((edges(&usual, 1).0 - edges(&indented, 1).0).abs() < 1e-3);
+    // Too wide an indent leaves half a line.
+    let options = LayoutOptions {
+        first_indent: 1e6,
+        ..LayoutOptions::default().on_pages()
+    };
+    assert_on_page(
+        &layout_track(&song, TrackIndex::new(0), &options, &fonts).unwrap(),
+        "a huge indent",
+    );
+
+    let step = |space| {
+        let systems = lay(0, space).places.systems;
+        systems[1].top - systems[0].top
+    };
+    let (none, usual, triple) = (step(0), step(100), step(300));
+    assert!((usual - none - 6.0).abs() < 1e-3, "{none}, {usual}");
+    assert!((triple - usual - 12.0).abs() < 1e-3, "{usual}, {triple}");
+}

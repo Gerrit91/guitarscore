@@ -12,7 +12,7 @@ use gscore_edit::{Command, MarkMove};
 use gscore_layout::{ColorToken, MarkEnd, MeasurePlace, MovableMark, Places, Point, Theme};
 use gscore_model::{
     BeatMark, BeatPosition, DESIGN_SCALE_RANGE, MarkKind, MeasureIndex, Song, StaffIndex,
-    TrackIndex,
+    TabRhythm, TrackIndex,
 };
 
 use crate::canvas::POINTS_PER_SPACE;
@@ -102,6 +102,8 @@ pub(super) struct Overlay<'a> {
     pub(super) scope: Option<TrackIndex>,
     /// The marks on the page that can be moved, of every track shown.
     pub(super) movable: &'a [MovableMark],
+    /// Whether the staff's tablature carries the rhythm.
+    pub(super) tab_stems: bool,
 }
 
 impl Overlay<'_> {
@@ -235,6 +237,7 @@ pub(super) fn overlay(
         }
     }
 
+    let mut stems_shown = false;
     for (system_index, system) in places.systems.iter().enumerate() {
         let measures: Vec<&MeasurePlace> = places
             .measures
@@ -359,6 +362,13 @@ pub(super) fn overlay(
             }
         }
 
+        // Once: it is one setting for the whole song.
+        if design.tab_stems && system.shows_tab && !std::mem::replace(&mut stems_shown, true) {
+            let at = to_screen(Point::new(0.0, system.tab_top)).y;
+            let top = Pos2::new(right + 12.0, at + 8.0);
+            stem_buttons(ui, painter, theme, design, system_index, top, commands);
+        }
+
         // The buttons at the end of the line: wider (fewer bars), narrower (more bars), and
         // reset.
         // Stacked above the handles at the line's right end, inside the page's margin (a
@@ -434,7 +444,9 @@ pub(super) fn overlay(
                             .track(design.track)
                             .and_then(|track| track.measure(measure))
                             .is_some_and(|measure| {
-                                measure.system_break() != gscore_model::SystemBreak::None
+                                use gscore_model::SystemBreak::{Line, Page};
+                                let own = measure.system_break();
+                                own == Page || (own == Line && design.scope.is_some())
                             });
                         let score = design.scope.is_none()
                             && design
@@ -467,6 +479,115 @@ pub(super) fn overlay(
                 }
             }
         }
+    }
+}
+
+/// The buttons beside the first tablature: one for each voice that plays in the track, for
+/// where the song's tablatures have its stems. The first one's middle is at `top`.
+fn stem_buttons(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    theme: &Theme,
+    design: &Overlay<'_>,
+    system: usize,
+    top: Pos2,
+    commands: &mut Vec<Command>,
+) {
+    let setup = design.song.page_setup();
+    let Some(track) = design.song.staff(design.track, design.staff) else {
+        return;
+    };
+    let plays = |voice: usize| {
+        track.measures().any(|bar| {
+            let voice = bar.voice(gscore_model::VoiceIndex::new(voice));
+            voice.is_some_and(|voice| voice.beats().any(|beat| beat.notes().len() > 0))
+        })
+    };
+    let voices: Vec<usize> = (0..setup.tab_voices.len())
+        .filter(|voice| plays(*voice))
+        .collect();
+    let several = voices.len() > 1;
+    for (row, voice) in voices.into_iter().enumerate() {
+        let (Some(place), Some(usual)) = (
+            setup.tab_voices.get(voice).copied(),
+            TabRhythm::USUAL.get(voice).copied(),
+        ) else {
+            continue;
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let middle = top + Vec2::new(0.0, row as f32 * 19.0);
+        let rect = Rect::from_center_size(middle, Vec2::new(22.0, 18.0));
+        let id = ui.scope_id().with(("design_stems", system, voice));
+        let response = ui.interact(rect, id, Sense::click());
+        let number = voice.saturating_add(1);
+        let label = format!("Voice {number}'s stems on every tablature: {}", place.id());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let ink = if place == usual {
+            canvas_color(theme.color(ColorToken::Notation))
+        } else {
+            CHANGED
+        };
+        painter.rect_filled(
+            rect,
+            3.0,
+            canvas_color(theme.color(ColorToken::Cursor)).gamma_multiply(0.18),
+        );
+        // A stem away from a line of the tablature, over or under it.
+        let x = if several { middle.x + 4.0 } else { middle.x };
+        let line = |y: f32| [Pos2::new(x - 4.5, y), Pos2::new(x + 4.5, y)];
+        let (stroke, thick) = (Stroke::new(1.0, ink), Stroke::new(1.6, ink));
+        match place {
+            TabRhythm::Above => {
+                painter.line_segment(line(middle.y + 5.0), stroke);
+                painter.line_segment(
+                    [Pos2::new(x, middle.y + 3.0), Pos2::new(x, middle.y - 6.0)],
+                    thick,
+                );
+            }
+            TabRhythm::Below => {
+                painter.line_segment(line(middle.y - 5.0), stroke);
+                painter.line_segment(
+                    [Pos2::new(x, middle.y - 3.0), Pos2::new(x, middle.y + 6.0)],
+                    thick,
+                );
+            }
+            TabRhythm::Hidden => {
+                painter.line_segment(line(middle.y), stroke);
+            }
+        }
+        if several {
+            painter.text(
+                Pos2::new(middle.x - 5.5, middle.y),
+                egui::Align2::CENTER_CENTER,
+                number.to_string(),
+                egui::FontId::proportional(10.0),
+                ink,
+            );
+        }
+        egui::Popup::menu(&response).show(|ui| {
+            for to in TabRhythm::ALL {
+                let name = match to {
+                    TabRhythm::Above => "Stems above every tablature",
+                    TabRhythm::Below => "Stems below every tablature",
+                    TabRhythm::Hidden => "No stems on any tablature",
+                };
+                if ui.selectable_label(to == place, name).clicked() {
+                    let mut setup = setup;
+                    if let Some(own) = setup.tab_voices.get_mut(voice) {
+                        *own = to;
+                    }
+                    commands.push(Command::SetPageSetup { setup });
+                    ui.close();
+                }
+            }
+        });
+        response.on_hover_ui(|ui| {
+            ui.label(label);
+            ui.weak("For the whole song, as in the page settings. Click to change it.");
+        });
     }
 }
 
@@ -895,6 +1016,7 @@ mod tests {
             staff: StaffIndex::new(0),
             scope: Some(TrackIndex::new(0)),
             movable: &[],
+            tab_stems: false,
         }
     }
 

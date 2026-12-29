@@ -280,8 +280,8 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
             if choice(
                 ui,
                 state.bars_fixed,
-                "Fixed number",
-                "Every line holds the same number of bars.",
+                "A number of bars",
+                "At most this many bars on every line of the track.",
                 face(Face::Bars),
             )
             .clicked()
@@ -290,7 +290,7 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
             }
             ui.add_enabled_ui(state.bars_fixed, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("Bars per line:");
+                    ui.label("At most:");
                     let response = ui
                         .add(egui::DragValue::new(&mut state.bars).range(1..=MAX_BARS_PER_SYSTEM));
                     ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -298,7 +298,18 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
                     });
                 });
             });
-            hint(ui, "This applies to the whole shown track.");
+            ui.add_space(6.0);
+            let few = state
+                .fits
+                .filter(|fits| state.bars_fixed && usize::from(state.bars) >= *fits);
+            if let Some(fits) = few {
+                hint(
+                    ui,
+                    &format!("This changes nothing: no line has more than {fits} bars now."),
+                );
+                return;
+            }
+            hint(ui, "A line holds fewer where they do not fit.");
         }
     }
 }

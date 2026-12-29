@@ -7180,3 +7180,68 @@ fn a_song_saved_as_a_template_starts_new_songs() {
     assert!(!folder.join("Steel Guitar DADGAD.gp").exists());
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// Beside each line's tablature the design mode has a button for the stems.
+#[test]
+fn the_design_mode_sets_where_the_tab_has_its_stems() {
+    use gscore_model::TabRhythm;
+    let mut harness = wide_app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    let stems = |harness: &Harness<'_, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        song.page_setup().tab_voices
+    };
+    let below = "Voice 1's stems on every tablature: below";
+    harness.state_mut().view_mut().design_mode = true;
+    harness.run();
+    assert!(
+        harness.query_all_by_label(below).next().is_none(),
+        "standard notation has the stems"
+    );
+    // The tablature has them too, from the page settings.
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… Ctrl+,").click();
+    harness.run();
+    harness.get_by_label("Page layout").click();
+    harness.run();
+    let switch = "Tablature stems with standard notation";
+    harness.get_by_label(switch).scroll_to_me();
+    harness.run();
+    harness.get_by_label(switch).click();
+    harness.run();
+    harness.get_by_label("Close Settings").click();
+    harness.run();
+    // One button, however many lines: it is the whole song's.
+    harness.get_by_label(below).click();
+    harness.run();
+    harness.get_by_label("Stems above every tablature").click();
+    harness.run();
+    assert_eq!(stems(&harness)[0], TabRhythm::Above);
+    let above = "Voice 1's stems on every tablature: above";
+    assert!(harness.query_all_by_label(above).next().is_some());
+}
+
+/// The bars per line are a maximum; the window says when it changes nothing.
+#[test]
+fn a_maximum_of_bars_per_line_says_when_it_changes_nothing() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let track = gscore_model::TrackIndex::new(0);
+    let song =
+        |harness: &Harness<'_, GuitarScoreApp>| harness.state().document().unwrap().song().clone();
+    let open = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        harness.get_by_label("Bars per line…").scroll_to_me();
+        harness.run();
+        harness.get_by_label("Bars per line…").click();
+        harness.run();
+    };
+    open(&mut harness);
+    harness.get_by_label_contains("A number of bars").click();
+    harness.run();
+    // A maximum that no line reaches changes nothing, and says so.
+    let nothing = "This changes nothing: no line has more than";
+    assert!(harness.query_by_label_contains(nothing).is_some());
+    harness.get_by_label("OK").click();
+    harness.run();
+    let after = song(&harness);
+    assert_eq!(after.track(track).unwrap().bars_per_system(), Some(4));
+}

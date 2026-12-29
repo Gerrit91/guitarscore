@@ -57,6 +57,8 @@ pub struct LayoutOptions {
     pub spacing: Spacing,
     /// Space between two systems (from the bottom of one staff to the top of the next).
     pub system_gap: f32,
+    /// How far the first system is indented.
+    pub first_indent: f32,
     /// Show standard notation above the tab (for tracks with a tuning).
     pub notation: bool,
     /// Space between the notation staff's bottom line and the tab's top line.
@@ -157,6 +159,8 @@ const A4_HEIGHT_MM: f32 = 297.0;
 /// as `Global/spaceSizeMM` in their style sheet, 1.5 in every file seen), so a song breaks
 /// into about as many bars per line and pages as Guitar Pro prints it.
 const STAFF_SPACE_MM: f32 = 1.5;
+/// The usual [`LayoutOptions::system_gap`].
+const SYSTEM_GAP: f32 = 6.0;
 
 impl LayoutOptions {
     /// These options with the times its timers show: each beat's bar, where it starts in it
@@ -211,6 +215,8 @@ impl LayoutOptions {
             bar_numbers: setup.bar_numbers,
             dynamics: setup.dynamics,
             slide_text: setup.slide_text,
+            first_indent: spaces(setup.first_indent_mm),
+            system_gap: SYSTEM_GAP * f32::from(setup.line_space_percent) / 100.0,
             ..self
         }
     }
@@ -296,7 +302,8 @@ impl Default for LayoutOptions {
             measure_number_size: 1.1,
             measure_number_offset: 0,
             spacing: Spacing::default(),
-            system_gap: 6.0,
+            system_gap: SYSTEM_GAP,
+            first_indent: 0.0,
             notation: true,
             notation_gap: 8.0,
             empty_staves: EmptyStaves::Shown,

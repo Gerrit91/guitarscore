@@ -768,6 +768,8 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                     gscore_model::TabRhythm::Hidden,
                     gscore_model::TabRhythm::Below,
                 ],
+                first_indent_mm: 15,
+                line_space_percent: 60,
             },
         },
         Command::SetTrackWrittenPitch {

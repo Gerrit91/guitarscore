@@ -2,7 +2,7 @@
 //! popping (`T`, `S`, `P`, as Guitar Pro writes them), a fade's curved wedge, and the
 //! brush arrow beside a strummed chord's fret numbers.
 
-use gscore_model::{Fade, SlapKind, StrokeDirection, Wah};
+use gscore_model::{Fade, MarkKind, SlapKind, StrokeDirection, Wah};
 
 use super::notes::draw_glyph_centered;
 use super::symbols::{ARROW_LENGTH, draw_arrowhead, draw_vertical_wiggle};
@@ -10,6 +10,7 @@ use super::{ColumnMarks, Fret, LINE_THICKNESS};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::glyph::Glyph;
+use crate::movable::tag;
 use crate::notation::draw_arrow;
 
 /// Without notation: the bottom of the beat lane above the tab's top line, clear of the
@@ -67,7 +68,9 @@ pub(crate) fn draw_beat_marks(
             StrokeDirection::Down => Glyph::DownStroke,
             StrokeDirection::Up => Glyph::UpStroke,
         };
+        let from = ops.len();
         draw_glyph_centered(glyph, at, bottom, STROKE_SCALE, ctx, ops);
+        tag(ops, from, MarkKind::PickStroke, None, x, edge);
         at += MARK_STEP;
     }
     if let Some(kind) = marks.slap {
@@ -85,7 +88,7 @@ pub(crate) fn draw_beat_marks(
             anchor: TextAnchor::Middle,
             color: ColorToken::Notation,
         });
-        crate::movable::tag(ops, from, gscore_model::MarkKind::Slap, None, x, edge);
+        tag(ops, from, MarkKind::Slap, None, x, edge);
         at += MARK_STEP;
     }
     if let Some(fade) = marks.fade {
@@ -95,7 +98,9 @@ pub(crate) fn draw_beat_marks(
             x - 0.3
         };
         let end = (span_end - 0.6).min(start + FADE_LENGTH).max(start + 1.0);
+        let from = ops.len();
         draw_fade(start, end, bottom, fade, ops);
+        tag(ops, from, MarkKind::Fade, None, x, edge);
     }
 }
 
@@ -114,11 +119,15 @@ pub(crate) fn draw_upper_signs(
             Wah::Open => Glyph::WahOpen,
             Wah::Closed => Glyph::WahClosed,
         };
+        let from = ops.len();
         draw_glyph_centered(glyph, at, bottom, WAH_SCALE, ctx, ops);
+        tag(ops, from, MarkKind::Wah, None, x, bottom);
         at += MARK_STEP;
     }
     if marks.golpe_finger {
+        let from = ops.len();
         draw_glyph_centered(Glyph::Golpe, at, bottom, GOLPE_SCALE, ctx, ops);
+        tag(ops, from, MarkKind::Golpe, None, x, bottom);
     }
 }
 
@@ -192,8 +201,10 @@ pub(crate) fn draw_tab_arpeggio<'f>(
     let up = direction == StrokeDirection::Down;
     let from = if up { head + ARROW_LENGTH } else { high };
     let to = if up { low } else { head - ARROW_LENGTH };
+    let drawn = ops.len();
     draw_vertical_wiggle(line_x, from, to, ARPEGGIO_AMPLITUDE, ARPEGGIO_STEP, ops);
     draw_arrowhead(Point::new(line_x, head), up, ops);
+    tag(ops, drawn, MarkKind::BrushTab, None, x, top);
 }
 
 /// Draws the brush arrow left of a column's fret numbers, over the strings they are on.
@@ -223,6 +234,7 @@ pub(crate) fn draw_tab_brush<'f>(
     let low = top + ctx.staff.line_y(last) + BRUSH_OVERHANG;
     let middle = (high + low) / 2.0;
     let half_length = ((low - high) / 2.0).max(BRUSH_MIN / 2.0);
+    let from = ops.len();
     draw_arrow(
         x - half - BRUSH_GAP,
         middle - half_length,
@@ -230,4 +242,5 @@ pub(crate) fn draw_tab_brush<'f>(
         direction == StrokeDirection::Up,
         ops,
     );
+    tag(ops, from, MarkKind::BrushTab, None, x, top);
 }

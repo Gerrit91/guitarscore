@@ -359,6 +359,7 @@ impl GuitarScoreApp {
                 // The line fills the window: the file's bars-per-line limit is for its
                 // paper layout, not for the screen.
                 ignore_bars_per_system: true,
+                first_indent: 0.0,
                 ..options
             }
         } else {
@@ -418,6 +419,18 @@ impl GuitarScoreApp {
             dynamics_of: one.then_some(cursor.voice),
             ..options
         };
+        // Whether the cursor's tablature carries the rhythm, for the design mode.
+        let own = options
+            .track_staves
+            .iter()
+            .find(|(at, _)| *at == cursor.track)
+            .map(|(_, staves)| *staves);
+        let shown_track = document.song().track(cursor.track);
+        let staves = own.or_else(|| shown_track.map(|track| track.staves()));
+        let tab_stems = staves.is_some_and(|staves| {
+            let notation = staves.notation() && !options.tab_rhythm;
+            staves.tablature() && !staves.slash() && !notation
+        });
         let layout = match document.layout(&shown, tab.track, &options, fonts) {
             Ok(layout) => layout,
             Err(error) => {
@@ -427,6 +440,10 @@ impl GuitarScoreApp {
             }
         };
         let revision = document.editor().revision();
+        tab.fullest_line = score_view.on_pages().then(|| {
+            let lines = layout.places.measures.chunk_by(|a, b| a.system == b.system);
+            lines.map(<[_]>::len).max().unwrap_or(0)
+        });
         // The cursor's page, for the status bar.
         tab.page_info = score_view.on_pages().then(|| {
             let y = layout
@@ -962,6 +979,7 @@ impl GuitarScoreApp {
                             Some(cursor.track)
                         },
                         movable: &layout.movable,
+                        tab_stems,
                     };
                     super::design::overlay(
                         ui,

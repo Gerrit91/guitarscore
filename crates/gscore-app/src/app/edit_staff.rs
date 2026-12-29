@@ -71,6 +71,9 @@ pub(super) struct StaffState {
     pub(super) system_break: SystemBreak,
     pub(super) bars_fixed: bool,
     pub(super) bars: u8,
+    /// With more bars than this per line nothing changes: no line has more now, and no
+    /// maximum holds it there.
+    pub(super) fits: Option<usize>,
     pub(super) feel: Feel,
     pub(super) fermata: Option<Fermata>,
     /// Where in the bar the fermata goes: the cursor's beat (whole notes in).
@@ -110,6 +113,7 @@ impl Default for StaffState {
             system_break: SystemBreak::None,
             bars_fixed: false,
             bars: 4,
+            fits: None,
             feel: Feel::None,
             fermata: None,
             fermata_at: gscore_model::Duration::ZERO,
@@ -178,6 +182,10 @@ impl StaffState {
         };
         self.bars_fixed = snapshot.bars_per_system.is_some();
         self.bars = snapshot.bars_per_system.unwrap_or(4);
+        let limit = snapshot.bars_per_system.map(usize::from);
+        self.fits = snapshot
+            .fullest_line
+            .filter(|bars| !snapshot.together && limit.is_none_or(|limit| *bars < limit));
         self.feel = snapshot.feel;
         self.fermata = snapshot.fermata;
         self.fermata_at = snapshot.fermata_at;

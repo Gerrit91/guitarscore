@@ -774,6 +774,9 @@ pub(crate) struct Track {
     /// its first track.
     #[serde(rename = "@gsConcertTone", default)]
     pub concert_tone: Option<bool>,
+    /// GuitarScore addition: the space between two lines, on the first track for the song.
+    #[serde(rename = "@gsLineSpace", default)]
+    pub line_space: Option<i32>,
     /// GuitarScore addition: at most this many bars per line, a GuitarScore attribute.
     #[serde(rename = "@gsBarsPerSystem", default)]
     pub bars_per_system: Option<u8>,

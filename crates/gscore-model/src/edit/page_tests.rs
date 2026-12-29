@@ -49,6 +49,8 @@ fn the_page_setup_is_set_checked_and_undone() {
         tab_rhythm: true,
         chord_list: true,
         bar_numbers: crate::BarNumbers::EachLine,
+        first_indent_mm: 20,
+        line_space_percent: 40,
         dynamics: false,
         slide_text: false,
         concert_tone: true,
