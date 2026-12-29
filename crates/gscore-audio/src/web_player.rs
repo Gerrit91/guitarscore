@@ -424,6 +424,17 @@ fn handle_message(shared: &Shared, data: JsValue) {
                 *shared.preparing.borrow_mut() = Some((fraction.clamp(0.0, 1.0) as f32, step));
             }
         }
+        Some("drum-kit-error") => {
+            if let Some(id) = get(object, "kit").and_then(|value| value.as_string())
+                && let Some(kit) = gscore_play::RecordedKit::from_id(&id)
+            {
+                shared.kits.borrow_mut().retain(|asked| *asked != kit);
+                let reason = get(object, "message")
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                log::warn!(target: "gscore_audio::drum_kit", "{}: {reason}", kit.name());
+            }
+        }
         Some("drum-kit") => {
             // For the page's own checks (`cargo xtask web --smoke`).
             if let Some(kit) = get(object, "kit") {

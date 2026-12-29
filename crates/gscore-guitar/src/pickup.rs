@@ -22,7 +22,7 @@
 //! guitar's middle switch position): the two combs mixed cancel the overtones the two
 //! pickups hear half a wave apart, the hollow, scooped sound of two pickups together.
 
-use crate::delay::DelayLine;
+use crate::delay::{DelayLine, LinearTaps};
 
 /// The kind of pickup that hears the string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -60,10 +60,10 @@ const FOLLOW: f32 = 0.5;
 #[derive(Debug, Clone)]
 pub(crate) struct PickupComb {
     line: DelayLine,
-    /// The coils' delays now and where they go, in samples: the first pickup's two coils,
+    /// The coils' current delays in samples: the first pickup's two coils,
     /// then the second pickup's.
     delays: [f32; 4],
-    targets: [f32; 4],
+    taps: [LinearTaps; 4],
 }
 
 impl PickupComb {
@@ -71,10 +71,11 @@ impl PickupComb {
     pub(crate) fn new(period: usize) -> Self {
         // Twice the farthest coil from the bridge.
         let longest = (period as f32 * 2.0 * (0.5 + HUMBUCKER_GAP)).ceil() as usize;
+        let line = DelayLine::new(longest);
         PickupComb {
-            line: DelayLine::new(longest),
+            taps: [line.linear_taps(3.0); 4],
+            line,
             delays: [2.0; 4],
-            targets: [2.0; 4],
         }
     }
 
@@ -83,15 +84,17 @@ impl PickupComb {
     /// once per block: at once for a new note (`jump`), otherwise gliding (a bend).
     pub(crate) fn retune(&mut self, period: f32, positions: [f32; 2], jump: bool) {
         let [first, second] = positions.map(|at| at.clamp(0.02, 0.5));
-        self.targets = [first, first + HUMBUCKER_GAP, second, second + HUMBUCKER_GAP]
+        let targets = [first, first + HUMBUCKER_GAP, second, second + HUMBUCKER_GAP]
             .map(|at| 2.0 * at * period);
         if jump {
-            self.delays = self.targets;
+            self.delays = targets;
         } else {
-            for (delay, target) in self.delays.iter_mut().zip(self.targets) {
+            for (delay, target) in self.delays.iter_mut().zip(targets) {
                 *delay += (target - *delay) * FOLLOW;
             }
         }
+        // The newest sample is one back. The coils stay put until the next block.
+        self.taps = self.delays.map(|delay| self.line.linear_taps(delay + 1.0));
     }
 
     /// One sample of the string through the pickup, with `blend` of the second pickup
@@ -101,30 +104,24 @@ impl PickupComb {
             return x;
         }
         self.line.push(x);
-        let first = self.hear(pickup, x, 0);
+        let [a, b, c, d] = self.taps;
+        let first = self.hear(pickup, x, a, b);
         if blend <= 0.0 {
             return first;
         }
-        let second = self.hear(pickup, x, 2);
+        let second = self.hear(pickup, x, c, d);
         first + (second - first) * blend.min(1.0)
     }
 
-    /// What one pickup (its coils' delays from `coils` on) hears of the newest sample `x`.
-    fn hear(&self, pickup: Pickup, x: f32, coils: usize) -> f32 {
-        let delay = |coil: usize| {
-            self.delays
-                .get(coils.saturating_add(coil))
-                .copied()
-                .unwrap_or(2.0)
-        };
-        // The newest sample is one back, the delayed ones `delay` further. Linear
-        // interpolation is enough for the reflection (it only dulls it a little at the
+    /// What one pickup hears of the newest sample `x`.
+    fn hear(&self, pickup: Pickup, x: f32, near: LinearTaps, far: LinearTaps) -> f32 {
+        // Linear interpolation is enough for the reflection (it only dulls it a little at the
         // very top, where the coil's resonance rolls off anyway).
-        let near_wave = self.line.read_linear(delay(0) + 1.0);
+        let near_wave = self.line.read_linear_at(near);
         if pickup == Pickup::SingleCoil {
             return (x - near_wave) * SINGLE_LEVEL;
         }
-        let far_wave = self.line.read_linear(delay(1) + 1.0);
+        let far_wave = self.line.read_linear_at(far);
         (x - 0.5 * (near_wave + far_wave)) * HUMBUCKER_LEVEL
     }
 
@@ -143,6 +140,24 @@ mod tests {
     use super::*;
 
     const RATE: f32 = 48_000.0;
+
+    #[test]
+    fn cached_coils_match_per_sample_reads_through_bends_and_wraparound() {
+        let mut comb = PickupComb::new(240);
+        for block in 0..32 {
+            let period = 180.25 + 30.0 * (block as f32 * 0.3).sin();
+            comb.retune(period, [positions::BRIDGE, positions::NECK], block % 9 == 0);
+            for frame in 0..64 {
+                let x = ((block * 64 + frame) as f32 * 0.07).sin();
+                let actual = comb.process(Pickup::Humbucker, 0.35, x);
+                let [a, b, c, d] = comb.delays.map(|delay| comb.line.read_linear(delay + 1.0));
+                let first = (x - 0.5 * (a + b)) * HUMBUCKER_LEVEL;
+                let second = (x - 0.5 * (c + d)) * HUMBUCKER_LEVEL;
+                let expected = first + (second - first) * 0.35;
+                assert_eq!(actual.to_bits(), expected.to_bits());
+            }
+        }
+    }
 
     /// The comb's gain for overtone `harmonic` of a 100 Hz note.
     fn gain(pickup: Pickup, position: f32, harmonic: f32) -> f32 {

@@ -873,7 +873,8 @@ fn mute_solo_and_color_undo() {
         song.set_track_color(track, TrackColor::new(0x123456))
             .unwrap(),
     ];
-    assert!(song.track(track).unwrap().is_muted());
+    // Soloed, it is not muted any more.
+    assert!(!song.track(track).unwrap().is_muted());
     assert!(song.track(track).unwrap().is_soloed());
     assert_eq!(song.track(track).unwrap().color().rgb(), 0x123456);
     assert!(song.any_soloed());

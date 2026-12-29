@@ -222,25 +222,28 @@ fn is_readable(path: &Path) -> bool {
         })
 }
 
-fn read_entries(folder: &Path) -> std::io::Result<Vec<std::fs::DirEntry>> {
-    let mut entries = std::fs::read_dir(folder)?.collect::<Result<Vec<_>, _>>()?;
-    entries.sort_by_key(|entry| entry.file_name());
-    Ok(entries)
-}
-
 /// Every readable file in `folder`, sorted by relative path; subfolders only with
 /// `recursive`. Links to folders are not followed; links to files are converted, and
 /// links that lead nowhere are failures. The input folder itself being unreadable is an
 /// error; an unreadable subfolder is one failure among the files.
-fn find_inputs(folder: &Path, recursive: bool) -> Result<Vec<Found>, (PathBuf, std::io::Error)> {
-    fn scan(
-        folder: &Path,
-        relative: &Path,
-        recursive: bool,
-        top: bool,
-        found: &mut Vec<Found>,
-    ) -> Result<(), (PathBuf, std::io::Error)> {
-        let entries = match read_entries(folder) {
+fn find_inputs(
+    folder: &Path,
+    output: &Path,
+    recursive: bool,
+    cancelled: &impl Fn() -> bool,
+) -> Result<Vec<Found>, (PathBuf, std::io::Error)> {
+    let mut found = Vec::new();
+    let mut pending = vec![PathBuf::new()];
+    // There is nothing to exclude on the first run if the destination
+    // doesn't exist. Resolve aliases when comparing existing directories.
+    let destination = output.canonicalize().ok();
+    while let Some(relative) = pending.pop() {
+        if cancelled() {
+            break;
+        }
+        let folder = folder.join(&relative);
+        let top = relative.as_os_str().is_empty();
+        let entries = match std::fs::read_dir(&folder) {
             Ok(entries) => entries,
             Err(error) if top => {
                 return Err((folder.to_path_buf(), error));
@@ -251,10 +254,24 @@ fn find_inputs(folder: &Path, recursive: bool) -> Result<Vec<Found>, (PathBuf, s
                     relative: relative.to_path_buf(),
                     reason: format!("cannot read {}: {error}", folder.display()),
                 });
-                return Ok(());
+                continue;
             }
         };
         for entry in entries {
+            if cancelled() {
+                break;
+            }
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    found.push(Found::Failure {
+                        path: folder.clone(),
+                        relative: relative.clone(),
+                        reason: format!("cannot read {}: {error}", folder.display()),
+                    });
+                    continue;
+                }
+            };
             let path = entry.path();
             let name = entry.file_name();
             let next = relative.join(&name);
@@ -271,8 +288,12 @@ fn find_inputs(folder: &Path, recursive: bool) -> Result<Vec<Found>, (PathBuf, s
                 }
             };
             if file_type.is_dir() {
-                if recursive {
-                    scan(&path, &next, recursive, false, found)?;
+                if recursive
+                    && !destination
+                        .as_ref()
+                        .is_some_and(|dest| path.canonicalize().as_ref().ok() == Some(dest))
+                {
+                    pending.push(next);
                 }
             } else if file_type.is_symlink() {
                 match std::fs::metadata(&path) {
@@ -300,10 +321,7 @@ fn find_inputs(folder: &Path, recursive: bool) -> Result<Vec<Found>, (PathBuf, s
                 }));
             }
         }
-        Ok(())
     }
-    let mut found = Vec::new();
-    scan(folder, Path::new(""), recursive, true, &mut found)?;
     found.sort_by(|a, b| a.relative().cmp(b.relative()));
     Ok(found)
 }
@@ -376,7 +394,7 @@ where
     P: FnMut(&BatchOutcome<T>, usize, usize),
     C: Fn() -> bool,
 {
-    let found = find_inputs(folder, options.recursive)
+    let found = find_inputs(folder, output_folder, options.recursive, &cancelled)
         .map_err(|(path, source)| BatchError::Unreadable { path, source })?;
     let total = found.len();
     let mut summary = BatchSummary {
@@ -384,7 +402,7 @@ where
         skipped: 0,
         failed: 0,
         total,
-        cancelled: false,
+        cancelled: cancelled(),
         entries: Vec::new(),
     };
     let mut reserved: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
@@ -407,6 +425,9 @@ where
                 relative.set_extension(options.format.extension());
                 let output = output_folder.join(&relative);
                 let target = output.display().to_string();
+                // A dangling link also occupies the name. Following it would
+                // write to a different file, possibly outside this folder.
+                let existing = output.symlink_metadata();
                 if let Some(first) = reserved.get(&output) {
                     summary.skipped = summary.skipped.saturating_add(1);
                     BatchOutcome::Skipped {
@@ -414,7 +435,15 @@ where
                         output,
                         reason: format!("{target} is already made from {}", first.display()),
                     }
-                } else if output.exists() {
+                } else if let Err(error) = &existing
+                    && error.kind() != std::io::ErrorKind::NotFound
+                {
+                    summary.failed = summary.failed.saturating_add(1);
+                    BatchOutcome::Failed {
+                        input: source,
+                        reason: format!("cannot check {target}: {error}"),
+                    }
+                } else if existing.is_ok() {
                     summary.skipped = summary.skipped.saturating_add(1);
                     BatchOutcome::Skipped {
                         input: source,
@@ -505,6 +534,69 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_recursive_rerun_ignores_its_own_output() {
+        let dir = temp_dir("nested");
+        let output = dir.join("out");
+        std::fs::copy(testdata("basic/note_lengths.gp5"), dir.join("a.gp5")).unwrap();
+        let options = BatchOptions {
+            format: FileFormat::Gp,
+            recursive: true,
+            allow_losses: false,
+        };
+        let run = || convert_all(&dir, &output, options, |_, _, _| {}, || false).unwrap();
+        assert_eq!(run().converted, 1);
+        let again = run();
+        assert_eq!((again.total, again.converted, again.skipped), (1, 0, 1));
+        assert!(!output.join("out").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_cancel_while_files_are_searched_for_stops_the_search() {
+        let dir = temp_dir("cancel-search");
+        for index in 0..20 {
+            std::fs::write(dir.join(format!("{index}.gp5")), b"never read").unwrap();
+        }
+        let options = BatchOptions {
+            format: FileFormat::Gp,
+            recursive: true,
+            allow_losses: false,
+        };
+        let asked = std::cell::Cell::new(0);
+        let cancelled = || {
+            asked.set(asked.get() + 1);
+            asked.get() > 5
+        };
+        let output = dir.join("out");
+        let summary = convert_all(&dir, &output, options, |_, _, _| {}, cancelled).unwrap();
+        assert!(summary.cancelled);
+        assert!(summary.total < 20, "searched on: {}", summary.total);
+        assert_eq!((summary.converted, summary.failed), (0, 0));
+        assert!(!output.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_output_link_is_occupied() {
+        let dir = temp_dir("dangling");
+        let output = dir.join("out");
+        std::fs::create_dir(&output).unwrap();
+        std::fs::copy(testdata("basic/note_lengths.gp5"), dir.join("a.gp5")).unwrap();
+        let other = dir.join("other.gp");
+        std::os::unix::fs::symlink(&other, output.join("a.gp")).unwrap();
+        let options = BatchOptions {
+            format: FileFormat::Gp,
+            recursive: false,
+            allow_losses: false,
+        };
+        let summary = convert_all(&dir, &output, options, |_, _, _| {}, || false).unwrap();
+        assert_eq!(summary.skipped, 1);
+        assert!(!other.exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

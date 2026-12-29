@@ -63,7 +63,7 @@ pub enum LineBase {
 }
 
 /// The rules of `inner`, to put them back.
-fn rules_before(inner: &gscore_gp::Song) -> Change {
+pub(super) fn rules_before(inner: &gscore_gp::Song) -> Change {
     Change {
         kind: ChangeKind::LineRules {
             previous: inner.line_rules,

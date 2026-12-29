@@ -122,14 +122,19 @@ impl Journal {
         options: RecoveryOptions,
     ) -> Result<Self, String> {
         let source = recovered.source.as_deref();
-        Self::start_from(
+        let journal = Self::start_from(
             root,
             source,
             &recovered.base,
             &recovered.known_file,
             Some(recovered.format),
             options,
-        )
+        )?;
+        // A snapshot may have absorbed every edit. Mark this base before
+        // the caller discards the old session, even with no edits to replay.
+        write_atomic(&journal.dir, super::RESTORED, b"")
+            .map_err(|e| format!("cannot mark the restored document: {e}"))?;
+        Ok(journal)
     }
 
     /// The journal of `song`, which the user chose how to make of `file` at `source`, a MIDI
@@ -581,8 +586,8 @@ impl Writer<'_> {
             }
             Job::Source(path) => {
                 // Just saved there: what the file holds now is this document's.
-                let known_file =
-                    std::fs::read(&path).map_or_else(|_| String::new(), |bytes| checksum(&bytes));
+                let known_file = super::read_score(&path)
+                    .map_or_else(|_| String::new(), |bytes| checksum(&bytes));
                 let meta = meta_text(Some(&path), &known_file);
                 if let Err(e) = write_atomic(self.dir, META, meta.as_bytes()) {
                     self.report(format!("recovery journal: cannot write the metadata: {e}"));

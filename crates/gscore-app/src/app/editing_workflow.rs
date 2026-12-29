@@ -170,10 +170,42 @@ fn command_palette_goes_to_places_songs_and_windows() {
         harness.run();
     };
     // A place shows in the score while it is chosen; Escape goes back, Enter stays.
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor.toggle_cursor(gscore_edit::Cursor {
+        string: 2,
+        ..editor.cursor()
+    });
+    let cursors = editor.cursors();
+    assert_eq!(cursors.len(), 2);
+    editor
+        .perform(
+            gscore_edit::Action::Plain(gscore_edit::ActionId::SelectBeat),
+            0,
+        )
+        .unwrap();
+    assert!(editor.cursors_take_beats());
     search(&mut harness, "@chor");
     assert_eq!(bar(&harness), 3);
     press(&mut harness, Key::Escape);
     assert_eq!(bar(&harness), 0);
+    assert_eq!(
+        harness.state().document().unwrap().editor().cursors(),
+        cursors
+    );
+    assert!(
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .editor()
+            .cursors_take_beats()
+    );
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .keep_one_cursor();
     for (typed, there) in [
         ("@chrs", 3),
         (":2", 1),

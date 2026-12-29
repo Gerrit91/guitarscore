@@ -62,13 +62,18 @@ pub struct Recovered {
 
 impl Recovered {
     /// Whether the source file holds something else now than the document last read or
-    /// saved there: another program wrote it since. A missing file does not. Reads the
+    /// saved there. An unreadable file counts as changed, a missing one does not. Reads the
     /// file: call it off the UI thread.
     pub fn file_changed(&self) -> bool {
         self.source
             .as_deref()
-            .and_then(|path| std::fs::read(path).ok())
-            .is_some_and(|bytes| checksum(&bytes) != self.known_file)
+            .is_some_and(|path| match super::read_score(path) {
+                Ok(bytes) => checksum(&bytes) != self.known_file,
+                Err(crate::OpenError::Read { source, .. }) => {
+                    source.kind() != std::io::ErrorKind::NotFound
+                }
+                Err(_) => true,
+            })
     }
 }
 
@@ -92,7 +97,7 @@ pub fn find_sessions(root: &Path) -> Vec<FoundSession> {
         .filter_map(|dir| {
             // Held by a running GuitarScore (or unreadable): not ours to touch.
             let _lock = lock(&dir)?;
-            let (entries, damaged) = match read_journal(&dir) {
+            let (entries, _) = match read_journal(&dir) {
                 Ok(journal) => journal,
                 Err(error) => {
                     // A disk or permission problem, maybe passing: the folder may hold the
@@ -106,15 +111,19 @@ pub fn find_sessions(root: &Path) -> Vec<FoundSession> {
                 }
             };
             let since_save = edits_since_save(&entries);
-            let beyond = snapshot_beyond(&dir, entries.len(), damaged);
-            let changes = if beyond > 0 {
+            // A missing journal or a cut exactly between entries also
+            // leaves a valid prefix. Check the snapshot even in that case.
+            let ahead = snapshot_info(&dir).is_some_and(|(covered, _)| covered > entries.len());
+            let changes = if ahead {
                 0
             } else {
                 let first = entries.len().saturating_sub(since_save);
                 undo_steps(entries.get(first..).unwrap_or_default())
             };
             // Not `changes`: with everything undone there is still something to redo.
-            if since_save == 0 && beyond == 0 {
+            let restored =
+                entries.is_empty() && dir.join(super::RESTORED).try_exists().unwrap_or(true);
+            if since_save == 0 && !ahead && !restored {
                 let _ = std::fs::remove_dir_all(&dir);
                 return None;
             }
@@ -154,8 +163,8 @@ pub fn recover_with(
     let dir = &session.dir;
     let _lock = lock(dir)
         .ok_or_else(|| format!("{} is in use by another GuitarScore window", dir.display()))?;
-    let base = std::fs::read(dir.join(BASE))
-        .map_err(|e| format!("cannot read the recovery base in {}: {e}", dir.display()))?;
+    let base = super::read_score(&dir.join(BASE))
+        .map_err(|e| format!("cannot read the recovery base in {}: {e}", dir.display()));
     let source = read_source(dir);
     // The format decides whether Save writes in place. If the base is damaged, the file
     // name tells; failing that, a format that makes Save ask for a file (Save As).
@@ -166,17 +175,26 @@ pub fn recover_with(
     let made_from = names.find(|(_, name)| made_from.as_deref() == Some(*name));
     let format = made_from
         .map(|(format, _)| *format)
-        .or_else(|| detect_format(&base).ok())
+        .or_else(|| detect_format(base.as_ref().ok()?).ok())
         .or_else(|| source.as_deref().and_then(format_of_name))
         .unwrap_or(FileFormat::Gpx);
-    let (entries, damaged) = read_journal(dir).unwrap_or_default();
-    // The journal is damaged before entries the snapshot holds: only the snapshot has them.
-    let snapshot_ahead = snapshot_beyond(dir, entries.len(), damaged) > 0;
+    let (entries, damaged) = read_journal(dir)
+        .map_err(|e| format!("cannot read the journal in {}: {e}", dir.display()))?;
+    let snapshot = read_snapshot(dir);
+    let snapshot_ahead = snapshot
+        .as_ref()
+        .is_some_and(|(_, covered)| *covered > entries.len());
     let commands: Vec<&String> = entries.iter().filter(|e| e.as_str() != SAVED).collect();
     let damaged_count = usize::from(damaged);
 
-    let from_base = replay(&base, &prepare, &commands);
-    let from_snapshot = read_snapshot(dir).map(|(bytes, covered)| {
+    let known_file = read_meta(dir, "checksum=").unwrap_or_else(|| {
+        base.as_ref()
+            .map_or_else(|_| String::new(), |bytes| checksum(bytes))
+    });
+    let from_base = base.and_then(|bytes| {
+        replay(&bytes, &prepare, &commands).map(|(editor, count)| (editor, count, bytes))
+    });
+    let from_snapshot = snapshot.map(|(bytes, covered)| {
         // Entries before the snapshot are in it; count only the commands after.
         let skip = entries
             .iter()
@@ -188,7 +206,6 @@ pub fn recover_with(
     });
 
     let total = commands.len();
-    let known_file = read_meta(dir, "checksum=").unwrap_or_else(|| checksum(&base));
     let document = |editor, base, replayed: usize, from_snapshot| Recovered {
         editor,
         source: source.clone(),
@@ -201,18 +218,18 @@ pub fn recover_with(
         known_file: known_file.clone(),
     };
     let recovered = match (from_base, from_snapshot) {
-        (Ok((editor, replayed)), _) if replayed == total && !snapshot_ahead => {
+        (Ok((editor, replayed, base)), _) if replayed == total && !snapshot_ahead => {
             Ok(document(editor, base, replayed, false))
         }
         (base_result, Some((Ok((editor, replayed)), bytes, skip)))
             if snapshot_ahead
-                || base_result.as_ref().map_or(true, |(_, from_base)| {
+                || base_result.as_ref().map_or(true, |(_, from_base, _)| {
                     skip.saturating_add(replayed) > *from_base
                 }) =>
         {
             Ok(document(editor, bytes, skip.saturating_add(replayed), true))
         }
-        (Ok((editor, replayed)), _) => Ok(document(editor, base, replayed, false)),
+        (Ok((editor, replayed, base)), _) => Ok(document(editor, base, replayed, false)),
         (Err(error), _) => Err(error),
     };
     match &recovered {
@@ -277,14 +294,16 @@ fn half_made_long_ago(dir: &Path) -> bool {
 /// (a crash before it was created) counts as free.
 fn lock(dir: &Path) -> Option<Option<File>> {
     let path = dir.join(LOCK);
-    let Ok(file) = File::options().read(true).write(true).open(&path) else {
-        return Some(None);
+    let file = match File::options().read(true).write(true).open(&path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(None),
+        Err(_) => return None,
     };
     match file.try_lock() {
         Ok(()) => Some(Some(file)),
         Err(TryLockError::WouldBlock) => None,
-        // Locking unsupported here (some network file systems): treat it as free.
-        Err(TryLockError::Error(_)) => Some(None),
+        // A failed lock cannot tell us whether another writer is active.
+        Err(TryLockError::Error(_)) => None,
     }
 }
 
@@ -296,16 +315,6 @@ fn read_journal(dir: &Path) -> std::io::Result<(Vec<String>, bool)> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok((Vec::new(), false)),
         Err(error) => Err(error),
     }
-}
-
-/// How many entries a whole snapshot holds beyond the `read` entries of a `damaged`
-/// journal: entries the damage cut off that only the snapshot still has. 0 for an undamaged
-/// journal (the snapshot's entries are all in it) or without a snapshot.
-fn snapshot_beyond(dir: &Path, read: usize, damaged: bool) -> usize {
-    if !damaged {
-        return 0;
-    }
-    read_snapshot(dir).map_or(0, |(_, covered)| covered.saturating_sub(read))
 }
 
 /// Commands after the last save.
@@ -368,8 +377,8 @@ fn read_meta(dir: &Path, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The snapshot's bytes and how many journal entries it includes, if it is whole.
-fn read_snapshot(dir: &Path) -> Option<(Vec<u8>, usize)> {
+/// Discovery needs only the entry count, without reading every score.
+fn snapshot_info(dir: &Path) -> Option<(usize, String)> {
     let info = std::fs::read_to_string(dir.join(SNAPSHOT_INFO)).ok()?;
     let value = |key: &str| {
         info.lines()
@@ -377,8 +386,14 @@ fn read_snapshot(dir: &Path) -> Option<(Vec<u8>, usize)> {
             .map(str::to_owned)
     };
     let covered: usize = value("entries=")?.parse().ok()?;
-    let bytes = std::fs::read(dir.join(SNAPSHOT_SONG)).ok()?;
-    (checksum(&bytes) == value("checksum=")?).then_some((bytes, covered))
+    Some((covered, value("checksum=")?))
+}
+
+/// The snapshot's bytes and how many journal entries it includes, if it is whole.
+fn read_snapshot(dir: &Path) -> Option<(Vec<u8>, usize)> {
+    let (covered, expected) = snapshot_info(dir)?;
+    let bytes = super::read_score(&dir.join(SNAPSHOT_SONG)).ok()?;
+    (checksum(&bytes) == expected).then_some((bytes, covered))
 }
 
 /// An editor for the song in `bytes` with `commands` replayed, and how many replayed. A

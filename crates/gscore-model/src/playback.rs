@@ -83,6 +83,21 @@ fn master_points(points: Vec<(usize, gscore_gp::MixPoint)>) -> Vec<(MeasureIndex
         .collect()
 }
 
+/// `point` of the first bar, whose mixer has the volume and pan `start`; `None`: of another
+/// bar. The song's very start has the mixer's value, whatever a point there was given before
+/// the mixer was changed or its bar became the first: it only says that the value moves on
+/// from there, and a sudden one says nothing.
+fn at_start(point: MixPoint, start: Option<(u8, u8)>) -> Option<MixPoint> {
+    let Some((volume, pan)) = start.filter(|_| point.position <= 0.0) else {
+        return Some(point);
+    };
+    let value = match point.target {
+        MixTarget::Volume => volume,
+        MixTarget::Pan => pan,
+    };
+    point.gradual.then_some(MixPoint { value, ..point })
+}
+
 fn mix_point(point: &gscore_gp::MixPoint) -> MixPoint {
     MixPoint {
         position: crate::sound::clamp_position(point.position),
@@ -313,23 +328,41 @@ impl Song {
     /// Where the volume and pan of `track` change in `measure`, in bar order. The mixer's
     /// values ([`Self::track_sound`]) are what the song starts with.
     pub fn mix_points(&self, track: TrackIndex, measure: MeasureIndex) -> Vec<MixPoint> {
+        let (at, index) = (track, measure.get());
         let track = self.inner().tracks.get(track.get());
-        let Some(measure) = track.and_then(|track| track.measures.get(measure.get())) else {
+        let Some(measure) = track.and_then(|track| track.measures.get(index)) else {
             return Vec::new();
         };
-        measure.mix_points.iter().map(mix_point).collect()
+        let start = (index == 0)
+            .then(|| self.track_sound(at))
+            .flatten()
+            .map(|sound| (sound.volume, sound.pan));
+        let points = measure.mix_points.iter().map(mix_point);
+        points.filter_map(|point| at_start(point, start)).collect()
     }
 
     /// Where the master volume or pan changes within the song, each with its bar, in order;
     /// none when Guitar Pro has these changes switched off. [`Self::master_mix`] is what the
     /// song starts with.
     pub fn master_points(&self, target: MixTarget) -> Vec<(MeasureIndex, MixPoint)> {
-        master_points(self.inner().master_points(target))
+        self.with_master_start(master_points(self.inner().master_points(target)))
     }
 
     /// [`Self::master_points`], also when they are switched off.
     pub fn written_master_points(&self, target: MixTarget) -> Vec<(MeasureIndex, MixPoint)> {
-        master_points(self.inner().written_master_points(target))
+        self.with_master_start(master_points(self.inner().written_master_points(target)))
+    }
+
+    fn with_master_start(
+        &self,
+        points: Vec<(MeasureIndex, MixPoint)>,
+    ) -> Vec<(MeasureIndex, MixPoint)> {
+        let mix = self.master_mix();
+        let points = points.into_iter().filter_map(|(bar, point)| {
+            let start = (bar.get() == 0).then_some((mix.volume, mix.pan));
+            Some((bar, at_start(point, start)?))
+        });
+        points.collect()
     }
 
     /// Whether the master's changes of `target` are heard.

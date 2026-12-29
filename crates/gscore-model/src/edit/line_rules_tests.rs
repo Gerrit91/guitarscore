@@ -336,6 +336,25 @@ fn a_score_views_rules_follow_it() {
 }
 
 #[test]
+fn naming_the_first_section_preserves_manual_lines_and_undo() {
+    let mut song = song(&[GUITAR_6], 4).unwrap();
+    let first = MeasureIndex::new(0);
+    let track = LineScope::Track(TrackIndex::new(0));
+    let _ = song.set_line_bars(track, first, 0, Some(2)).unwrap();
+    let named = song
+        .set_section(first, "Intro", TrackColor::new(1))
+        .unwrap();
+    assert_eq!(song.hand_lines(track, first), [(0, 2)]);
+    let edited = song.set_line_bars(track, first, 0, Some(3)).unwrap();
+    let cleared = song.set_section(first, "", TrackColor::new(1)).unwrap();
+    assert_eq!(song.hand_lines(track, first), [(0, 3)]);
+    for change in [cleared, edited, named] {
+        song.revert(&change).unwrap();
+    }
+    assert_eq!(song.hand_lines(track, first), [(0, 2)]);
+}
+
+#[test]
 fn lines_set_by_hand_stay_with_their_section_and_view() {
     let (mut song, solo) = with_solo();
     let before = song.clone();

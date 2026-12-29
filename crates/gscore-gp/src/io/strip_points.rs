@@ -97,9 +97,9 @@ pub(crate) fn with_points(mut strip: String, points: &[(usize, MixPoint)]) -> St
             strip.replace_range(range, "");
             continue;
         }
-        let gradual = points
-            .iter()
-            .any(|(bar, point)| is_start(*bar, point) && point.target == old.target);
+        let gradual = points.iter().any(|(bar, point)| {
+            is_start(*bar, point) && point.target == old.target && point.gradual
+        });
         if let Some(linear) = strip
             .get(range.clone())
             .and_then(|xml| element(xml, "Linear"))

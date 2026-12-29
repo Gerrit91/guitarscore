@@ -18,6 +18,13 @@ pub(crate) struct Taps {
     weights: [f32; 4],
 }
 
+/// Two adjacent samples and their mix, relative to the moving write head.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LinearTaps {
+    back: usize,
+    fraction: f32,
+}
+
 /// The shortest delay [`DelayLine::read`] handles: the interpolator needs one sample after
 /// the read position and two before it.
 pub(crate) const MIN_DELAY: f32 = 2.0;
@@ -113,6 +120,11 @@ impl DelayLine {
     /// The signal `delay` samples back like [`DelayLine::read`], interpolated linearly:
     /// cheaper, and a little dull at the top, which a reverb's diffusion does not mind.
     pub(crate) fn read_linear(&self, delay: f32) -> f32 {
+        self.read_linear_at(self.linear_taps(delay))
+    }
+
+    /// Prepare a linear read once when the delay holds for a block.
+    pub(crate) fn linear_taps(&self, delay: f32) -> LinearTaps {
         let delay = if delay.is_finite() {
             delay.clamp(1.0, self.max_delay())
         } else {
@@ -120,6 +132,13 @@ impl DelayLine {
         };
         let back = delay as usize;
         let fraction = delay - back as f32;
+        LinearTaps { back, fraction }
+    }
+
+    /// Read at a previously prepared delay as the line advances.
+    #[inline]
+    pub(crate) fn read_linear_at(&self, taps: LinearTaps) -> f32 {
+        let LinearTaps { back, fraction } = taps;
         let a = self.at(back);
         let b = self.at(back.saturating_add(1));
         a + (b - a) * fraction

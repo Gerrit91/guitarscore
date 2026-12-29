@@ -7,6 +7,15 @@ stays 2026-11-14).
 
 ## Implemented Features
 
+As of 2026-12-29, desktop recovery also handles a missing base with a valid
+snapshot, a journal cut between entries, and a second crash immediately
+after restoring a snapshot.
+
+As of 2026-12-29, tied notes keep the key of their attack during scale-step
+transposition. Manual line counts survive naming or clearing the first section.
+Cancelling a location preview restores multiple cursors. Copied volume and
+pan ramps keep their end values and account for changes of meter.
+
 As of 2026-12-23, sound changes have clickable waveform badges separate from
 beat text. GuitarScore also saves an optional performer beside the track
 name for the track panel, mixer and practice view.

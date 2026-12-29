@@ -13349,3 +13349,84 @@ means when the tab is edited later.
 - Setting the program of a track's second or later sound stopped playback, by a click and so also on
   hover (choosing an acoustic tone sets the program). It is sent to the player now, like the first
   sound's. Adding, moving and deleting sounds and placing their switches play on as well.
+
+## 2026-12-29 — Stability review after v0.8.1
+
+- MusicXML counts padded staff bars, prioritizes sounding voices and reports overflow.
+  Changing the transposition after notes have sounded gave an import error (changed
+  the same day, below).
+- Scale steps follow a tie's original key. Drum diagrams stay put. Naming or clearing
+  the first section moves the manual lines with it, including on undo.
+- Pasting a group fills the space after shortened beats. Volume and pan ramps use
+  written measure lengths and keep a closing point at the end of the copied range.
+- The palette borrows the editor's undo cursor snapshot for temporary navigation.
+  The batch converter scans iteratively, checks cancellation during discovery,
+  excludes nested output and skips dangling destination links.
+- A kit header or packet failure tells the browser player which kit to retry.
+  The worklet smoke check sends a broken kit before playing through the SoundFont.
+- Interaction tests in `gscore-cli/tests/test_feature_interactions.rs` follow ties
+  through GP and MusicXML, reopen first-section layouts, and compare the played
+  volume and pan across a meter change, paste, GP save and undo. Inserting into
+  a ramp also needs a closing point before the paste to preserve earlier bars.
+  Multi-cursor tests cover 18 combinations of subdivisions, destinations and
+  note or whole-beat mode.
+
+## 2026-12-29 — Release checks after the first stability fixes
+
+- Recovery checks the snapshot entry count even after a clean journal cut.
+  A missing base can fall back to the snapshot. A restored document carries
+  an empty `restored` file so that another crash before the next edit cannot
+  hide work already in its base. A save entry still ends recovery.
+  Unreadable journals and locks stop recovery. Source comparisons treat a
+  read failure as a possible external edit and use the song size limit.
+- The modelled pickup computes its linear interpolation positions once per
+  block. A sample comparison covers both coils, pickup blending and bends.
+  Release `cargo xtask bench` measured 337.544 and 337.771 ms per second
+  of 96 strings before, 303.818 and 303.684 ms after (budget 325 ms).
+  Full engine 419.045 and 421.483 ms before, 395.935 and 393.385 ms after.
+  The second run opened the slowest basic file in 3.349 ms and took up to
+  1.173 ms for editing and layout.
+- Solo changes on a bus with plugin latency count silent frames separately
+  from the fade-in. A second solo during that wait used to restart a fade
+  at 75% gain in the regression case. It now stays silent.
+- The default corpus includes the 18 GP reference scores. In these files
+  the empty audio list moves out of MasterTrack and Dead becomes Muted.
+  The audit adds the counts under each equivalent name and still reports
+  a reduction. Three successive GP saves of each of 37 valid files (GP,
+  GP5, GPX and compressed MusicXML inputs) passed the normal save checks.
+
+## 2026-12-29 — Second look at the stability review
+
+- A MusicXML part that changes to an instrument in another key (a clarinet in B flat, then
+  in A) is imported again instead of refusing the whole score. Its later notes and keys are
+  rewritten for the first instrument, so each sounds as it should.
+- Random sessions extend the interaction tests. `test_copied_automation.rs` copies bars out
+  of random volume and pan curves over random meters and pickup bars and compares what is
+  played, of the copies and of the bars around them. Before the review 258 of its 400
+  sessions failed. `test_random_interactions.rs` moves tied notes by scale steps through
+  random keys and edits the first section with lines set by hand, each also saved and
+  undone. `any_damage_leaves_a_state_the_song_really_had` cuts and breaks recovery files at
+  random.
+- A ramp counts a pickup bar as a whole one, as playback does. Taking its short length
+  instead looks right and fails 9 of the 400 sessions.
+- Each fix of the review was broken on purpose to see whether a test notices.
+
+## 2026-12-29 — The newest features mixed with everything else
+
+- The random editing sessions (`gscore-cli/tests/sessions/mod.rs`) had none of the newer
+  edits: volume, pan, tempo and pedal points, moved marks, lines set by hand and what they
+  are based on, score views, concert tone, transposed passages, several voices at once,
+  held bends, mute and solo. They are in now, for the sessions that edit, save, undo,
+  merge, print and crash. A test checks that every edit in the list is taken by some song.
+- Found and fixed, each kept as a case in `test_editing_sessions.rs`:
+  a master volume or pan moving from the song's start kept its old value when the master
+  fader moved, and the song could not be saved. A change that became the song's start by
+  deleting bar 1 had the same fault, on tracks too. A muted track that was soloed could not
+  be saved. "Fill bars with rests" kept the place holder of an unused voice between the
+  rests, so beats had other numbers after a save.
+- Decided by the maintainer: mute and solo replace each other on a track, as Guitar Pro 7
+  has one state for both (a GP5 track with both is soloed). When bar 1 is deleted and the
+  next bar begins with its own volume or pan, the mixer takes that value, so the bar plays
+  as before.
+- `SEEDS=60` over all test songs, 660 sessions of 40 edits, runs without a fault. The
+  print test at `SEEDS=12` still finds small overlaps (`docs/gaps.md`).

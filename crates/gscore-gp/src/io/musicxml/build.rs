@@ -29,7 +29,7 @@ struct Slot {
 type Slurs = BTreeMap<u8, usize>;
 
 /// The voices of `staff`, highest first: the bars of each one.
-fn voices(staff: &Staff, bars: &[Bar]) -> Vec<Vec<Vec<Slot>>> {
+fn voices(staff: &Staff, bars: &[Bar], misfits: &mut MidiFit) -> Vec<Vec<Vec<Slot>>> {
     let mut names: Vec<&(u32, String)> = staff.bars.iter().flat_map(|b| b.voices.keys()).collect();
     names.sort_unstable();
     names.dedup();
@@ -46,11 +46,24 @@ fn voices(staff: &Staff, bars: &[Bar]) -> Vec<Vec<Vec<Slot>>> {
     }
     let many = names.len() > VOICES;
     let count = names.len().clamp(1, VOICES);
+    // When voice names change across bars, resting voices must not displace
+    // notes. Count any overflow in both the import preview and the song.
+    let sounding = |events: &&Vec<Event>| events.iter().any(|event| !event.notes.is_empty());
+    if many {
+        for bar in &staff.bars {
+            let overflow = bar.voices.values().filter(sounding).skip(VOICES);
+            for event in overflow.flatten() {
+                misfits.dropped = misfits.dropped.saturating_add(event.notes.len());
+            }
+        }
+    }
     let own = |bar: &StaffBar, voice: usize| -> Vec<Event> {
         let found = if many {
             // More names than voices: those a bar has take the places in their order.
-            let mut found = bar.voices.iter();
-            found.nth(voice).map(|(_, events)| events)
+            let mut found = bar.voices.values().filter(sounding);
+            found
+                .nth(voice)
+                .or_else(|| (voice == 0).then(|| bar.voices.values().next()).flatten())
         } else {
             names.get(voice).and_then(|name| bar.voices.get(name))
         };
@@ -543,7 +556,7 @@ fn staves(part: &Part, plan: &Plan, bars: &[Bar], misfits: &mut MidiFit) -> Made
         shift,
     };
     let voices = part.staves.iter().map(|staff| {
-        let mut voices = voices(staff, bars);
+        let mut voices = voices(staff, bars, misfits);
         for bars in &mut voices {
             for (slots, own) in bars.iter_mut().zip(&staff.bars) {
                 if own.simile.is_some() {
@@ -616,9 +629,16 @@ pub(super) fn song(score: &Score, plans: &[Option<Plan>]) -> Song {
             "Imported from MusicXML: {moved} note(s) outside the range of the strings were moved by an octave."
         ));
     }
+    let planned = score.parts.iter().zip(plans);
+    for (part, _) in planned.filter(|(part, plan)| part.rewritten && plan.is_some()) {
+        song.notice.push(format!(
+            "Imported from MusicXML: {} changes to an instrument in another key; its notes sound right and are written for the first one.",
+            if part.name.is_empty() { "a part" } else { &part.name }
+        ));
+    }
     if dropped > 0 {
         song.notice.push(format!(
-            "Imported from MusicXML: {dropped} note(s) could not be placed on the strings and were left out."
+            "Imported from MusicXML: {dropped} note(s) did not fit the available voices or strings and were left out."
         ));
     }
     song

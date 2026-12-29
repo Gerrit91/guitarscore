@@ -205,8 +205,8 @@ impl Song {
                 going.entry(at).or_default().insert(string, string);
             }
         }
-        // Where the last note of each string went, for those that hold on to it.
-        let mut went: BTreeMap<(TrackIndex, StaffIndex, VoiceIndex, i8), i8> = BTreeMap::new();
+        // A tie continues on the same string, in the key of its attack.
+        let mut went = BTreeMap::new();
         let mut moved = Vec::new();
         for (at, mut strings) in going {
             let Some(notes) = self.written_notes(at) else {
@@ -228,12 +228,19 @@ impl Song {
                     .note_on(at, number)
                     .is_some_and(|note| note.kind() == NoteKind::Tie);
                 if (tied || self.led_from(at, number).is_some())
-                    && let Some(there) = went.get(&line(*string))
+                    && let Some(&(there, _)) = went.get(&line(*string))
                 {
-                    *wanted = *there;
+                    *wanted = there;
                 }
             }
             let key = self.key_signature(at.measure).map_or(0, |own| own.key);
+            let key_of = |note: &GpNote| {
+                if note.kind == gscore_gp::NoteType::Tie {
+                    went.get(&line(note.string)).map_or(key, |&(_, key)| key)
+                } else {
+                    key
+                }
+            };
             let (open, capo) = self.written_strings(at.track, at.staff);
             let neck = Neck {
                 strings: open,
@@ -243,16 +250,19 @@ impl Song {
             };
             let how = NoteMove {
                 going: Some(&strings),
-                by: &|pitch| by.semitones(pitch, key),
+                by: &|note, pitch| by.semitones(pitch, key_of(note)),
             };
             let after = move_beat(notes, &neck, &how)
                 .map_err(|why| ModelError::Invalid(format!("{at}: {why}")))?;
             let Some(after) = after else {
                 continue;
             };
-            for (before, after) in notes.iter().zip(&after) {
-                went.insert(line(before.string), after.string);
-            }
+            let destinations = notes
+                .iter()
+                .zip(&after)
+                .map(|(before, after)| (line(before.string), (after.string, key_of(before))))
+                .collect::<Vec<_>>();
+            went.extend(destinations);
             moved.push((at, after));
         }
         Ok(moved)
@@ -295,6 +305,9 @@ impl Song {
             let (Some(shown), Some(track)) = (shown, self.staff(at.track, at.staff)) else {
                 continue;
             };
+            if track.is_percussion() {
+                continue;
+            }
             let key = self.key_signature(at.measure);
             let (key, minor) = key.map_or((0, false), |own| (own.key, own.minor));
             let Some(chord) = moved_chord(&shown.name, key, minor, by) else {
@@ -516,6 +529,47 @@ mod tests {
             .unwrap();
         assert_eq!(placed(&song), [[(2, 5)], [(2, 6)], [(2, 8)], [(2, 6)]]);
         song.revert(&change).unwrap();
+        assert!(crate::differences(&before, &song).is_empty());
+    }
+
+    #[test]
+    fn a_tie_uses_the_key_where_the_note_started() {
+        let mut song = crate::testing::song(&[crate::testing::GUITAR_6], 2).unwrap();
+        let second = BeatPosition {
+            measure: MeasureIndex::new(1),
+            ..at(0)
+        };
+        let string = StringNumber::new(2).unwrap();
+        for beat in [at(0), second] {
+            let _ = song
+                .set_note(beat, string, crate::Fret::new(5).unwrap())
+                .unwrap();
+        }
+        let _ = song.set_note_tie(second, string, true).unwrap();
+        let _ = song.set_key_signature(second.measure, 2, false).unwrap();
+        let before = song.clone();
+        let change = song
+            .transpose_passage(&[second], TransposeBy::Steps(1), PassageParts::Notes)
+            .unwrap();
+        for beat in [at(0), second] {
+            assert_eq!(song.note_on(beat, string).unwrap().fret().unwrap().get(), 6);
+        }
+        song.revert(&change).unwrap();
+        assert!(crate::differences(&before, &song).is_empty());
+    }
+
+    #[test]
+    fn a_drum_tracks_chord_names_stay_in_place() {
+        let mut song = song(&[&[(1, 1)]]);
+        let _ = song.set_track_drums(at(0).track, true).unwrap();
+        let _ = song
+            .set_chord_diagram(at(0), Some(&ChordDiagram::new("C")))
+            .unwrap();
+        let before = song.clone();
+        assert!(
+            song.transpose_passage(&[at(0)], TransposeBy::Semitones(2), PassageParts::Both)
+                .is_err()
+        );
         assert!(crate::differences(&before, &song).is_empty());
     }
 

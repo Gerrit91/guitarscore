@@ -44,6 +44,8 @@ pub const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(60);
 const LOCK: &str = "lock";
 const META: &str = "meta";
 const BASE: &str = "base";
+/// A restored base can already contain unsaved work before the first command.
+const RESTORED: &str = "restored";
 /// The metadata key that names, for a document whose base is the song made of a file that
 /// cannot be saved to, that file's format, until it is saved to a file of its own.
 const MADE_FROM: &str = "made_from=";
@@ -63,6 +65,11 @@ const PLACE: &str = "place";
 const PLACE_MAX: usize = 4096;
 /// The journal entry written after a save.
 const SAVED: &str = "!saved";
+
+/// Apply the same size limit as opening a score, even if a source changed on disk.
+fn read_score(path: &std::path::Path) -> Result<Vec<u8>, crate::OpenError> {
+    crate::read_with_progress(path, |_, _| {}, || false)
+}
 
 /// The per-user recovery directory, or `None` if the environment does not say where the
 /// home directory is: next to the crash reports (Linux and other Unix:

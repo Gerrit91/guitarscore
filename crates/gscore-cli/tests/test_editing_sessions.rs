@@ -23,7 +23,7 @@ use gscore_sound_state::state::{for_editing, for_saving};
 
 mod sessions;
 
-use sessions::{Rng, random_edit, run, session, shortened, songs};
+use sessions::{EDITS, Rng, filled, random_edit, run, session, shortened, songs};
 
 fn all_tracks(song: &Song) -> Vec<TrackIndex> {
     (0..song.track_count()).map(TrackIndex::new).collect()
@@ -203,6 +203,57 @@ const FOUND: &[(&str, &[&str], &str)] = &[
         &["transpose_tunings track=1 semitones=-12"],
         "a bass of an old song, whose bars name no clef, was written with a treble clef",
     ),
+    (
+        "staff.gp",
+        &[
+            "set_track_mute track=1 mute=true",
+            "set_track_solo track=1 solo=true",
+        ],
+        "a track both muted and soloed could not be saved",
+    ),
+    (
+        "steel_guitar_dadgad.gp5",
+        &[
+            "insert_beat track=1 measure=1 voice=2 beat=1 duration=1/4",
+            "fix_bars track=1 from=1 to=1",
+        ],
+        "a filled bar kept the place holder of its unused voice between the rests",
+    ),
+    (
+        "steel_guitar_dadgad.gp",
+        &[
+            "set_master_point measure=1 position=0 target=volume value=18 gradual=true",
+            "set_master_volume volume=15",
+        ],
+        "a master volume moving from the start kept the old one, and the song could not be saved",
+    ),
+    (
+        "steel_guitar_dadgad.gp",
+        &[
+            "insert_measure measure=1",
+            "set_master_point measure=2 position=0 target=pan value=60 gradual=true",
+            "delete_measure measure=1",
+        ],
+        "a change that became the song's start had a value of its own until it was saved",
+    ),
+    (
+        "steel_guitar_dadgad.gp",
+        &[
+            "insert_measure measure=1",
+            "set_mix_point track=1 measure=2 position=0 target=volume value=60 gradual=true",
+            "delete_measure measure=1",
+        ],
+        "a change that became the song's start had a value of its own until it was saved",
+    ),
+    (
+        "steel_guitar_dadgad.gp",
+        &[
+            "insert_measure measure=1",
+            "set_mix_point track=1 measure=2 position=0 target=volume value=60 gradual=false",
+            "delete_measure measure=1",
+        ],
+        "a change that became the song's start had a value of its own until it was saved",
+    ),
 ];
 
 #[test]
@@ -350,4 +401,22 @@ fn nothing_of_a_long_session_is_lost_in_a_crash() {
     }
     let _ = std::fs::remove_dir_all(&root);
     assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// So that a session really mixes all of them.
+#[test]
+fn every_edit_can_be_read_and_some_song_takes_it() {
+    let songs = songs();
+    for (index, edit) in EDITS.iter().enumerate() {
+        let taken = (0..4000).any(|round| {
+            let mut rng = Rng(round * 7919 + 1);
+            let (_, song) = &songs[usize::try_from(round).unwrap() % songs.len()];
+            let mut editor = TabEditor::new(song.clone(), TrackIndex::new(0));
+            for _ in 0..12 {
+                let _ = run(&mut editor, &random_edit(&mut rng, song));
+            }
+            run(&mut editor, &filled(edit, &mut rng, song))
+        });
+        assert!(taken, "edit {index} is never taken: {edit}");
+    }
 }

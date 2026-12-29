@@ -21,7 +21,7 @@ use crate::tab_editor::{Advance, FRET_DIGIT_WINDOW_MS, Outcome, PendingDigit, Ta
 
 /// Where the cursors are: what an undo puts back.
 #[derive(Debug, Clone)]
-pub(crate) struct Places {
+pub struct Places {
     cursor: Cursor,
     others: Vec<Cursor>,
     whole_beats: bool,
@@ -152,12 +152,21 @@ impl TabEditor {
         }
     }
 
-    pub(crate) fn places(&self) -> Places {
+    /// Captures all cursors and whether they act on whole beats.
+    pub fn places(&self) -> Places {
         Places {
             cursor: self.cursor,
             others: self.others.clone(),
             whole_beats: self.whole_beats,
         }
+    }
+
+    /// Restores cursors after temporary navigation within this document.
+    pub fn restore_cursors(&mut self, places: Places) {
+        self.go_to(places);
+        self.cursor.clamp(self.editor.song());
+        self.pending = None;
+        self.step = None;
     }
 
     /// Puts the cursors back where an undone or redone edit was made.

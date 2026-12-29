@@ -5,6 +5,29 @@ the v0.1.0 release, sound section updated 2026-11-13 for v0.2.0 (items 2, 4, the
 benchmark and the browser's crashes and updates again later that day); the history behind each item is in `docs/devlog.md`. Planned work is
 in `docs/milestones/README.md`.
 
+**Recovery (2026-12-29).** When a snapshot supplies the missing part of the
+journal, undo history starts at that snapshot. A clean cut after the most
+recent snapshot can still lose later edits without a detectable partial line.
+Recovery skips an inaccessible lock and leaves the folder for a later start.
+
+**MusicXML (2026-12-29).** A part that changes to an instrument in another key
+sounds right, but all of it is written for the first instrument, and chord names
+after the change stay as the file writes them. At most four
+sounding voices per staff and measure are kept. Extra notes count as dropped.
+
+**Bars pasted at the start of a song (2026-12-29).** A song starts with the
+mixer's volume and pan. Bars pasted before the first one whose volume or pan is
+moving already therefore begin at the mixer's value, not at the copied one.
+
+**Small overlaps in print (2026-12-29).** `SEEDS=12` in `test_print_sessions.rs` finds
+signs that touch: two tempo marks or two fade texts close together in narrow bars, a
+triplet's 3 and a beat's text, a natural and a bar repeat sign, a stem or line and a
+dynamic, and a beam of one voice and a rest of another.
+
+**Batch conversion (2026-12-29).** Existing output names, including dangling
+symlinks, are skipped. A concurrent change between the check and the write
+can still replace a destination. Parent directory links are followed.
+
 **Backup paths (M31, 2026-12-24).** When a backup is required, the desktop
 and CLI reject directories and symlinks at the generated backup path. The
 check happens before writing. A concurrent replacement of that path between
@@ -15,6 +38,10 @@ Actions with options use their existing dialogs. Inline bar counts, stroke
 patterns and translated aliases from GP8 are still missing.
 
 ## Sound and playback
+
+**Browser drum kits (2026-12-29).** A damaged kit falls back to the SoundFont
+and can be requested again. Decoding still allocates in the audio worklet.
+Moving that work off the render thread needs a design for transferring samples.
 
 **External sends (M32, 2026-12-24).** The Send block's External tab plays through a
 hardware effect, tested on virtual interfaces only: no pedal, no Windows, no macOS yet.

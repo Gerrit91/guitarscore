@@ -141,6 +141,7 @@ fn put_into_bar(
     voice: BeatPosition,
     landings: &[Landing],
     whole: bool,
+    keep_spacing: bool,
 ) -> Result<BarEdit, EditError> {
     let mut edit = BarEdit::default();
     let mut beats = Vec::new();
@@ -198,7 +199,9 @@ fn put_into_bar(
         let at = edit.now(index);
         let mut next = at.saturating_add(1);
         let mut time = start;
-        let mut split = is_rest;
+        // A group pasted at one cursor keeps its offsets. Shortening an
+        // existing sounding beat must not pull the following pieces earlier.
+        let mut split = is_rest || keep_spacing;
         if first.time <= start {
             own = own.get(1..).unwrap_or_default();
             if whole {
@@ -271,6 +274,7 @@ type Landed = Vec<(Target, BeatPosition)>;
 fn put(
     song: &Song,
     whole: bool,
+    keep_spacing: bool,
     mut targets: Vec<(Target, &(PastedBeats, NoteValue))>,
 ) -> Result<(Vec<Command>, Landed), EditError> {
     targets.sort_by_key(|((bar, time, _), _)| (*bar, *time));
@@ -299,7 +303,7 @@ fn put(
         let Some(voice) = voice else {
             continue;
         };
-        let edit = put_into_bar(song, voice, &landings, whole)?;
+        let edit = put_into_bar(song, voice, &landings, whole, keep_spacing)?;
         for ((target, _), landing) in bar.iter().filter_map(|own| {
             let same = |landing: &Landing| landing.time == own.0.1;
             Some((own, landings.iter().position(same)?))
@@ -461,7 +465,7 @@ impl TabEditor {
                 }
             }
         }
-        let (edits, landed) = put(&song, whole, targets)?;
+        let (edits, landed) = put(&song, whole, pieces.len() != cursors.len(), targets)?;
         commands.extend(edits);
         if commands.is_empty() {
             return Ok(Outcome::Nothing);

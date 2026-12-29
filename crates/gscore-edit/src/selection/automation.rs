@@ -31,7 +31,8 @@ struct State {
 }
 
 /// Every change of one value in a song.
-struct Line {
+struct Line<'a> {
+    song: &'a Song,
     /// What the song starts with.
     start: usize,
     points: Vec<Point>,
@@ -105,8 +106,13 @@ impl Point {
     }
 }
 
-impl Line {
-    fn mix(start: u8, on: bool, points: impl Iterator<Item = (MeasureIndex, MixPoint)>) -> Self {
+impl<'a> Line<'a> {
+    fn mix(
+        song: &'a Song,
+        start: u8,
+        on: bool,
+        points: impl Iterator<Item = (MeasureIndex, MixPoint)>,
+    ) -> Self {
         let points = points.map(|(measure, point)| {
             let mut found = Point {
                 bar: measure.get(),
@@ -123,13 +129,14 @@ impl Line {
             found
         });
         Line {
+            song,
             start: usize::from(start),
             points: points.collect(),
             on,
         }
     }
 
-    fn of_track(song: &Song, track: TrackIndex, target: MixTarget) -> Option<Self> {
+    fn of_track(song: &'a Song, track: TrackIndex, target: MixTarget) -> Option<Self> {
         let sound = song.track_sound(track)?;
         let start = match target {
             MixTarget::Volume => sound.volume,
@@ -141,23 +148,24 @@ impl Line {
         });
         let points = points.filter(|(_, point)| point.target == target);
         Some(Line::mix(
+            song,
             start,
             song.mix_points_play(track, target),
             points,
         ))
     }
 
-    fn of_master(song: &Song, target: MixTarget) -> Self {
+    fn of_master(song: &'a Song, target: MixTarget) -> Self {
         let master = song.master_mix();
         let start = match target {
             MixTarget::Volume => master.volume,
             MixTarget::Pan => master.pan,
         };
         let points = song.written_master_points(target).into_iter();
-        Line::mix(start, song.master_points_play(target), points)
+        Line::mix(song, start, song.master_points_play(target), points)
     }
 
-    fn of_sounds(song: &Song, track: TrackIndex) -> Self {
+    fn of_sounds(song: &'a Song, track: TrackIndex) -> Self {
         let points = bars(song).flat_map(|bar| {
             let switches = song.sound_switches(track, bar).into_iter();
             switches.map(move |switch| Point {
@@ -170,6 +178,7 @@ impl Line {
             })
         });
         Line {
+            song,
             start: 0,
             points: points.collect(),
             on: true,
@@ -188,7 +197,25 @@ impl Line {
         };
         match self.points.get(next) {
             Some(next) if last.state.gradual => {
-                let share = (bar as f64 - last.at()) / (next.at() - last.at());
+                // Playback interpolates in written time. A 2/4 bar covers
+                // half the distance of a 4/4 bar in the same ramp. A pickup bar
+                // counts as written, not as short as it is played.
+                let track = self.song.track(TrackIndex::new(0));
+                let length = |index| {
+                    let measure = track.as_ref()?.measure(MeasureIndex::new(index))?;
+                    let time = measure.time_signature().ok()?;
+                    Some(f64::from(time.numerator()) / f64::from(time.denominator()))
+                };
+                let time = |first, end| (first..end).map(|i| length(i).unwrap_or(1.0)).sum::<f64>();
+                let left =
+                    time(last.bar, bar) - f64::from(last.place) * length(last.bar).unwrap_or(1.0);
+                let right =
+                    time(bar, next.bar) + f64::from(next.place) * length(next.bar).unwrap_or(1.0);
+                let share = if left + right > 0.0 {
+                    left / (left + right)
+                } else {
+                    1.0
+                };
                 let (from, to) = (last.state.value as f64, next.state.value as f64);
                 State {
                     value: (from + (to - from) * share).round() as usize,
@@ -205,13 +232,35 @@ impl Line {
             return None;
         }
         let inside = |point: &&Point| (first..=last).contains(&point.bar);
-        let points = self.points.iter().filter(inside).map(|point| Point {
-            bar: point.bar.saturating_sub(first),
-            ..*point
-        });
+        let mut points: Vec<_> = self
+            .points
+            .iter()
+            .filter(inside)
+            .map(|point| Point {
+                bar: point.bar.saturating_sub(first),
+                ..*point
+            })
+            .collect();
+        // A ramp heading beyond the copied range needs its own target,
+        // independent of the value restored at the next bar's start.
+        let end = self.before(last.saturating_add(1));
+        if end.gradual
+            && !points.last().is_some_and(|point| {
+                point.bar == last.saturating_sub(first) && point.thousandths() == 1000
+            })
+        {
+            points.push(Point {
+                bar: last.saturating_sub(first),
+                place: 1.0,
+                state: State {
+                    gradual: false,
+                    ..end
+                },
+            });
+        }
         Some(LineClip {
             from: self.before(first),
-            points: points.collect(),
+            points,
             on: self.on,
         })
     }
@@ -383,6 +432,25 @@ fn edits(
         state,
     };
     let mut state = before.before(place.start);
+    // Keep an incoming ramp headed toward its original boundary value.
+    // The opening point of the paste can have a different value at the
+    // same tick, on the other side of the barline.
+    if state.gradual
+        && let Some(bar) = place.start.checked_sub(1)
+        && !now
+            .points
+            .iter()
+            .any(|point| point.bar == bar && point.thousandths() == 1000)
+    {
+        set.push(Point {
+            bar,
+            place: 1.0,
+            state: State {
+                gradual: false,
+                ..state
+            },
+        });
+    }
     for copy in 0..place.copies {
         let Some(clip) = clip else {
             break;

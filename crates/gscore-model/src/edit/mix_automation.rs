@@ -12,7 +12,65 @@ use crate::sound::{MixPoint, MixTarget, clamp_position};
 /// its place in thousandths, a file has a third of a bar exactly.
 const SAME_PLACE: f32 = 6e-4;
 
+/// What a track's (`None`: the master's) volume or pan is given at the start of a bar.
+pub(super) type MixStart = (Option<TrackIndex>, MixPoint);
+
 impl Song {
+    /// The changes heard right at the start of `measure`, of every track and the master.
+    pub(super) fn mix_starts(&self, measure: MeasureIndex) -> Vec<MixStart> {
+        let opens = |point: &MixPoint| point.position < SAME_PLACE;
+        let mut starts: Vec<MixStart> = Vec::new();
+        for track in (0..self.track_count()).map(TrackIndex::new) {
+            let points = self.mix_points(track, measure).into_iter().filter(opens);
+            let heard = points.filter(|point| self.mix_points_play(track, point.target));
+            starts.extend(heard.map(|point| (Some(track), point)));
+        }
+        for target in [MixTarget::Volume, MixTarget::Pan] {
+            let points = self.master_points(target).into_iter();
+            let own = points.filter(|(bar, point)| *bar == measure && opens(point));
+            starts.extend(own.map(|(_, point)| (None, point)));
+        }
+        starts
+    }
+
+    /// Gives the mixer the values of `starts`, now those of the song's start, after `change`
+    /// made their bar the first one. All of it is one change.
+    pub(super) fn start_with(
+        &mut self,
+        starts: &[MixStart],
+        change: Change,
+    ) -> Result<Change, ModelError> {
+        if starts.is_empty() {
+            return Ok(change);
+        }
+        let mut changes = vec![change];
+        for (track, point) in starts {
+            let set = match (track, point.target) {
+                (Some(track), MixTarget::Volume) => self.set_track_volume(*track, point.value),
+                (Some(track), MixTarget::Pan) => self.set_track_pan(*track, point.value),
+                (None, MixTarget::Volume) => self.set_master_volume(point.value),
+                (None, MixTarget::Pan) => self.set_master_pan(point.value),
+            };
+            let point_taken = match track {
+                Some(track) if !point.gradual => Some(*track),
+                _ => None,
+            };
+            let done = set.and_then(|set| {
+                changes.push(set);
+                if let Some(track) = point_taken {
+                    let first = MeasureIndex::new(0);
+                    changes.push(self.remove_mix_point(track, first, point.target, 0.0)?);
+                }
+                Ok(())
+            });
+            if let Err(error) = done {
+                self.undo_all(&changes);
+                return Err(error);
+            }
+        }
+        Ok(Change::batch(changes))
+    }
+
     /// Sets `point` on `measure` of `track`: replaces a point of the same target at the same
     /// place, else adds it in bar order.
     ///
@@ -215,5 +273,53 @@ mod tests {
         assert!(crate::differences(&before, &song).is_empty());
         song.revert(&volume).unwrap();
         assert!(crate::differences(&before, &song).is_empty());
+    }
+
+    #[test]
+    fn a_bar_that_becomes_the_first_brings_its_volume_to_the_mixer() {
+        for gradual in [false, true] {
+            let mut song = song();
+            let (first, second) = (MeasureIndex::new(0), MeasureIndex::new(1));
+            let _ = song
+                .set_mix_point(TRACK, second, point(0.0, 30, gradual))
+                .unwrap();
+            let _ = song
+                .set_master_point(second, point(0.0, 40, gradual))
+                .unwrap();
+            let before = song.clone();
+            let deleted = song.delete_measure(first).unwrap();
+            assert_eq!(song.track_sound(TRACK).unwrap().volume, 30);
+            assert_eq!(song.master_mix().volume, 40);
+            let start = gradual.then_some(point(0.0, 30, true));
+            assert_eq!(song.mix_points(TRACK, first), Vec::from_iter(start));
+            song.revert(&deleted).unwrap();
+            assert!(crate::differences(&before, &song).is_empty());
+            // Switched off, it was not heard, and the mixer stays.
+            let _ = song
+                .switch_mix_points(TRACK, MixTarget::Volume, false)
+                .unwrap();
+            let volume = song.track_sound(TRACK).unwrap().volume;
+            let _ = song.delete_measure(first).unwrap();
+            assert_eq!(song.track_sound(TRACK).unwrap().volume, volume);
+        }
+    }
+
+    #[test]
+    fn a_track_is_muted_or_soloed_never_both() {
+        let mut song = song();
+        let state = |song: &Song| {
+            let track = song.track(TRACK).unwrap();
+            (track.is_muted(), track.is_soloed())
+        };
+        let _ = song.set_track_mute(TRACK, true).unwrap();
+        let soloed = song.set_track_solo(TRACK, true).unwrap();
+        assert_eq!(state(&song), (false, true));
+        song.revert(&soloed).unwrap();
+        assert_eq!(state(&song), (true, false));
+        let _ = song.set_track_solo(TRACK, true).unwrap();
+        let _ = song.set_track_mute(TRACK, true).unwrap();
+        assert_eq!(state(&song), (true, false));
+        let _ = song.set_track_mute(TRACK, false).unwrap();
+        assert_eq!(state(&song), (false, false));
     }
 }

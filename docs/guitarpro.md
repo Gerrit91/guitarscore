@@ -626,3 +626,10 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     when every voice is open to edits; the `>` is part of what Guitar Pro writes. Every
     Guitar Pro file seen has `0>`; the meaning of `1>` is documented by alphaTab's exporter.
     Not in share links. Test `the_multivoice_mode_is_kept`.
+70. MusicXML (2026-12-29). Count the staff bars after padding shorter parts to the
+    longest one before allocating them. When voice names change across the score,
+    give the four available voices to sounding notes first and report excess notes
+    in the import preview and song notices. A track has only one transposition: after
+    a change of instrument the later notes and keys are rewritten for the first one, so
+    that every note sounds as it should, and a notice says so. Regression tests
+    are in `gscore-io/tests/test_musicxml_import.rs`.
