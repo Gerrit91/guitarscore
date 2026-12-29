@@ -1280,8 +1280,15 @@ const MARK_LINE: ParamInfo = ParamInfo {
     required: false,
     default: Some("needed unless x is none"),
     help: "The staff line it is measured from: notation_top, notation_bottom, tab_top or \
-tab_bottom. While that staff is hidden the mark is at its usual place. With x none: all, to put \
-it back at hidden staves too",
+tab_bottom",
+};
+
+const MARK_STAVES: ParamInfo = ParamInfo {
+    name: "staves",
+    required: false,
+    default: Some("needed unless x is none; then every choice of staves"),
+    help: "The staves it is for, as set_track_staves names them. With others shown the mark is \
+at its usual place",
 };
 
 pub(crate) const MOVE_MARK: CommandInfo = CommandInfo {
@@ -1301,6 +1308,7 @@ its own. It stays there until the beat gets other strings or another length.",
         MARK_X,
         MARK_Y,
         MARK_LINE,
+        MARK_STAVES,
     ],
 };
 

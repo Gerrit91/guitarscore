@@ -60,19 +60,14 @@ impl StaffLine {
         }
     }
 
-    /// Whether it is one of the tab's.
-    pub fn of_tab(self) -> bool {
-        matches!(self, StaffLine::TabTop | StaffLine::TabBottom)
-    }
-
     /// The line called `id`.
     pub fn of_id(id: &str) -> Option<StaffLine> {
         Self::ALL.into_iter().find(|line| line.id() == id)
     }
 }
 
-/// Where a moved mark stands, kept on the beat it belongs to. A mark can have a place at the
-/// notation and one at the tab: the first whose staff is shown is used.
+/// Where a moved mark stands, kept on the beat it belongs to. A mark can have a place for each
+/// choice of staves its track shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MovedMark {
     /// Which mark.
@@ -84,9 +79,11 @@ pub struct MovedMark {
     /// How far its lower side is under `line` (negative: over it), in hundredths of a staff
     /// space.
     pub y: i16,
-    /// The line its height is measured from. While that staff is not shown, the mark stands
-    /// at its usual place.
+    /// The line its height is measured from.
     pub line: StaffLine,
+    /// The staves that were shown: 1 for the notation, 2 for the tab, 4 for the slashes, added
+    /// up. With others the mark stands at its usual place: they are drawn differently.
+    pub staves: u8,
     /// The notes it was placed for: with other notes it is not valid any more.
     pub notes: u32,
 }

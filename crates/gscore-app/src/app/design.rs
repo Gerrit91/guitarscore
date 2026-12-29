@@ -356,7 +356,7 @@ pub(super) fn overlay(
                     commands.extend(reset_commands(design, &list));
                     let own = |mark: &&MovableMark| mark.moved && list.contains(&mark.at.measure);
                     let moved = design.movable.iter().filter(own);
-                    commands.extend(moved.map(|mark| put_back(mark.at, mark.mark)));
+                    commands.extend(moved.map(put_back));
                 }
             }
         }
@@ -442,7 +442,7 @@ fn marks(
             let corner = drag.from + by / scale;
             let place = movable.place_at(Point::new(corner.x, corner.y));
             // Held still, nothing changes.
-            if design.song.mark_place(at, mark) != Some(place) {
+            if design.song.mark_place(at, mark, place.staves) != Some(place) {
                 let merge = std::mem::replace(&mut drag.sent, true);
                 *dragged = Some((
                     Command::MoveMark {
@@ -458,19 +458,19 @@ fn marks(
             state.mark = None;
         }
         if response.double_clicked() && movable.moved {
-            commands.push(put_back(at, mark));
+            commands.push(put_back(movable));
         } else if movable.moved && !active {
             response.on_hover_text("Double-click to put it back");
         }
     }
 }
 
-/// The command that puts a moved mark back where the layout has it, at the staves shown.
-fn put_back(at: BeatPosition, mark: BeatMark) -> Command {
+/// The command that puts a moved mark back where the layout has it with the staves shown.
+fn put_back(movable: &MovableMark) -> Command {
     Command::MoveMark {
-        at,
-        mark,
-        place: MarkMove::Back,
+        at: movable.at,
+        mark: movable.mark,
+        place: MarkMove::Back(movable.staves),
     }
 }
 
@@ -943,6 +943,7 @@ mod tests {
             x: 10,
             y: -400,
             line: gscore_model::StaffLine::TabTop,
+            staves: gscore_model::TrackStaves::NOTATION_AND_TAB,
         });
         let _ = song.set_mark_place(at, mark, place).unwrap();
         let commands = reset_all_commands(&song);

@@ -653,14 +653,7 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
         "set_track_staves" => {
             let track = TrackIndex::new(optional_position(args, "track")?.unwrap_or(0));
             let text = args.required("staves")?;
-            let staves = TrackStaves::from_id(&text).ok_or_else(|| {
-                bad(
-                    args.command,
-                    "staves",
-                    &text,
-                    "both, tab, notation, tab+slash, notation+slash, both+slash or slash",
-                )
-            })?;
+            let staves = staves_named(args, &text)?;
             Ok(Command::SetTrackStaves { track, staves })
         }
         "set_master_volume" => Ok(Command::SetMasterVolume {
@@ -1529,8 +1522,13 @@ fn width_arg(args: &mut Args) -> Result<Option<u16>, ParseError> {
     Ok(Some(percent))
 }
 
-/// The `offset` parameter of a moved beat: hundredths of a staff space; `0` (or `none`) puts
-/// the column back.
+fn staves_named(args: &Args, text: &str) -> Result<TrackStaves, ParseError> {
+    TrackStaves::from_id(text).ok_or_else(|| {
+        let expected = "both, tab, notation, tab+slash, notation+slash, both+slash or slash";
+        bad(args.command, "staves", text, expected)
+    })
+}
+
 /// The mark a `move_mark` line names, and where it goes.
 fn mark_args(args: &mut Args) -> Result<(BeatMark, MarkMove), ParseError> {
     let id = args.required("mark")?;
@@ -1549,15 +1547,15 @@ fn mark_args(args: &mut Args) -> Result<(BeatMark, MarkMove), ParseError> {
     };
     let x = args.required("x")?;
     if x == "none" {
-        let back = match args.take("line").as_deref() {
-            None => MarkMove::Back,
-            Some("all") => MarkMove::BackEverywhere,
-            Some(line) => return Err(bad(args.command, "line", line, "all, or nothing")),
+        let back = match args.take("staves") {
+            None => MarkMove::BackEverywhere,
+            Some(text) => MarkMove::Back(staves_named(args, &text)?),
         };
         return Ok((BeatMark { kind, string }, back));
     }
     let y = args.required("y")?;
     let line = args.required("line")?;
+    let staves = args.required("staves")?;
     let number = |name, text: &str| {
         text.parse::<i16>()
             .ok()
@@ -1574,10 +1572,13 @@ fn mark_args(args: &mut Args) -> Result<(BeatMark, MarkMove), ParseError> {
             let expected = "notation_top, notation_bottom, tab_top or tab_bottom";
             bad(args.command, "line", &line, expected)
         })?,
+        staves: staves_named(args, &staves)?,
     };
     Ok((BeatMark { kind, string }, MarkMove::To(place)))
 }
 
+/// The `offset` parameter of a moved beat: hundredths of a staff space; `0` (or `none`) puts
+/// the column back.
 fn offset_arg(args: &mut Args) -> Result<Option<i16>, ParseError> {
     let text = args.required("offset")?;
     if text == "none" {

@@ -3,11 +3,11 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
+use crate::Change;
 use crate::duration::NoteValue;
 use crate::interop::{as_gp, from_gp};
 use crate::position::{BeatIndex, Fret, VoiceIndex};
 use crate::test_support::{GUITAR_6, beat, measure, song as test_song, track};
-use crate::{Change, TrackStaves};
 
 /// Four quarters: 5 hammered on to 7 on string 3, then two others. The bar after has one note.
 fn song() -> Song {
@@ -47,10 +47,13 @@ fn fret(number: u8) -> Fret {
     Fret::new(number).unwrap()
 }
 
+const BOTH: TrackStaves = TrackStaves::NOTATION_AND_TAB;
+
 const PLACE: MarkPlace = MarkPlace {
     x: 50,
     y: -300,
     line: StaffLine::TabTop,
+    staves: BOTH,
 };
 
 fn letter() -> BeatMark {
@@ -63,7 +66,7 @@ fn letter() -> BeatMark {
 fn moved() -> Song {
     let mut song = song();
     let _ = song.set_mark_place(at(0), letter(), Some(PLACE)).unwrap();
-    assert_eq!(song.mark_place(at(0), letter()), Some(PLACE));
+    assert_eq!(song.mark_place(at(0), letter(), BOTH), Some(PLACE));
     song
 }
 
@@ -74,7 +77,7 @@ fn another_fret_or_another_beat_keeps_the_place() {
     let _ = song.set_note(at(3), string(1), fret(1)).unwrap();
     let _ = song.set_note(at(3), string(2), fret(1)).unwrap();
     let _ = song.set_note(at(0), string(3), fret(4)).unwrap();
-    assert_eq!(song.mark_place(at(0), letter()), Some(PLACE));
+    assert_eq!(song.mark_place(at(0), letter(), BOTH), Some(PLACE));
 }
 
 #[test]
@@ -106,11 +109,11 @@ fn other_strings_or_another_length_put_the_mark_back_and_undo_brings_it() {
     for (name, edit) in edits {
         let mut song = moved();
         let change = edit(&mut song);
-        assert_eq!(song.mark_place(at(0), letter()), None, "{name}");
+        assert_eq!(song.mark_place(at(0), letter(), BOTH), None, "{name}");
         assert!(song.moved_marks(at(0)).is_empty(), "{name}");
         song.revert(&change).unwrap();
         assert_eq!(
-            song.mark_place(at(0), letter()),
+            song.mark_place(at(0), letter(), BOTH),
             Some(PLACE),
             "{name}, undone"
         );
@@ -127,7 +130,7 @@ fn a_text_is_the_first_beats_own() {
     let _ = song.set_mark_place(at(0), text, Some(PLACE)).unwrap();
     // The second note is not its business.
     let _ = song.clear_note(at(1), string(3)).unwrap();
-    assert_eq!(song.mark_place(at(0), text), Some(PLACE));
+    assert_eq!(song.mark_place(at(0), text, BOTH), Some(PLACE));
     let found = song.staff_moved_marks(TrackIndex::new(0), StaffIndex::new(0));
     assert_eq!(found, [(at(0), text, PLACE)]);
 }
@@ -141,6 +144,7 @@ fn a_mark_that_is_not_there_or_goes_too_far_is_refused() {
         x: 0,
         y: 4001,
         line: StaffLine::TabTop,
+        staves: BOTH,
     };
     assert!(song.set_mark_place(at(0), letter(), Some(far)).is_err());
     assert_eq!(as_gp(&song), &before);
@@ -154,7 +158,7 @@ fn placing_and_putting_back_undo_exactly() {
     let back = song.set_mark_place(at(0), letter(), None).unwrap();
     assert_eq!(as_gp(&song), &before);
     song.revert(&back).unwrap();
-    assert_eq!(song.mark_place(at(0), letter()), Some(PLACE));
+    assert_eq!(song.mark_place(at(0), letter(), BOTH), Some(PLACE));
     song.revert(&placed).unwrap();
     assert_eq!(as_gp(&song), &before);
 }
@@ -174,50 +178,48 @@ fn a_bars_print_tells_its_notes() {
     assert_eq!(after[1], before[1]);
 }
 
-/// A mark has a place at the tab and one at the notation: moving it, or putting it back, while
-/// one of them is hidden leaves the hidden one alone.
+/// A mark has a place for each choice of staves: moving it, or putting it back, with some of
+/// them shown leaves its places for the others alone.
 #[test]
-fn moving_a_mark_leaves_its_place_at_a_hidden_staff() {
-    let track = TrackIndex::new(0);
+fn a_mark_has_a_place_for_each_choice_of_staves() {
     let mut song = song();
-    let show = |song: &mut Song, staves| {
-        let _ = song.set_track_staves(track, staves).unwrap();
-    };
     let mark = BeatMark {
         kind: MarkKind::Dynamic,
         string: None,
     };
-    let at_line = |line, y| MarkPlace { x: 0, y, line };
-    let tab = at_line(StaffLine::TabBottom, 200);
-    let notation = at_line(StaffLine::NotationTop, -300);
-    show(&mut song, TrackStaves::NOTATION_AND_TAB);
-    let _ = song.set_mark_place(at(0), mark, Some(tab)).unwrap();
-
-    show(&mut song, TrackStaves::NOTATION_ONLY);
-    assert_eq!(song.mark_place(at(0), mark), None);
-    let moved = song.set_mark_place(at(0), mark, Some(notation)).unwrap();
-    assert_eq!(song.mark_place(at(0), mark), Some(notation));
-    for staves in [TrackStaves::NOTATION_AND_TAB, TrackStaves::TAB_ONLY] {
-        show(&mut song, staves);
-        assert_eq!(song.mark_place(at(0), mark), Some(tab), "{staves:?}");
+    let place = |staves| MarkPlace {
+        x: 0,
+        y: 200,
+        line: StaffLine::TabBottom,
+        staves,
+    };
+    let count = |song: &Song| song.moved_marks(at(0)).len();
+    for (before, staves) in TrackStaves::ALL.into_iter().enumerate() {
+        assert_eq!(song.mark_place(at(0), mark, staves), None);
+        let _ = song
+            .set_mark_place(at(0), mark, Some(place(staves)))
+            .unwrap();
+        assert_eq!(song.mark_place(at(0), mark, staves), Some(place(staves)));
+        assert_eq!(count(&song), before + 1);
     }
-    // Put back at the notation, it still has its place at the tab.
-    show(&mut song, TrackStaves::NOTATION_ONLY);
-    let back = song.set_mark_place(at(0), mark, None).unwrap();
-    assert_eq!(song.mark_places(at(0), mark), [tab]);
+    let further = MarkPlace {
+        y: 300,
+        ..place(BOTH)
+    };
+    let _ = song.set_mark_place(at(0), mark, Some(further)).unwrap();
+    let back = song
+        .put_mark_back(at(0), mark, TrackStaves::TAB_ONLY)
+        .unwrap();
+    for staves in TrackStaves::ALL {
+        let left = match staves {
+            BOTH => Some(further),
+            TrackStaves::TAB_ONLY => None,
+            staves => Some(place(staves)),
+        };
+        assert_eq!(song.mark_place(at(0), mark, staves), left);
+    }
     song.revert(&back).unwrap();
-    assert_eq!(song.mark_places(at(0), mark), [tab, notation]);
-    song.revert(&moved).unwrap();
-    assert_eq!(song.mark_places(at(0), mark), [tab]);
-
-    // With both shown it is one mark at one place, wherever it was before.
-    let _ = song.set_mark_place(at(0), mark, Some(notation)).unwrap();
-    show(&mut song, TrackStaves::NOTATION_AND_TAB);
-    let _ = song.set_mark_place(at(0), mark, Some(notation)).unwrap();
-    assert_eq!(song.mark_places(at(0), mark), [notation]);
-    let _ = song.add_mark_place(at(0), mark, tab).unwrap();
-    assert_eq!(song.mark_places(at(0), mark), [notation, tab]);
-    show(&mut song, TrackStaves::TAB_ONLY);
-    let _ = song.clear_mark_places(at(0), mark).unwrap();
-    assert!(song.mark_places(at(0), mark).is_empty());
+    assert_eq!(count(&song), TrackStaves::ALL.len());
+    let _ = song.set_mark_place(at(0), mark, None).unwrap();
+    assert_eq!(count(&song), 0);
 }

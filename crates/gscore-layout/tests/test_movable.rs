@@ -21,6 +21,11 @@ fn corner(mark: &MovableMark) -> Point {
     Point::new(mark.rect.origin.x, mark.rect.origin.y + mark.rect.height)
 }
 
+fn find<'a>(page: &'a Layout, mark: &MovableMark) -> &'a MovableMark {
+    let same = |own: &&MovableMark| own.at == mark.at && own.mark == mark.mark;
+    page.movable.iter().find(same).unwrap()
+}
+
 fn system_of<'a>(page: &'a Layout, mark: &MovableMark) -> &'a SystemPlace {
     let places = page.staff_places(mark.at.track, mark.at.staff).unwrap();
     let line = places.measure(mark.at.measure).unwrap().system;
@@ -229,10 +234,11 @@ fn a_mark_reaches_both_sides_of_its_staves() {
     assert!(kinds.contains(&(MarkKind::HammerTab, true)), "{kinds:?}");
 }
 
-/// A mark keeps its distance to the line it was put next to when the other staff is hidden.
-/// Hidden with its own staff it is at its usual place, and back when that is shown again.
+/// A place is measured from the staff line the mark was put next to, and is for the staves
+/// shown then: with others the page is the one of a song without moved marks, and the mark is
+/// back when they are shown again.
 #[test]
-fn a_moved_mark_stays_with_its_staff_line() {
+fn a_moved_mark_is_moved_for_the_staves_shown_only() {
     let show = |song: &mut Song, track, notation, tab| {
         let track = TrackIndex::new(track);
         let staves = match (notation, tab) {
@@ -280,30 +286,14 @@ fn a_moved_mark_stays_with_its_staff_line() {
                         .set_mark_place(mark.at, mark.mark, Some(place))
                         .unwrap();
                     let moved = layout(&song, track);
-                    let of_tab = matches!(line, StaffLine::TabTop | StaffLine::TabBottom);
-                    for (notation, tab) in [(false, true), (true, false), (true, true)] {
+                    assert!((corner(find(&moved, mark)).y - low).abs() < 0.01, "{what}");
+                    let mut plain = both.clone();
+                    for (notation, tab) in [(false, true), (true, false)] {
                         show(&mut song, track, notation, tab);
-                        let page = layout(&song, track);
-                        let same = |own: &&MovableMark| own.at == mark.at && own.mark == mark.mark;
-                        let Some(own) = page.movable.iter().find(same) else {
-                            panic!("{what} is gone");
-                        };
-                        if if of_tab { tab } else { notation } {
-                            assert!(own.moved, "{what}");
-                            let now = system_of(&page, own);
-                            let at = match line {
-                                StaffLine::NotationTop => now.notation_top.unwrap(),
-                                StaffLine::NotationBottom => now.notation_top.unwrap() + 4.0,
-                                StaffLine::TabTop => now.tab_top,
-                                StaffLine::TabBottom => now.tab_bottom(),
-                            };
-                            let under = corner(own).y - at;
-                            assert!((under - f32::from(place.y) / 100.0).abs() < 0.01, "{what}");
-                        } else {
-                            assert!(!own.moved, "{what}");
-                            assert_eq!(corner(own), own.usual, "{what}");
-                        }
+                        show(&mut plain, track, notation, tab);
+                        assert_eq!(layout(&song, track), layout(&plain, track), "{what}");
                     }
+                    show(&mut song, track, true, true);
                     assert_eq!(layout(&song, track), moved, "{what}");
                 }
             }

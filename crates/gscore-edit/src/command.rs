@@ -1341,10 +1341,11 @@ impl Command {
                     .map_or_else(String::new, |string| format!(" string={}", string.get()));
                 let place = match place {
                     MarkMove::To(place) => {
-                        format!(" x={} y={} line={}", place.x, place.y, place.line.id())
+                        let (line, staves) = (place.line.id(), place.staves.id());
+                        format!(" x={} y={} line={line} staves={staves}", place.x, place.y)
                     }
-                    MarkMove::Back => " x=none".to_owned(),
-                    MarkMove::BackEverywhere => " x=none line=all".to_owned(),
+                    MarkMove::Back(staves) => format!(" x=none staves={}", staves.id()),
+                    MarkMove::BackEverywhere => " x=none".to_owned(),
                 };
                 format!("{id} {} mark={}{string}{place}", at(p), mark.id())
             }
@@ -3062,8 +3063,8 @@ impl Command {
             }
             Command::MoveMark { at, mark, place } => match place {
                 MarkMove::To(place) => song.set_mark_place(*at, *mark, Some(*place)),
-                MarkMove::Back => song.set_mark_place(*at, *mark, None),
-                MarkMove::BackEverywhere => song.clear_mark_places(*at, *mark),
+                MarkMove::Back(staves) => song.put_mark_back(*at, *mark, *staves),
+                MarkMove::BackEverywhere => song.set_mark_place(*at, *mark, None),
             },
             Command::SetScoreLineBreak { measure, on } => song.set_score_line_break(*measure, *on),
             Command::SetTempo { tempo } => song.set_tempo(*tempo),
@@ -3232,15 +3233,15 @@ fn batch(commands: &[Command], song: &mut Song) -> Result<Change, ModelError> {
     Ok(Change::batch(changes))
 }
 
-/// Where [`Command::MoveMark`] moves a mark. A place at a staff that is not shown is kept by
-/// the first two, and used again when that staff is shown.
+/// Where [`Command::MoveMark`] moves a mark. A place is for the staves it was made with; the
+/// first two leave those for other staves alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkMove {
     /// To this place.
     To(gscore_model::MarkPlace),
-    /// Back where the layout has it.
-    Back,
-    /// Back at the staves that are not shown, too.
+    /// Back where the layout has it with these staves shown.
+    Back(TrackStaves),
+    /// Back whatever staves are shown.
     BackEverywhere,
 }
 

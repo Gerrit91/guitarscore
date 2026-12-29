@@ -1291,8 +1291,13 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 kind: BeatMark::kind_of(id).unwrap(),
                 string: string.map(|string| StringNumber::new(string).unwrap()),
             },
-            place: place.map_or(MarkMove::Back, |(x, y, line)| {
-                MarkMove::To(MarkPlace { x, y, line })
+            place: place.map_or(MarkMove::Back(TrackStaves::TAB_ONLY), |(x, y, line)| {
+                MarkMove::To(MarkPlace {
+                    x,
+                    y,
+                    line,
+                    staves: TrackStaves::NOTATION_AND_TAB,
+                })
             }),
         });
     }

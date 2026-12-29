@@ -6738,6 +6738,7 @@ fn the_view_stays_when_a_layout_edit_is_undone() {
                 x: 100,
                 y: -500,
                 line: gscore_model::StaffLine::TabTop,
+                staves: gscore_model::TrackStaves::NOTATION_AND_TAB,
             }),
         },
         Command::SetBeatSpacing {

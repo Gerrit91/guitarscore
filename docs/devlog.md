@@ -13098,12 +13098,12 @@ batch so one undo restores the selection's marks.
   not matter, and copied bars bring their marks along.
 - A place is measured across from where the mark usually stands at its note, and up or down from
   the outer staff line it was put next to (`StaffLine`, kept with it), not from where the layout
-  would put the mark: that may change with the next collision rule, and the mark must not jump. A
-  dynamic put under the tab stays there when the notation is hidden; while the tab is hidden it
-  stands at its usual place, and goes back under the tab when that is shown again.
-- A mark can have a place at the notation and one at the tab (the first whose staff is shown is
-  used). Moving it, or putting it back, changes only the places at shown staves; with both shown
-  it is one mark with one place.
+  would put the mark: that may change with the next collision rule, and the mark must not jump.
+- A place is for the staves that were shown (`MarkPlace::staves`): a tab alone has its stems and
+  triplet brackets below it, right where a dynamic was put clear beside the notation. With other
+  staves shown the mark stands at its usual place and can be given one more; moving it or putting
+  it back never touches its places for other staves. (A place that followed its staff line into
+  the other views was tried first, and ran into those brackets.)
 - Drawing: whoever draws such a mark leaves a tag behind it (`DrawOp::Mark`). `movable::place` is
   the last step of a layout: it takes the tags out, moves the marks, and lists them all with their
   boxes (`Layout::movable`) for the design mode. A chord's letters on one spot are one mark.

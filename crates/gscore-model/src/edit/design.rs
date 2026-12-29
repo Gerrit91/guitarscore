@@ -10,7 +10,8 @@ use crate::error::ModelError;
 use crate::moved_marks::{BeatMark, MARK_PLACE_RANGE, MarkPlace};
 use crate::position::{BeatPosition, MeasureIndex, StaffIndex, StringNumber, TrackIndex};
 use crate::song::Song;
-use gscore_gp::{MovedMark, StaffLine};
+use crate::style::TrackStaves;
+use gscore_gp::MovedMark;
 
 /// The width scale a bar may have (Guitar Pro's design mode).
 pub const DESIGN_SCALE_RANGE: (f32, f32) = gscore_gp::SCALE_RANGE;
@@ -162,56 +163,34 @@ impl Song {
         })
     }
 
-    /// Moves the beat's `mark` to `place`; `None` puts it back where the layout has it. This is
-    /// for the staves the track shows: a place at a hidden one is kept, and used again when
-    /// that is shown.
+    /// Moves the beat's `mark` to `place`, for the staves that place is for; `None` puts it back
+    /// where the layout has it, whatever staves are shown.
     pub fn set_mark_place(
         &mut self,
         at: BeatPosition,
         mark: BeatMark,
         place: Option<MarkPlace>,
     ) -> Result<Change, ModelError> {
-        let keep = [true, false].map(|of_tab| {
-            let line = if of_tab {
-                StaffLine::TabTop
-            } else {
-                StaffLine::NotationTop
-            };
-            !self.shows_line(at.track, line)
-                && place.is_none_or(|place| place.line.of_tab() != of_tab)
-        });
-        self.edit_mark(at, mark, place, keep)
+        self.edit_mark(at, mark, place, place.map(|place| place.staves))
     }
 
-    /// Gives the beat's `mark` one more place, whatever staves are shown: beside the one at the
-    /// other staff, or instead of the one at the same.
-    pub fn add_mark_place(
+    /// Puts the beat's `mark` back where the layout has it with `staves` shown.
+    pub fn put_mark_back(
         &mut self,
         at: BeatPosition,
         mark: BeatMark,
-        place: MarkPlace,
+        staves: TrackStaves,
     ) -> Result<Change, ModelError> {
-        let of_tab = place.line.of_tab();
-        self.edit_mark(at, mark, Some(place), [!of_tab, of_tab])
+        self.edit_mark(at, mark, None, Some(staves))
     }
 
-    /// Puts the beat's `mark` back where the layout has it, at every staff, shown or not.
-    pub fn clear_mark_places(
-        &mut self,
-        at: BeatPosition,
-        mark: BeatMark,
-    ) -> Result<Change, ModelError> {
-        self.edit_mark(at, mark, None, [false, false])
-    }
-
-    /// Puts `place` after the mark's places that stay: `keep` says so for those at the tab and
-    /// those at the notation.
+    /// Takes away the mark's place for `staves` (`None`: every one) and gives it `place`.
     fn edit_mark(
         &mut self,
         at: BeatPosition,
         mark: BeatMark,
         place: Option<MarkPlace>,
-        [keep_tab, keep_notation]: [bool; 2],
+        staves: Option<TrackStaves>,
     ) -> Result<Change, ModelError> {
         let moved = match place {
             None => None,
@@ -232,6 +211,7 @@ impl Song {
                     x: place.x,
                     y: place.y,
                     line: place.line,
+                    staves: place.staves.bits(),
                     notes,
                 })
             }
@@ -240,12 +220,7 @@ impl Song {
             let beat = super::beat_in(measure, at)?;
             let previous = beat.moved.clone();
             beat.moved.retain(|own| {
-                let keep = if own.line.of_tab() {
-                    keep_tab
-                } else {
-                    keep_notation
-                };
-                keep || !mark.is(own)
+                !mark.is(own) || staves.is_some_and(|staves| staves.bits() != own.staves)
             });
             beat.moved.extend(moved);
             Ok(Change {

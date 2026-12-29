@@ -10,6 +10,7 @@ use gscore_gp::{MarkKind, MovedMark, StaffLine};
 use crate::effects::SlideKind;
 use crate::position::{BeatPosition, MeasureIndex, StaffIndex, StringNumber, TrackIndex};
 use crate::song::Song;
+use crate::style::TrackStaves;
 use crate::views::{BeatKind, BeatView, NoteView};
 
 /// How far a mark may be moved either way, in hundredths of a staff space.
@@ -31,8 +32,11 @@ pub struct MarkPlace {
     pub x: i16,
     /// How far its lower side is under `line` (negative: over it).
     pub y: i16,
-    /// The staff line it was put next to. While that staff is not shown the place is not used.
+    /// The staff line it was put next to.
     pub line: StaffLine,
+    /// The staves shown when it was put there; the place is for these only. A tab alone has its
+    /// stems and brackets below it, which stand elsewhere beside the notation.
+    pub staves: TrackStaves,
 }
 
 /// Every kind of mark with its name in the command language and for people.
@@ -129,11 +133,12 @@ impl Print {
     }
 }
 
-fn place_of(moved: &MovedMark) -> MarkPlace {
+fn place_of(moved: &MovedMark, staves: TrackStaves) -> MarkPlace {
     MarkPlace {
         x: moved.x,
         y: moved.y,
         line: moved.line,
+        staves,
     }
 }
 
@@ -201,35 +206,16 @@ impl Song {
         self.mark_notes(at, mark).is_some()
     }
 
-    /// Where the beat's `mark` was moved to, while that holds: at the notation, at the tab, or
-    /// at each. The first whose staff is shown is where it stands.
-    pub fn mark_places(&self, at: BeatPosition, mark: BeatMark) -> Vec<MarkPlace> {
-        let notes = self.mark_notes(at, mark);
-        let moved = self.gp_beat(at).map_or(&[][..], |beat| &beat.moved);
-        moved
-            .iter()
-            .filter(|own| mark.is(own) && Some(own.notes) == notes)
-            .map(place_of)
-            .collect()
-    }
-
-    /// The one of [`Self::mark_places`] in use with the staves the track shows.
-    pub fn mark_place(&self, at: BeatPosition, mark: BeatMark) -> Option<MarkPlace> {
-        let mut places = self.mark_places(at, mark).into_iter();
-        places.find(|place| self.shows_line(at.track, place.line))
-    }
-
-    /// Whether the track shows the staff of `line`. The notation's lines are the slash
-    /// staff's, too, when that stands alone.
-    pub(crate) fn shows_line(&self, track: TrackIndex, line: StaffLine) -> bool {
-        self.track(track).is_some_and(|track| {
-            let staves = track.staves();
-            if line.of_tab() {
-                staves.tablature()
-            } else {
-                staves.notation() || !staves.tablature()
-            }
-        })
+    /// Where the beat's `mark` was moved to with `staves` shown, while that holds.
+    pub fn mark_place(
+        &self,
+        at: BeatPosition,
+        mark: BeatMark,
+        staves: TrackStaves,
+    ) -> Option<MarkPlace> {
+        let is = |own: &&MovedMark| mark.is(own) && own.staves == staves.bits();
+        let moved = self.gp_beat(at)?.moved.iter().find(is)?;
+        (self.mark_notes(at, mark) == Some(moved.notes)).then(|| place_of(moved, staves))
     }
 
     /// The marks of the beat at `at` that have a place of their own, with each such place.
@@ -248,7 +234,11 @@ impl Song {
                     kind: moved.kind,
                     string,
                 };
-                (self.mark_notes(at, mark) == Some(moved.notes)).then(|| (mark, place_of(moved)))
+                let staves = TrackStaves::ALL
+                    .into_iter()
+                    .find(|staves| staves.bits() == moved.staves)?;
+                (self.mark_notes(at, mark) == Some(moved.notes))
+                    .then(|| (mark, place_of(moved, staves)))
             })
             .collect()
     }
@@ -257,8 +247,8 @@ impl Song {
         Some(self.beat(at)?.gp())
     }
 
-    /// Every moved mark of one staff with its beat, in order; twice for one with a place at the
-    /// notation and one at the tab.
+    /// Every moved mark of one staff with its beat, in order; once for each choice of staves
+    /// it has a place for.
     pub fn staff_moved_marks(
         &self,
         track: TrackIndex,

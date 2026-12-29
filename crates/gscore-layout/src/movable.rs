@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use gscore_model::{
     BeatMark, BeatPosition, MARK_PLACE_RANGE, MarkKind, MarkPlace, MeasureIndex, Song, StaffIndex,
-    StaffLine, StringNumber, TrackIndex,
+    StaffLine, StringNumber, TrackIndex, TrackStaves,
 };
 
 use crate::Context;
@@ -99,6 +99,8 @@ pub struct MovableMark {
     pub across: (f32, f32),
     /// The highest and the lowest its lower side can be put.
     pub down: (f32, f32),
+    /// The staves its track shows, which its place is for.
+    pub staves: TrackStaves,
     /// The staff lines its height can be measured from, and where they are.
     lines: Lines,
 }
@@ -114,7 +116,7 @@ fn known(lines: &Lines) -> impl Iterator<Item = (StaffLine, f32)> + '_ {
 impl MovableMark {
     /// The place that puts the left end of the mark's lower side at `corner`, or as near to it
     /// as the mark can go. Its height is measured from the staff line it is nearest to then,
-    /// so it stays with that line when the staves move apart or one of them is hidden.
+    /// so it stays with that line when the staves move apart.
     pub fn place_at(&self, corner: Point) -> MarkPlace {
         let x = (corner.x - self.usual.x).clamp(self.across.0, self.across.1);
         let low = corner.y.clamp(self.down.0, self.down.1);
@@ -133,6 +135,7 @@ impl MovableMark {
             x: hundredths(x),
             y: hundredths(low - y),
             line,
+            staves: self.staves,
         }
     }
 }
@@ -205,10 +208,12 @@ struct Found {
     /// As [`MovableMark::across`].
     across: (f32, f32),
     lines: Lines,
+    staves: TrackStaves,
 }
 
 /// Takes the tags out of `ops` and moves the marks that have a place of their own, with their
-/// boxes among `clickable`. `bar` gives a staff's bar with its columns, and its line.
+/// boxes among `clickable`. `bar` gives a staff's bar with its columns, its line and the
+/// staves shown.
 ///
 /// A place across is measured from the note. When the lines break somewhere else the bar's
 /// clef may be gone or another bar stand beside it, so a mark is kept inside its own bar here;
@@ -217,7 +222,11 @@ pub(crate) fn place<'a>(
     ops: &mut Vec<DrawOp>,
     clickable: &mut [ScoreMark],
     song: &Song,
-    bar: impl Fn(TrackIndex, StaffIndex, MeasureIndex) -> Option<(&'a MeasurePlace, &'a SystemPlace)>,
+    bar: impl Fn(
+        TrackIndex,
+        StaffIndex,
+        MeasureIndex,
+    ) -> Option<(&'a MeasurePlace, &'a SystemPlace, TrackStaves)>,
     ctx: &Context<'_>,
 ) -> Vec<MovableMark> {
     let mut found: Vec<Found> = Vec::new();
@@ -231,7 +240,7 @@ pub(crate) fn place<'a>(
             kind: tag.kind,
             string: tag.string.and_then(|string| StringNumber::new(string).ok()),
         };
-        let Some((bar, system)) = bar(track, staff, measure) else {
+        let Some((bar, system, staves)) = bar(track, staff, measure) else {
             continue;
         };
         let owner = bar
@@ -257,6 +266,7 @@ pub(crate) fn place<'a>(
                 mark,
                 across: across(&area, bar),
                 lines: lines(tag.kind, tag.edge, system),
+                staves,
             });
         }
     }
@@ -275,9 +285,9 @@ pub(crate) fn place<'a>(
         let owner = double
             .and_then(|index| first_of.get(index))
             .unwrap_or(&found);
-        // A place at a staff that is not shown waits until it is again.
-        let places = song.mark_places(owner.at, owner.mark);
-        let place = places.into_iter().find_map(|place| {
+        // The places for other staves wait until those are shown again.
+        let place = song.mark_place(owner.at, owner.mark, found.staves);
+        let place = place.and_then(|place| {
             let line = known(&found.lines).find(|(line, _)| *line == place.line)?;
             Some((place, line.1))
         });
@@ -321,6 +331,7 @@ pub(crate) fn place<'a>(
             usual: Point::new(found.area.origin.x, bottom(&found.area)),
             across: found.across,
             down: down(bottom(&found.area), &found.lines),
+            staves: found.staves,
             lines: found.lines,
         });
         first_of.push(found);

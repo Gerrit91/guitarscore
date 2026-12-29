@@ -268,6 +268,10 @@ impl TrackStaves {
         TrackStaves { flags }
     }
 
+    pub(crate) fn bits(self) -> u8 {
+        self.flags
+    }
+
     /// The switches: `(notation, tablature, slash)`.
     pub fn flags(self) -> (bool, bool, bool) {
         (

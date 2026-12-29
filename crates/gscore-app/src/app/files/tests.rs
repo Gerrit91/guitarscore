@@ -1113,6 +1113,7 @@ fn moved_marks_travel_with_the_file_and_the_link() {
         x: 25,
         y: 300,
         line: gscore_model::StaffLine::TabTop,
+        staves: gscore_model::TrackStaves::NOTATION_AND_TAB,
     };
     for measure in [0, 2] {
         let _ = song.set_note(at(measure), string(2), fret(3)).unwrap();
@@ -1121,7 +1122,10 @@ fn moved_marks_travel_with_the_file_and_the_link() {
     let mut app = app_with_tabs(0);
     app.push_tab(Document::unsaved("song.gp".into(), song, FileFormat::Gp));
     let tab = app.tabs.first().unwrap();
-    let moved = |song: &Song| [0, 2].map(|bar| song.mark_place(at(bar), mark));
+    let moved = |song: &Song| {
+        [0, 2]
+            .map(|bar| song.mark_place(at(bar), mark, gscore_model::TrackStaves::NOTATION_AND_TAB))
+    };
 
     let options = super::super::share_song::ShareOptions::all(1, 0);
     let shared = app.song_to_share(tab, &options).unwrap();
