@@ -33,7 +33,7 @@ const BELOW: f32 = 40.0;
 /// The width of the list of views.
 const LIST_WIDTH: f32 = 240.0;
 /// The room of the two buttons in a score view\'s row.
-const VIEW_BUTTONS: f32 = 60.0;
+const VIEW_BUTTONS: f32 = 52.0;
 /// The least width of a track's name in its row, and the widths of the columns after it: its
 /// staves and the buttons that move it.
 const NAME_WIDTH: f32 = 150.0;
@@ -49,6 +49,8 @@ pub(super) struct ScoreViewsDialog {
     /// What the score showed last: choosing another view elsewhere chooses it here too.
     seen: Option<Entry>,
     page: Page,
+    /// The entry last shown as chosen; another one is scrolled into sight.
+    listed: Option<Entry>,
     /// What is opened in the layout's table.
     opened: Opened,
     /// The name as typed, and the view it belongs to.
@@ -232,7 +234,9 @@ impl GuitarScoreApp {
                         ui.set_min_height(room.y);
                         ui.vertical(|ui| {
                             ui.set_width(LIST_WIDTH);
-                            view_list(ui, song, &views, dialog.selected, &mut edits);
+                            let new =
+                                dialog.listed.replace(dialog.selected) != Some(dialog.selected);
+                            view_list(ui, song, &views, dialog.selected, new, &mut edits);
                         });
                         ui.add_space(8.0);
                         ui.vertical(|ui| {
@@ -614,12 +618,14 @@ fn rows(song: &Song, entry: Entry) -> Vec<Row> {
     }
 }
 
-/// The list of views. A score view's row can copy and delete it, and the last row adds one.
+/// The list of views, the custom ones last. Their rows can copy and delete them, and the last
+/// row adds one.
 fn view_list(
     ui: &mut egui::Ui,
     song: &Song,
     views: &[ScoreView],
     selected: Entry,
+    newly_chosen: bool,
     edits: &mut Vec<Edit>,
 ) {
     let size = vec2(ui.available_width(), table::row_height(ui));
@@ -643,6 +649,9 @@ fn view_list(
             check: None,
         };
         let (rect, click) = table::row(ui, &row);
+        if newly_chosen && selected == entry {
+            ui.scroll_to_rect(rect, None);
+        }
         let edit = click.clicked().then_some(Edit::Select(entry));
         let Entry::View(index) = entry else {
             return edit;
@@ -652,8 +661,8 @@ fn view_list(
         let mut button = |icon: Icon, name: &str, tip: &str| {
             let center = egui::pos2(right - VIEW_BUTTONS / 4.0, rect.center().y);
             right -= VIEW_BUTTONS / 2.0;
-            let place = egui::Rect::from_center_size(center, icons::CARD_BUTTON);
-            let shown = |ui: &mut egui::Ui| icons::card_button(ui, icon, name, tip);
+            let place = egui::Rect::from_center_size(center, icons::BUTTON);
+            let shown = |ui: &mut egui::Ui| icons::toolbar_button(ui, icon, name, tip);
             ui.put(place, shown).clicked()
         };
         if button(Icon::Delete, &format!("Delete {name}"), "Delete this view") {
@@ -673,17 +682,23 @@ fn view_list(
     let views_rows = |ui: &mut egui::Ui| {
         let all = "Every track Guitar Pro shows together. The score views inherit its layout";
         chosen.extend(row(ui, Entry::All, "All tracks", all));
-        for (index, view) in views.iter().enumerate() {
-            let hint = "A score view of this song";
-            chosen.extend(row(ui, Entry::View(index), &view.name, hint));
-        }
-        let size = vec2(ui.available_width(), table::row_height(ui));
-        let (header, _) = ui.allocate_exact_size(size, Sense::hover());
-        let title = header.shrink2(vec2(7.0, 0.0)).translate(vec2(0.0, 2.0));
-        table::titles(ui, &[(title, "Single tracks")]);
+        let title = |ui: &mut egui::Ui, title: &str| {
+            let size = vec2(ui.available_width(), table::row_height(ui));
+            let (header, _) = ui.allocate_exact_size(size, Sense::hover());
+            let cell = header.shrink2(vec2(7.0, 0.0)).translate(vec2(0.0, 2.0));
+            table::titles(ui, &[(cell, title)]);
+        };
+        title(ui, "Single tracks");
         for track in 0..song.track_count() {
             let name = track_name(song, track);
             chosen.extend(row(ui, Entry::Track(track), &name, "This track alone"));
+        }
+        if !views.is_empty() {
+            title(ui, "Custom views");
+        }
+        for (index, view) in views.iter().enumerate() {
+            let hint = "A score view of this song";
+            chosen.extend(row(ui, Entry::View(index), &view.name, hint));
         }
     };
     let mut add = false;
@@ -884,7 +899,7 @@ fn track_row(
     table::paint_check(ui.painter(), square(name.left(), 13.0), row.on, tokens);
     instrument::paint(
         ui.painter(),
-        square(name.left() + 21.0, 20.0),
+        square(name.left() + 21.0, 18.0),
         row.symbol,
         ink,
     );
@@ -933,10 +948,10 @@ fn track_row(
                 1,
             ),
         ] {
-            let place = egui::Rect::from_center_size(cell.center(), icons::CARD_BUTTON);
+            let place = egui::Rect::from_center_size(cell.center(), icons::BUTTON);
             let button = |ui: &mut egui::Ui| {
                 let name = format!("Move {} {way}", row.name);
-                ui.add_enabled_ui(on, |ui| icons::card_button(ui, icon, &name, tip))
+                ui.add_enabled_ui(on, |ui| icons::toolbar_button(ui, icon, &name, tip))
                     .inner
                     .on_disabled_hover_text(format!("{tip}\n{why}"))
             };

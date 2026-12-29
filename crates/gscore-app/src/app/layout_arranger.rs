@@ -626,9 +626,9 @@ fn add_row(ui: &mut egui::Ui, others: &[Row]) -> Option<MeasureIndex> {
 }
 
 fn trash_can(ui: &mut egui::Ui, cell: Rect, name: &str, tip: &str) -> bool {
-    let place = Rect::from_center_size(cell.center(), icons::CARD_BUTTON);
+    let place = Rect::from_center_size(cell.center(), icons::BUTTON);
     ui.put(place, |ui: &mut egui::Ui| {
-        icons::card_button(ui, Icon::Delete, name, tip)
+        icons::toolbar_button(ui, Icon::Delete, name, tip)
     })
     .clicked()
 }
