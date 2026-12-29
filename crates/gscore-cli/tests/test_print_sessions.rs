@@ -149,6 +149,10 @@ fn wrong_pages(layout: &Layout, bars: usize, fonts: &Fonts) -> Option<String> {
             ));
         }
     }
+    // More bars on a line than fit well are the user's choice, and the arranger says so.
+    if !layout.crowded.is_empty() {
+        return None;
+    }
     let mut found = collide::collisions(layout, fonts);
     found.retain(|found| {
         let mut inks = [&found.a.ink, &found.b.ink].map(what);

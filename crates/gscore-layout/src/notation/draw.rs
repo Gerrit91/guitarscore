@@ -632,7 +632,7 @@ pub(crate) fn draw_measure(
             let mut stem = stem_for(chord, p.x, up, top, ctx);
             stem.to = free_end(chord, up, top);
             // A flag hangs down the right of an up stem: it clears a head moved there
-            // (the upper head of a second).
+            // (the upper head of a second), and the parenthesis after a head.
             if up && let Some(flag) = Flag::new(chord.beams(), true) {
                 let hang = -ctx.fonts.music.bbox(Glyph::Flag(flag)).y_min;
                 let moved = chord
@@ -642,7 +642,14 @@ pub(crate) fn draw_measure(
                     .filter(|&(_, shifted)| shifted)
                     .map(|(head, _)| y_of(top, head.position) - HEAD_HALF - FLAG_GAP - hang)
                     .fold(stem.to, f32::min);
-                stem.to = moved;
+                let paren = ctx.fonts.music.bbox(Glyph::ParenthesisRight).y_max;
+                let ghosts = chord
+                    .heads
+                    .iter()
+                    .filter(|head| head.ghost || head.written_bent());
+                stem.to = ghosts
+                    .map(|head| y_of(top, head.position) - paren - FLAG_GAP - hang)
+                    .fold(moved, f32::min);
             }
             if let Some(slot) = stems.get_mut(i) {
                 *slot = Some(stem);

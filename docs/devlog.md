@@ -13201,3 +13201,15 @@ batch so one undo restores the selection's marks.
   its own. `every_sign.txt` has one of each sign; a test moves every one of them alone.
 - Bars per line: the number for a whole track is called a maximum, and the window says when it
   changes nothing.
+
+## 2026-12-29 — Layout arranger, first version
+
+- `LineRules` on the song and on each section's marker, commands `set_line_rules` and
+  `set_section_line_rules`, saved in the notes' block (`SongState::lines`), in diffs, merges and
+  share links. `gscore-layout/src/arrange.rs` works the lines out; `Layout::crowded` names bars
+  with too little room.
+- The window (Tools › Layout arranger…, command palette) changes the score at once.
+- `gscore-cli render` shows arranged lines and marks moved by hand.
+- Found by the random print test: a flag on the parenthesis of a ghost note, and the first
+  voice's dots under the second voice's heads. Both fixed.
+- Open: with more random songs (`SEEDS=12`) older faults show, see the backlog.

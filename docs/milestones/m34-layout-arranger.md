@@ -1,6 +1,7 @@
 # M34: The layout arranger
 
-**Status:** designed with the maintainer on 2026-12-29, nothing built yet.
+**Status:** designed with the maintainer on 2026-12-29. Steps 1 to 3 are built (Tools › Layout
+arranger…), waiting for the maintainer's look.
 
 The bars per line are set per section of the song, not by line breaks. The lines are worked out
 from these rules after every edit.
@@ -142,14 +143,29 @@ how it counts a multi-bar rest in `SystemsLayout`; and what it leaves of our rul
 
 ## Steps
 
-1. [ ] The rules in the model, with commands, undo, saving, diff and merge.
-2. [ ] The lines worked out from them: auto, a number, starts, leftovers, the even grid,
+1. [x] The rules in the model, with commands, undo, saving, diff and merge.
+2. [x] The lines worked out from them: auto, a number, starts, leftovers, the even grid,
    multi-bar rests.
-3. [ ] The window with the live score, and a warning on crowded rows. First version to try.
+3. [x] The window with the live score, and a warning on crowded rows. First version to try.
 4. [ ] Guitar Pro's own fields written from the rules, and changes made there noticed.
 5. [ ] One bar more or fewer on a line, in design mode.
 6. [ ] Overrides per view: a track alone, all tracks, a score view.
 7. [ ] The bars per line window and the break commands taken out of the menus.
+
+Chosen while building, to be judged on the page:
+
+- With the even grid, *auto* takes as many bars as fill a line on average, but no bar gets less
+  room than its notes need: one dense bar means fewer bars per line in its whole section.
+- The grid starts after the clef, at the same place on every line, so bar lines stand below each
+  other in the whole song. An indent is taken off the first bar.
+- A short rest takes fewer places than its share when the line has at least half of them left.
+- The bars before a long rest are a last line too: not stretched when mostly empty.
+- Notes keep at least a quarter of the room they need. Where that is not enough the lines hold
+  fewer bars than their number, and the row says so.
+- The rules are kept in our part of the song's notes, a section's by its name. Merging takes each
+  section by itself.
+- While the rules hold, line breaks and the track's bars per line are off (kept, not deleted);
+  page breaks by hand still count.
 
 Squeezing a line below its natural width was built for *Prevent line break* and can be used again
 for step 2: commit `dbc275d5`, `crates/gscore-layout/src/system.rs`.

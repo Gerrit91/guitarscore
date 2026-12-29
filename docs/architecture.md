@@ -59,7 +59,8 @@ Bravura metadata (`MusicFont`).
    repeats, sections and tempo. A `MeasureLayout` does not depend on its position, so
    `LayoutCache` keeps it per measure stamp: an edit lays out only what changed.
 3. `measure::align`: with several tracks, one time grid per bar, so beats line up.
-4. `system` and `score`: line breaking (automatic, bars per line, or the file's breaks),
+4. `system`, `arrange` and `score`: line breaking (automatic, bars per line, the file's breaks,
+   or the layout arranger's rules per section),
    justification, the staves of each track stacked in a system.
 5. `pages`: systems flow onto pages with the song's page setup (paper, margins, score
    size, header and footer), or onto one endless surface for the screen views.

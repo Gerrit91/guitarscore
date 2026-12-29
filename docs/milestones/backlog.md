@@ -29,3 +29,14 @@ From `AGENTS.md` section 9, as it stood until 2026-12-15:
 - [ ] GP8 shortcuts that wait for a feature (go to bar, toggle loop, voices 1-4, panels,
       accidentals, barre, slap/pop, ...): the list and why each waits is in
       `docs/milestones/round-2026-12-07.md` section 7.2.
+
+## Found by longer random tests (`SEEDS=12`, 2026-12-29)
+
+None needs the layout arranger, unless it says so.
+
+- "Fill bars with rests" with an otherwise empty second voice is drawn differently after a save:
+  `insert_beat track=1 measure=1 voice=2 beat=1 duration=1/4`, `fix_bars track=1 from=1 to=1` on
+  `steel_guitar_dadgad.gp5`.
+- Rare collisions: a slur with a *pp*, a flag down with another voice's eighth rest (tenor clef),
+  a tempo mark with a beat text's note sign, a bar number with lyrics, two "let ring" side by side
+  in a narrow even grid.
