@@ -13349,3 +13349,23 @@ means when the tab is edited later.
 - Setting the program of a track's second or later sound stopped playback, by a click and so also on
   hover (choosing an acoustic tone sets the program). It is sent to the player now, like the first
   sound's. Adding, moving and deleting sounds and placing their switches play on as well.
+
+## 2026-12-29 — Stability review after v0.8.1
+
+- MusicXML counts padded staff bars, prioritizes sounding voices and reports overflow.
+  Changing the transposition after notes have sounded gives an import error.
+- Scale steps follow a tie's original key. Drum diagrams stay put. Naming or clearing
+  the first section moves the manual lines with it, including on undo.
+- Pasting a group fills the space after shortened beats. Volume and pan ramps use
+  written measure lengths and keep a closing point at the end of the copied range.
+- The palette borrows the editor's undo cursor snapshot for temporary navigation.
+  The batch converter scans iteratively, checks cancellation during discovery,
+  excludes nested output and skips dangling destination links.
+- A kit header or packet failure tells the browser player which kit to retry.
+  The worklet smoke check sends a broken kit before playing through the SoundFont.
+- Interaction tests in `gscore-cli/tests/test_feature_interactions.rs` follow ties
+  through GP and MusicXML, reopen first-section layouts, and compare the played
+  volume and pan across a meter change, paste, GP save and undo. Inserting into
+  a ramp also needs a closing point before the paste to preserve earlier bars.
+  Multi-cursor tests cover 18 combinations of subdivisions, destinations and
+  note or whole-beat mode.

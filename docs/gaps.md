@@ -5,6 +5,14 @@ the v0.1.0 release, sound section updated 2026-11-13 for v0.2.0 (items 2, 4, the
 benchmark and the browser's crashes and updates again later that day); the history behind each item is in `docs/devlog.md`. Planned work is
 in `docs/milestones/README.md`.
 
+**MusicXML (2026-12-29).** A part with a change of transposition after notes
+have sounded must be split into separate parts before import. At most four
+sounding voices per staff and measure are kept. Extra notes count as dropped.
+
+**Batch conversion (2026-12-29).** Existing output names, including dangling
+symlinks, are skipped. A concurrent change between the check and the write
+can still replace a destination. Parent directory links are followed.
+
 **Backup paths (M31, 2026-12-24).** When a backup is required, the desktop
 and CLI reject directories and symlinks at the generated backup path. The
 check happens before writing. A concurrent replacement of that path between
@@ -15,6 +23,10 @@ Actions with options use their existing dialogs. Inline bar counts, stroke
 patterns and translated aliases from GP8 are still missing.
 
 ## Sound and playback
+
+**Browser drum kits (2026-12-29).** A damaged kit falls back to the SoundFont
+and can be requested again. Decoding still allocates in the audio worklet.
+Moving that work off the render thread needs a design for transferring samples.
 
 **External sends (M32, 2026-12-24).** The Send block's External tab plays through a
 hardware effect, tested on virtual interfaces only: no pedal, no Windows, no macOS yet.
