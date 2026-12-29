@@ -126,13 +126,13 @@ enum Task {
         #[command(flatten)]
         options: web::Options,
     },
-    /// Save the GP7 files in testdata/ and corpus/ again and audit the saves
+    /// Audit saves of GP7 files in testdata, reference recordings and the private corpus
     ///
-    /// Saves the GP7 files in testdata/ and corpus/ (or PATH) again and fails if a save
+    /// Saves the GP7 files in the default folders (or PATH) again and fails if a save
     /// loses something that has no verdict yet (`gscore-cli audit`; the verdicts are in
     /// gscore-io's audit).
     Corpus {
-        /// Files or folders to audit (default: testdata and corpus)
+        /// Files or folders to audit (default: testdata, reference recordings and corpus)
         #[arg(value_name = "PATH")]
         paths: Vec<String>,
     },
@@ -345,7 +345,7 @@ fn ci(root: &std::path::Path, options: CiOptions) -> TaskResult {
     Ok(())
 }
 
-/// `gscore-cli audit --check` in a release build over `testdata/` and the private
+/// `gscore-cli audit --check` over `testdata/`, the reference recordings and the private
 /// `corpus/` (if there is one), or over the given files and folders: saving any of them
 /// must lose nothing that has no verdict yet.
 fn corpus(root: &std::path::Path, paths: &[String]) -> TaskResult {
@@ -364,6 +364,9 @@ fn corpus(root: &std::path::Path, paths: &[String]) -> TaskResult {
     .collect();
     if paths.is_empty() {
         args.push("testdata".to_owned());
+        if root.join("docs/reference-recordings").is_dir() {
+            args.push("docs/reference-recordings".to_owned());
+        }
         if root.join("corpus").is_dir() {
             args.push("corpus".to_owned());
         }

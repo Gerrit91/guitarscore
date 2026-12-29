@@ -13369,3 +13369,27 @@ means when the tab is edited later.
   a ramp also needs a closing point before the paste to preserve earlier bars.
   Multi-cursor tests cover 18 combinations of subdivisions, destinations and
   note or whole-beat mode.
+
+## 2026-12-29 — Release checks after the first stability fixes
+
+- Recovery checks the snapshot entry count even after a clean journal cut.
+  A missing base can fall back to the snapshot. A restored document carries
+  an empty `restored` file so that another crash before the next edit cannot
+  hide work already in its base. A save entry still ends recovery.
+  Unreadable journals and locks stop recovery. Source comparisons treat a
+  read failure as a possible external edit and use the song size limit.
+- The modelled pickup computes its linear interpolation positions once per
+  block. A sample comparison covers both coils, pickup blending and bends.
+  Release `cargo xtask bench` measured 337.544 and 337.771 ms per second
+  of 96 strings before, 303.818 and 303.684 ms after (budget 325 ms).
+  Full engine 419.045 and 421.483 ms before, 395.935 and 393.385 ms after.
+  The second run opened the slowest basic file in 3.349 ms and took up to
+  1.173 ms for editing and layout.
+- Solo changes on a bus with plugin latency count silent frames separately
+  from the fade-in. A second solo during that wait used to restart a fade
+  at 75% gain in the regression case. It now stays silent.
+- The default corpus includes the 18 GP reference scores. In these files
+  the empty audio list moves out of MasterTrack and Dead becomes Muted.
+  The audit adds the counts under each equivalent name and still reports
+  a reduction. Three successive GP saves of each of 37 valid files (GP,
+  GP5, GPX and compressed MusicXML inputs) passed the normal save checks.

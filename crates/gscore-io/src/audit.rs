@@ -250,6 +250,22 @@ pub fn verdict(key: &str) -> Verdict {
         .map_or(Verdict::Unexplained, |(_, verdict)| *verdict)
 }
 
+/// Compare equivalent GPIF spellings together. Sum both when a file uses
+/// both forms, so losing one occurrence still shows up in the audit.
+fn canonicalize(counts: &mut std::collections::BTreeMap<String, usize>) {
+    for (alias, written) in [
+        // The reader accepts both. The writer emits Muted for a dead note.
+        ("Note Property Dead", "Note Property Muted"),
+        // GP7 places the list after MasterTrack. Its contents are still audited.
+        ("MasterTrack <AudioTracks>", "GPIF <AudioTracks>"),
+    ] {
+        if let Some(count) = counts.remove(alias) {
+            let total = counts.entry(written.to_owned()).or_default();
+            *total = total.saturating_add(count);
+        }
+    }
+}
+
 /// What saving the GP7 file `data` as GP7 again leaves out, by key. Fails for a file that
 /// is not GP7 or cannot be read or written.
 pub fn gp7_save_losses(data: &[u8]) -> Result<Vec<Loss>, IoError> {
@@ -261,12 +277,14 @@ pub fn gp7_save_losses(data: &[u8]) -> Result<Vec<Loss>, IoError> {
     }
     let song = import_guitar_pro_from_bytes(data)?.song;
     let saved = export_to_bytes(&song, FileFormat::Gp)?;
-    let before = contain(FileFormat::Gp, "fingerprint", || {
+    let mut before = contain(FileFormat::Gp, "fingerprint", || {
         gscore_gp::gpif_fingerprint(data)
     })?;
-    let after = contain(FileFormat::Gp, "fingerprint", || {
+    let mut after = contain(FileFormat::Gp, "fingerprint", || {
         gscore_gp::gpif_fingerprint(&saved)
     })?;
+    canonicalize(&mut before);
+    canonicalize(&mut after);
     Ok(before
         .into_iter()
         .filter_map(|(key, before)| {
@@ -274,4 +292,25 @@ pub fn gp7_save_losses(data: &[u8]) -> Result<Vec<Loss>, IoError> {
             (after < before).then_some(Loss { key, before, after })
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aliases_count_together_without_hiding_missing_notes_or_audio() {
+        let mut counts = std::collections::BTreeMap::from([
+            ("Note Property Dead".to_owned(), 3),
+            ("Note Property Muted".to_owned(), 1),
+            ("MasterTrack <AudioTracks>".to_owned(), 1),
+            ("MasterTrack <AudioTrack>".to_owned(), 2),
+        ]);
+        canonicalize(&mut counts);
+        assert_eq!(counts.get("Note Property Muted"), Some(&4));
+        assert_eq!(counts.get("GPIF <AudioTracks>"), Some(&1));
+        assert_eq!(counts.get("MasterTrack <AudioTrack>"), Some(&2));
+        assert_eq!(verdict("Note Property Muted"), Verdict::Unexplained);
+        assert_eq!(verdict("GPIF <AudioTracks>"), Verdict::Unexplained);
+    }
 }
