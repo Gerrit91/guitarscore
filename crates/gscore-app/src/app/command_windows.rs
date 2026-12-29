@@ -976,6 +976,7 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
         )],
         "set_system_break" => &[("Page break before this bar", Open(Window::PageBreak))],
         "set_line_rules"
+        | "set_line_base"
         | "set_section_line_rules"
         | "set_line_bars"
         | "take_file_lines"

@@ -2,7 +2,7 @@
 //! its sections. The lines are worked out from them when the song is laid out, so they still
 //! hold after bars were added or deleted.
 
-use gscore_gp::{HandLine, LastLine, LineBars, LineRules, LineView, SectionStart};
+use gscore_gp::{HandLine, LastLine, LineBars, LineRules, LineSource, LineView, SectionStart};
 
 use super::{Change, ChangeKind};
 use crate::error::ModelError;
@@ -50,6 +50,61 @@ pub enum LineScope {
     View(usize),
 }
 
+/// What the lines of a view are based on: whose rules hold where it has none of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LineBase {
+    /// Nobody's: they are automatic. The usual for a track alone, which has other needs than
+    /// several together.
+    Auto,
+    /// Those of all tracks. The usual for a score view.
+    Song,
+    /// Those of a score view, by its place, and what that one is based on.
+    View(usize),
+}
+
+/// The rules of `inner`, to put them back.
+fn rules_before(inner: &gscore_gp::Song) -> Change {
+    Change {
+        kind: ChangeKind::LineRules {
+            previous: inner.line_rules,
+            previous_views: inner.view_line_rules.clone(),
+            previous_sources: inner.view_line_sources.clone(),
+            previous_hand: inner.hand_lines.clone(),
+        },
+    }
+}
+
+/// `own` with what it leaves open as `base` has it.
+fn filled(own: LineRules, base: LineRules) -> LineRules {
+    LineRules {
+        bars: own.bars.or(base.bars),
+        even_grid: own.even_grid.or(base.even_grid),
+        start: own.start.or(base.start),
+        last: own.last.or(base.last),
+    }
+}
+
+/// Where `view` takes rules from unless it is told otherwise.
+fn usual_source(view: LineView) -> LineSource {
+    match view {
+        LineView::Track(_) => LineSource::Auto,
+        LineView::View(_) => LineSource::Song,
+    }
+}
+
+fn source_of(inner: &gscore_gp::Song, view: LineView) -> LineSource {
+    let mut told = inner.view_line_sources.iter();
+    let told = told.find(|own| own.0 == view);
+    told.map_or_else(|| usual_source(view), |own| own.1)
+}
+
+fn set_source(inner: &mut gscore_gp::Song, view: LineView, source: LineSource) {
+    inner.view_line_sources.retain(|own| own.0 != view);
+    if source != usual_source(view) {
+        inner.view_line_sources.push((view, source));
+    }
+}
+
 fn of_view(rules: &[(LineView, LineRules)], view: LineView) -> Option<LineRules> {
     rules.iter().find(|own| own.0 == view).map(|own| own.1)
 }
@@ -91,7 +146,7 @@ impl Song {
     }
 
     /// The rules of the song's lines, or a view's own. `None` while nobody has set
-    /// any: a score view follows the song's then, and all else is automatic.
+    /// any: all is as in what it is based on then.
     pub fn line_rules(&self, scope: LineScope) -> Option<LineRules> {
         match self.line_view(scope).ok()? {
             None => self.inner().line_rules,
@@ -110,27 +165,134 @@ impl Song {
         }
     }
 
-    /// Whether `scope` takes over the rules of all tracks where it has none of its own. A
-    /// score view does; a track alone has other needs than several together, and does so only
-    /// if it is told to.
-    pub fn inherits_lines(&self, scope: LineScope) -> bool {
-        match scope {
-            LineScope::Song => false,
-            LineScope::View(_) => true,
-            LineScope::Track(_) => self.line_rules(scope).is_some_and(|rules| rules.inherit),
+    /// What the lines of `scope` are based on. The song's are on nothing.
+    pub fn line_base(&self, scope: LineScope) -> LineBase {
+        let view = match (self.line_view(scope), scope) {
+            (Ok(Some(view)), _) => view,
+            // A score view that is gone looks like all tracks.
+            (Err(_), LineScope::View(_)) => return LineBase::Song,
+            _ => return LineBase::Auto,
+        };
+        match source_of(self.inner(), view) {
+            LineSource::Auto => LineBase::Auto,
+            LineSource::Song => LineBase::Song,
+            LineSource::View(key) => {
+                let place = self.score_views.iter().position(|own| own.key == key);
+                place.map_or(LineBase::Song, LineBase::View)
+            }
         }
+    }
+
+    /// Whose rules hold where `scope` has none, the nearest first.
+    pub fn line_bases(&self, scope: LineScope) -> Vec<LineScope> {
+        let mut found = Vec::new();
+        let mut at = scope;
+        loop {
+            at = match self.line_base(at) {
+                LineBase::Auto => return found,
+                LineBase::Song => LineScope::Song,
+                LineBase::View(view) => LineScope::View(view),
+            };
+            if at == scope || found.contains(&at) {
+                return found;
+            }
+            found.push(at);
+        }
+    }
+
+    /// Bases the lines of `scope` on others. Its own rules stay. A view cannot be based on
+    /// itself, also not by way of others.
+    pub fn set_line_base(
+        &mut self,
+        scope: LineScope,
+        base: LineBase,
+    ) -> Result<Change, ModelError> {
+        let view = self.line_view(scope)?.ok_or_else(|| {
+            ModelError::Invalid("the layout of all tracks is based on nothing".to_owned())
+        })?;
+        let source = match base {
+            LineBase::Auto => LineSource::Auto,
+            LineBase::Song => LineSource::Song,
+            LineBase::View(place) => {
+                let on = LineScope::View(place);
+                let Some(LineView::View(key)) = self.line_view(on)? else {
+                    return Err(ModelError::Invalid("no score view".to_owned()));
+                };
+                if on == scope || self.line_bases(on).contains(&scope) {
+                    return Err(ModelError::Invalid(
+                        "a view cannot be based on itself".to_owned(),
+                    ));
+                }
+                LineSource::View(key)
+            }
+        };
+        self.edit_metadata(|inner| {
+            let change = rules_before(inner);
+            set_source(inner, view, source);
+            Ok(change)
+        })
+    }
+
+    /// Before the score views with the keys `gone` are taken out: what is based on one gets its
+    /// rules and its base, so that its lines stay as they are.
+    pub(super) fn keep_lines_based_on(&mut self, gone: &[u64]) -> Result<Vec<Change>, ModelError> {
+        let mut changes = Vec::new();
+        for &key in gone {
+            let base = LineView::View(key);
+            let sources = &self.inner().view_line_sources;
+            let on_it = sources.iter().filter(|own| own.1 == LineSource::View(key));
+            let views: Vec<LineView> = on_it.map(|own| own.0).collect();
+            if views.is_empty() {
+                continue;
+            }
+            changes.push(self.edit_metadata(|inner| {
+                let change = rules_before(inner);
+                let source = source_of(inner, base);
+                let whole = of_view(&inner.view_line_rules, base).unwrap_or_default();
+                for &view in &views {
+                    set_source(inner, view, source);
+                    let own = of_view(&inner.view_line_rules, view).unwrap_or_default();
+                    set_of_view(&mut inner.view_line_rules, view, Some(filled(own, whole)));
+                }
+                Ok::<_, ModelError>(change)
+            })?);
+            self.edit_headers(|inner| {
+                for (index, header) in inner.measure_headers.iter_mut().enumerate() {
+                    let Some(marker) = header.marker.as_mut() else {
+                        continue;
+                    };
+                    let Some(rules) = of_view(&marker.view_line_rules, base) else {
+                        continue;
+                    };
+                    let previous = Some(marker.clone());
+                    for &view in &views {
+                        let own = of_view(&marker.view_line_rules, view).unwrap_or_default();
+                        set_of_view(&mut marker.view_line_rules, view, Some(filled(own, rules)));
+                    }
+                    changes.push(Change {
+                        kind: ChangeKind::Section {
+                            measure: MeasureIndex::new(index),
+                            previous,
+                        },
+                    });
+                }
+                Ok::<_, ModelError>(())
+            })?;
+            for view in views {
+                let mut scopes = self.line_views();
+                let scope = scopes.find(|&own| self.line_view(own).ok() == Some(Some(view)));
+                if let Some(scope) = scope {
+                    changes.push(self.settle_rules(scope, Vec::new())?);
+                }
+            }
+        }
+        Ok(changes)
     }
 
     /// Whether anything is set for `scope`: a rule, for all or for a section, or a line by
     /// hand.
     pub fn has_own_lines(&self, scope: LineScope) -> bool {
-        let sets = |rules: LineRules| {
-            let open = LineRules {
-                inherit: rules.inherit,
-                ..LineRules::default()
-            };
-            rules != open
-        };
+        let sets = |rules: LineRules| rules != LineRules::default();
         self.line_rules(scope).is_some_and(sets)
             || (0..self.measure_count()).map(MeasureIndex::new).any(|at| {
                 self.section_line_rules(scope, at).is_some_and(sets)
@@ -139,8 +301,7 @@ impl Song {
     }
 
     /// Sets the rules of the song's lines or a view's own. With `None` nothing is set for it
-    /// any more, neither for its sections nor by hand: all is automatic again, or for a score
-    /// view as for all tracks.
+    /// any more, neither for its sections nor by hand: all is as in what it is based on.
     pub fn set_line_rules(
         &mut self,
         scope: LineScope,
@@ -150,10 +311,6 @@ impl Song {
             check(rules)?;
         }
         let view = self.line_view(scope)?;
-        let rules = rules.map(|rules| LineRules {
-            inherit: rules.inherit && matches!(scope, LineScope::Track(_)),
-            ..rules
-        });
         let mut changes = vec![self.put_line_rules(view, rules)?];
         if rules.is_none() {
             self.clear_sections(view, &mut changes)?;
@@ -169,13 +326,7 @@ impl Song {
         rules: Option<LineRules>,
     ) -> Result<Change, ModelError> {
         self.edit_metadata(|inner| {
-            let change = Change {
-                kind: ChangeKind::LineRules {
-                    previous: inner.line_rules,
-                    previous_views: inner.view_line_rules.clone(),
-                    previous_hand: inner.hand_lines.clone(),
-                },
-            };
+            let change = rules_before(inner);
             match view {
                 None => inner.line_rules = rules,
                 Some(view) => set_of_view(&mut inner.view_line_rules, view, rules),
@@ -226,10 +377,6 @@ impl Song {
         rules: LineRules,
     ) -> Result<Change, ModelError> {
         check(&rules)?;
-        let rules = LineRules {
-            inherit: false,
-            ..rules
-        };
         let view = self.line_view(scope)?;
         let change = self.edit_headers(|inner| {
             let header = inner.measure_headers.get_mut(measure.get());
@@ -330,13 +477,7 @@ impl Song {
                     "{measure}: no section starts there"
                 )));
             }
-            let change = Change {
-                kind: ChangeKind::LineRules {
-                    previous: inner.line_rules,
-                    previous_views: inner.view_line_rules.clone(),
-                    previous_hand: inner.hand_lines.clone(),
-                },
-            };
+            let change = rules_before(inner);
             set(&mut inner.hand_lines);
             Ok(change)
         })?;
@@ -362,6 +503,7 @@ impl Song {
         let _ = self.edit_metadata(|inner| {
             inner.line_rules = None;
             inner.view_line_rules.clear();
+            inner.view_line_sources.clear();
             inner.hand_lines.clear();
             let markers = inner.measure_headers.iter_mut();
             for marker in markers.filter_map(|header| header.marker.as_mut()) {
@@ -374,29 +516,28 @@ impl Song {
     }
 
     /// The sections with the rules their lines follow in the view `scope`, in order. What a
-    /// view that inherits leaves open for a section follows the song's rules for that section,
-    /// then the view's and the song's for all.
+    /// view leaves open for a section follows what its [bases](Song::line_bases) have for that
+    /// section, then the view's rules for all and those of its bases.
     pub fn arranged_sections(&self, scope: LineScope) -> Vec<ArrangedSection> {
-        let song = self
-            .inner()
-            .line_rules
-            .filter(|_| self.inherits_lines(scope));
-        let whole = self.line_rules(scope).unwrap_or_default();
+        let mut scopes = vec![scope];
+        scopes.extend(self.line_bases(scope));
+        // Without rules for the song, what it still has for its sections rests.
+        let rests = |own: &LineScope| *own == LineScope::Song && self.inner().line_rules.is_none();
+        let wholes: Vec<LineRules> = scopes
+            .iter()
+            .filter_map(|&own| self.line_rules(own))
+            .collect();
         let mut sections = Vec::new();
         for index in 0..self.measure_count() {
             let first = MeasureIndex::new(index);
             if index > 0 && self.section_line_rules(scope, first).is_none() {
                 continue;
             }
-            let own = self.section_line_rules(scope, first).unwrap_or_default();
-            // Without rules for the song, what it still has for its sections rests.
-            let songs = song.and_then(|_| self.section_line_rules(LineScope::Song, first));
-            let order = [
-                own,
-                songs.unwrap_or_default(),
-                whole,
-                song.unwrap_or_default(),
-            ];
+            let told = scopes.iter().filter(|own| **own == scope || !rests(own));
+            let mut order: Vec<LineRules> = told
+                .filter_map(|&own| self.section_line_rules(own, first))
+                .collect();
+            order.extend(&wholes);
             let bars = order.iter().find_map(|own| own.bars);
             let even_grid = order.iter().find_map(|own| own.even_grid).unwrap_or(false);
             let usual = if even_grid {

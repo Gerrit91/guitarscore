@@ -4,8 +4,8 @@ use gscore_gp::{LineBars, LineRules, SectionStart};
 
 use crate::testing::{GUITAR_6, song};
 use crate::{
-    ArrangedSection, LineScope, MeasureIndex, ScoreView, Song, TrackColor, TrackIndex, TrackStaves,
-    ViewTrack,
+    ArrangedSection, LineBase, LineScope, MeasureIndex, ScoreView, Song, TrackColor, TrackIndex,
+    TrackStaves, ViewTrack,
 };
 
 fn sections() -> Song {
@@ -218,28 +218,72 @@ fn a_track_alone_stands_by_itself() {
 }
 
 #[test]
-fn a_track_alone_inherits_if_it_is_told_to() {
+fn a_track_alone_can_be_based_on_all_tracks() {
     let (mut song, solo) = with_solo();
     let guitar = LineScope::Track(TrackIndex::new(1));
     let _ = song.set_line_rules(SONG, Some(number(4))).unwrap();
     let _ = song.set_section_line_rules(SONG, solo, number(3)).unwrap();
-    let inherit = LineRules {
-        inherit: true,
-        ..LineRules::default()
-    };
-    let told = song.set_line_rules(guitar, Some(inherit)).unwrap();
+    assert_eq!(song.line_base(guitar), LineBase::Auto);
+    let told = song.set_line_base(guitar, LineBase::Song).unwrap();
     assert_eq!(bars(&song, guitar), [Some(4), Some(3)]);
     assert!(!song.has_own_lines(guitar));
     // What all tracks get later holds too, and its own comes first.
     let _ = song.set_line_rules(SONG, Some(number(5))).unwrap();
-    let own = song
+    let _ = song
         .set_section_line_rules(guitar, solo, number(2))
         .unwrap();
     assert_eq!(bars(&song, guitar), [Some(5), Some(2)]);
-    song.revert(&own).unwrap();
-    assert_eq!(song.line_rules(guitar), Some(inherit));
+    // Reset, it is still based on them.
+    let _ = song.set_line_rules(guitar, None).unwrap();
+    assert_eq!(bars(&song, guitar), [Some(5), Some(3)]);
     song.revert(&told).unwrap();
     assert_eq!(bars(&song, guitar), [None, None]);
+}
+
+#[test]
+fn views_are_based_on_each_other_but_not_in_a_circle() {
+    let (mut song, solo) = with_solo();
+    let names = ["One", "Two", "Three"].map(view);
+    let _ = song.set_score_views(&names).unwrap();
+    let [one, two, three] = [0, 1, 2].map(LineScope::View);
+    let _ = song.set_line_rules(SONG, Some(number(4))).unwrap();
+    let _ = song.set_section_line_rules(one, solo, number(3)).unwrap();
+    let _ = song.set_line_base(two, LineBase::View(0)).unwrap();
+    let _ = song.set_line_base(three, LineBase::View(1)).unwrap();
+    assert_eq!(song.line_bases(three), [two, one, SONG]);
+    assert_eq!(bars(&song, three), [Some(4), Some(3)]);
+    let _ = song.set_line_rules(two, Some(number(6))).unwrap();
+    assert_eq!(bars(&song, three), [Some(6), Some(3)]);
+    for base in 0..3 {
+        assert!(song.set_line_base(one, LineBase::View(base)).is_err());
+    }
+    assert!(song.set_line_base(one, LineBase::View(3)).is_err());
+    assert!(song.set_line_base(SONG, LineBase::Auto).is_err());
+
+    // The views two and one are based on are deleted, one after the other and both at once:
+    // the lines stay, also what they had from all tracks, and an undo brings all back.
+    let before = song.clone();
+    let deleted = song.set_score_views(&[names[0].clone(), names[2].clone()]);
+    let last = LineScope::View(1);
+    assert_eq!(song.line_base(last), LineBase::View(0));
+    assert_eq!(bars(&song, last), [Some(6), Some(3)]);
+    let again = song.set_score_views(&names[2..]).unwrap();
+    assert_eq!(song.line_base(one), LineBase::Song);
+    assert_eq!(bars(&song, one), [Some(6), Some(3)]);
+    song.revert(&again).unwrap();
+    song.revert(&deleted.unwrap()).unwrap();
+    assert_eq!(song.line_bases(three), [two, one, SONG]);
+    assert_eq!(song.line_rules(three), None);
+    assert_eq!(
+        song.arranged_sections(three),
+        before.arranged_sections(three)
+    );
+    let _ = song.set_score_views(&names[2..]).unwrap();
+    assert_eq!(bars(&song, one), [Some(6), Some(3)]);
+    // Without a base it stands by itself.
+    let _ = song.set_line_rules(one, None).unwrap();
+    let _ = song.set_line_base(one, LineBase::Auto).unwrap();
+    assert_eq!(bars(&song, one), [None, None]);
 }
 
 #[test]

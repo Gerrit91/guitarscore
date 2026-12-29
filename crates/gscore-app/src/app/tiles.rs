@@ -43,6 +43,32 @@ pub(crate) fn tile(
     sized_tile(ui, TILE, face, selected, enabled, label, tip, false)
 }
 
+/// A [`tile`] low enough for a table's row.
+pub(crate) fn row_tile(
+    ui: &mut egui::Ui,
+    face: Face<'_>,
+    selected: bool,
+    enabled: bool,
+    label: &str,
+    tip: &str,
+) -> Response {
+    let size = vec2(TILE.x, 24.0);
+    // The clef as tall as its tile, not taller.
+    let face = match face {
+        Face::Glyph {
+            text,
+            size,
+            baseline,
+        } => Face::Glyph {
+            text,
+            size: size * 0.75,
+            baseline: baseline * 0.75,
+        },
+        other => other,
+    };
+    sized_tile(ui, size, face, selected, enabled, label, tip, false)
+}
+
 /// A [`tile`] that opens a dialog: a small corner triangle says so, like the technique
 /// tiles with their own editor.
 pub(crate) fn dialog_tile(

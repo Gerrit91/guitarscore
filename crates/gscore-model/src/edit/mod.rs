@@ -372,6 +372,7 @@ enum ChangeKind {
     LineRules {
         previous: Option<gscore_gp::LineRules>,
         previous_views: Vec<(gscore_gp::LineView, gscore_gp::LineRules)>,
+        previous_sources: Vec<(gscore_gp::LineView, gscore_gp::LineSource)>,
         previous_hand: Vec<gscore_gp::HandLine>,
     },
     /// A track's bars-per-line limit changed.
@@ -869,9 +870,11 @@ impl Change {
             ChangeKind::ScoreLineBreaks { previous } => previous.as_ref().map_or(0, String::len),
             ChangeKind::LineRules {
                 previous_views,
+                previous_sources,
                 previous_hand,
                 ..
             } => size_of_val(previous_views.as_slice())
+                .saturating_add(size_of_val(previous_sources.as_slice()))
                 .saturating_add(size_of_val(previous_hand.as_slice())),
             ChangeKind::PageSetup { .. } => size_of::<gscore_gp::page::PageSetup>(),
             ChangeKind::PageLine { .. } => size_of::<gscore_gp::page::PageLineBefore>(),
@@ -1359,10 +1362,12 @@ impl Song {
             ChangeKind::LineRules {
                 previous,
                 previous_views,
+                previous_sources,
                 previous_hand,
             } => self.edit_metadata(|inner| {
                 inner.line_rules = *previous;
                 inner.view_line_rules.clone_from(previous_views);
+                inner.view_line_sources.clone_from(previous_sources);
                 inner.hand_lines.clone_from(previous_hand);
                 Ok(())
             }),

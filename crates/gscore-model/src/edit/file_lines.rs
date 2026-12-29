@@ -164,7 +164,6 @@ impl Song {
                     start: (start != *first).then_some(SectionStart::FlowsOn),
                     last,
                     even_grid: None,
-                    inherit: false,
                 };
                 let at = MeasureIndex::new(start);
                 changes.push(self.set_section_line_rules(scope, at, rules)?);

@@ -4,7 +4,7 @@ use crate::compare::shorten;
 use crate::diff::Summary;
 use crate::page::{BarNumbers, PageSetup, PaperSize, SystemBreak, TabRhythm};
 use crate::position::MeasureIndex;
-use crate::{LineScope, Song};
+use crate::{LineBase, LineScope, Song};
 
 use super::{BarAlignment, describe, media};
 
@@ -245,11 +245,7 @@ fn line_rules_text(song: &Song) -> Option<String> {
         let last = rules
             .last
             .map(|last| format!("last line: {}", crate::line_rule_ids::last_id(last)));
-        let inherit = rules.inherit.then(|| "else as all tracks".to_owned());
-        let said: Vec<String> = [bars, grid, start, last, inherit]
-            .into_iter()
-            .flatten()
-            .collect();
+        let said: Vec<String> = [bars, grid, start, last].into_iter().flatten().collect();
         if said.is_empty() {
             "as usual".to_owned()
         } else {
@@ -259,8 +255,21 @@ fn line_rules_text(song: &Song) -> Option<String> {
     let views = song.score_views();
     let mut said = Vec::new();
     for scope in [LineScope::Song].into_iter().chain(song.line_views()) {
-        let Some(whole) = song.line_rules(scope) else {
-            continue;
+        let base = match (scope, song.line_base(scope)) {
+            (LineScope::Song, _)
+            | (LineScope::Track(_), LineBase::Auto)
+            | (LineScope::View(_), LineBase::Song) => None,
+            (_, LineBase::Auto) => Some("nothing".to_owned()),
+            (_, LineBase::Song) => Some("all tracks".to_owned()),
+            (_, LineBase::View(view)) => {
+                let name = views.get(view).map_or("", |view| view.name.as_str());
+                Some(format!("view \"{}\"", shorten(name)))
+            }
+        };
+        let whole = match song.line_rules(scope) {
+            Some(whole) => whole,
+            None if base.is_some() => crate::LineRules::default(),
+            None => continue,
         };
         let name = match scope {
             LineScope::Song => "song".to_owned(),
@@ -271,6 +280,7 @@ fn line_rules_text(song: &Song) -> Option<String> {
             }
         };
         let mut rules = vec![format!("{name} {}", text(whole))];
+        rules.extend(base.map(|base| format!("based on {base}")));
         for index in 0..song.measure_count() {
             let at = MeasureIndex::new(index);
             let own = song.section_line_rules(scope, at).unwrap_or_default();

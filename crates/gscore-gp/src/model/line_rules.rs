@@ -52,9 +52,17 @@ pub struct LineRules {
     pub even_grid: Option<bool>,
     pub start: Option<SectionStart>,
     pub last: Option<LastLine>,
-    /// In the rules of a track alone: what they and the sections leave open is as for all
-    /// tracks. Score views always do so.
-    pub inherit: bool,
+}
+
+/// Where a view takes the rules from that it has none of its own for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LineSource {
+    /// From nowhere: they are automatic.
+    Auto,
+    /// The song's, for all tracks together.
+    Song,
+    /// Those of the score view with this key.
+    View(u64),
 }
 
 /// A line that holds a number of bars set for it alone, whatever the rules say.

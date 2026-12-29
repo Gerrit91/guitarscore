@@ -10,10 +10,10 @@ use std::fmt;
 
 use gscore_model::{
     BeatEffect, BeatIndex, BeatMark, BeatPosition, Clef, Direction, Dynamic, Feel, Fermata, Fret,
-    LineRules, LineScope, MARK_PLACE_RANGE, MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MarkEnds,
-    MarkPlace, MeasureIndex, NoteEffect, NoteValue, PageAlign, PageLine, PageLineKind, PageSetup,
-    Pitch, Repeat, SimileMark, Song, SongTextField, StaffLine, StringNumber, SystemBreak,
-    TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
+    LineBase, LineRules, LineScope, MARK_PLACE_RANGE, MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO,
+    MarkEnds, MarkPlace, MeasureIndex, NoteEffect, NoteValue, PageAlign, PageLine, PageLineKind,
+    PageSetup, Pitch, Repeat, SimileMark, Song, SongTextField, StaffLine, StringNumber,
+    SystemBreak, TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
 };
 
 use crate::command::{Command, MarkMove};
@@ -743,15 +743,28 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
                 .contains_key("on")
                 .then(|| bool_arg(args, "on"))
                 .transpose()?;
-            let mut rules = line_rules_arg(args)?;
-            let scope = line_scope_arg(args)?;
-            if args.values.contains_key("inherit") {
-                rules.inherit = bool_arg(args, "inherit")?;
-            }
+            let rules = line_rules_arg(args)?;
             Ok(Command::SetLineRules {
-                scope,
+                scope: line_scope_arg(args)?,
                 rules: on.unwrap_or(true).then_some(rules),
             })
+        }
+        "set_line_base" => {
+            let scope = line_scope_arg(args)?;
+            let text = args.required("base")?;
+            let view = || {
+                let number: usize = text.strip_prefix("view")?.parse().ok()?;
+                number.checked_sub(1)
+            };
+            let base = match text.as_str() {
+                "auto" => LineBase::Auto,
+                "song" => LineBase::Song,
+                _ => LineBase::View(view().ok_or_else(|| {
+                    let expected = "auto, song (all tracks) or a score view (view1)";
+                    bad(args.command, "base", &text, expected)
+                })?),
+            };
+            Ok(Command::SetLineBase { scope, base })
         }
         "set_section_line_rules" => Ok(Command::SetSectionLineRules {
             scope: line_scope_arg(args)?,
@@ -1596,7 +1609,6 @@ fn line_rules_arg(args: &mut Args) -> Result<LineRules, ParseError> {
         even_grid,
         start,
         last,
-        inherit: false,
     })
 }
 

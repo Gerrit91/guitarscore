@@ -2,7 +2,7 @@
 //! name, as another program may have put bars in before them.
 
 use gscore_model::line_rule_ids::{bars_id, bars_of, last_id, last_of, start_id, start_of};
-use gscore_model::{LineRules, LineScope, MeasureIndex, Song, TrackIndex};
+use gscore_model::{LineBase, LineRules, LineScope, MeasureIndex, Song, TrackIndex};
 use serde::{Deserialize, Serialize};
 
 use crate::state::{TrackIdentity, match_tracks};
@@ -79,6 +79,18 @@ pub struct SectionLines {
     pub rules: RulesState,
 }
 
+/// What a view's lines are based on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BasedOn {
+    /// Nothing: they are automatic.
+    Auto,
+    /// All tracks.
+    Song,
+    /// The score view of this name.
+    View(String),
+}
+
 /// Rules as the command language writes them; what is not there is left open.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RulesState {
@@ -90,9 +102,9 @@ pub struct RulesState {
     pub start: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<String>,
-    /// Of a track alone: what is left open is as for all tracks.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub inherit: bool,
+    /// In the rules of a view: whose hold where it has none, if not the usual's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub based_on: Option<BasedOn>,
     /// Lines (from 1) with a number of bars of their own. In the rules of a whole song or view,
     /// those before the first section.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -111,7 +123,7 @@ impl RulesState {
             even: rules.even_grid,
             start: rules.start.map(|start| start_id(start).to_owned()),
             last: rules.last.map(|last| last_id(last).to_owned()),
-            inherit: rules.inherit,
+            based_on: None,
             by_hand: hand
                 .into_iter()
                 .map(|(line, bars)| (line.saturating_add(1), bars))
@@ -132,7 +144,6 @@ impl RulesState {
             even_grid: self.even,
             start: self.start.as_deref().and_then(start_of),
             last: self.last.as_deref().and_then(last_of),
-            inherit: self.inherit,
         }
     }
 }
@@ -173,7 +184,26 @@ fn whole_of(song: &Song, scope: LineScope) -> Option<RulesState> {
         Some(_) => Vec::new(),
         None => song.hand_lines(scope, first),
     };
-    Some(RulesState::of(song.line_rules(scope)?, hand))
+    // The usual base is not written.
+    let based_on = match (scope, song.line_base(scope)) {
+        (LineScope::Song, _)
+        | (LineScope::Track(_), LineBase::Auto)
+        | (LineScope::View(_), LineBase::Song) => None,
+        (_, LineBase::Auto) => Some(BasedOn::Auto),
+        (_, LineBase::Song) => Some(BasedOn::Song),
+        (_, LineBase::View(view)) => {
+            let views = song.score_views();
+            views.get(view).map(|view| BasedOn::View(view.name.clone()))
+        }
+    };
+    let rules = song.line_rules(scope);
+    if rules.is_none() && based_on.is_none() {
+        return None;
+    }
+    Some(RulesState {
+        based_on,
+        ..RulesState::of(rules.unwrap_or_default(), hand)
+    })
 }
 
 /// Puts the rules of `scope` into `song`. A section is the one of its name and number, or
@@ -374,6 +404,19 @@ impl LinesState {
                 }
             };
             apply(song, scope, &own.rules, &own.sections);
+            let base = match &own.rules.based_on {
+                None => continue,
+                Some(BasedOn::Auto) => LineBase::Auto,
+                Some(BasedOn::Song) => LineBase::Song,
+                Some(BasedOn::View(name)) => {
+                    let Some(view) = names.iter().position(|view| view.name == *name) else {
+                        continue;
+                    };
+                    LineBase::View(view)
+                }
+            };
+            // Two sides of a merge may have based two views on each other: the first counts.
+            let _ = song.set_line_base(scope, base);
         }
     }
 }

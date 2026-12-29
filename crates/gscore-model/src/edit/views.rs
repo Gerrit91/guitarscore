@@ -105,10 +105,22 @@ impl Song {
                 hide_empty_staves: view.hide_empty_staves,
             });
         }
+        let gone: Vec<u64> = self
+            .score_views
+            .iter()
+            .map(|own| own.key)
+            .filter(|key| !stored.iter().any(|own| own.key == *key))
+            .collect();
+        let mut changes = self.keep_lines_based_on(&gone)?;
         let previous = std::mem::replace(&mut self.score_views, stored);
-        Ok(Change {
+        let change = Change {
             kind: ChangeKind::ScoreViews { previous },
-        })
+        };
+        if changes.is_empty() {
+            return Ok(change);
+        }
+        changes.push(change);
+        Ok(Change::batch(changes))
     }
 
     /// The key of `views[index]`: that of the view of its name, or of the one in its place when

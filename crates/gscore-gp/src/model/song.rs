@@ -125,6 +125,9 @@ pub struct Song {
     /// GuitarScore addition: what single views have instead.
     #[serde(skip)]
     pub view_line_rules: Vec<(LineView, LineRules)>,
+    /// GuitarScore addition: where single views take the rest from, if not from the usual.
+    #[serde(skip)]
+    pub view_line_sources: Vec<(LineView, LineSource)>,
     /// GuitarScore addition: the lines before the first section with a number of bars of their
     /// own.
     #[serde(skip)]
@@ -200,6 +203,7 @@ impl Default for Song {
             multi_voice: false,
             line_rules: None,
             view_line_rules: Vec::new(),
+            view_line_sources: Vec::new(),
             hand_lines: Vec::new(),
 
             triplet_feel: TripletFeel::None,

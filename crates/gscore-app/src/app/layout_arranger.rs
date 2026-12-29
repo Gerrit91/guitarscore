@@ -11,8 +11,8 @@ use egui::{Rect, RichText, Sense, vec2};
 use gscore_edit::Command;
 use gscore_layout::{ArrangedLine, CrowdedBars};
 use gscore_model::{
-    LastLine, LineBars, LineRules, LineScope, MeasureIndex, SectionStart, Song, SystemBreak,
-    TrackIndex,
+    LastLine, LineBars, LineRules, LineScope, MeasureIndex, ScoreView, SectionStart, Song,
+    SystemBreak, TrackIndex,
 };
 
 use super::icons::{self, Icon};
@@ -35,14 +35,15 @@ struct Row {
     /// The bar after its last one.
     end: usize,
     rules: LineRules,
-    /// What all tracks have for it.
-    songs: LineRules,
+    /// What the views have for it that this one is based on, the nearest first.
+    bases: Vec<LineRules>,
     /// The other sections of the same name that have other rules.
     others: Vec<MeasureIndex>,
 }
 
 /// All sections of the song.
 fn rows(song: &Song, scope: LineScope) -> Vec<Row> {
+    let bases = song.line_bases(scope);
     let mut found: Vec<Row> = Vec::new();
     for index in 0..song.measure_count() {
         let at = MeasureIndex::new(index);
@@ -57,9 +58,10 @@ fn rows(song: &Song, scope: LineScope) -> Vec<Row> {
             name: section.title,
             end: song.measure_count(),
             rules: song.section_line_rules(scope, at).unwrap_or_default(),
-            songs: song
-                .section_line_rules(LineScope::Song, at)
-                .unwrap_or_default(),
+            bases: bases
+                .iter()
+                .map(|&base| song.section_line_rules(base, at).unwrap_or_default())
+                .collect(),
             others: Vec::new(),
         });
     }
@@ -122,10 +124,19 @@ fn last_text(last: LastLine) -> &'static str {
 }
 
 /// Rules that hold where a row has none, and whose they are.
-type Follows = (&'static str, LineRules);
+type Follows<'a> = (&'a str, LineRules);
 
-const ALL: &str = "From All tracks";
 const WHOLE: &str = "As the whole song";
+
+/// What a view that others are based on is called.
+pub(super) fn base_name(views: &[ScoreView], scope: LineScope) -> String {
+    match scope {
+        LineScope::View(view) => views
+            .get(view)
+            .map_or_else(String::new, |view| view.name.clone()),
+        LineScope::Song | LineScope::Track(_) => "All tracks".to_owned(),
+    }
+}
 
 /// A cell to choose a rule in. `own` is the row's, `usual` what holds without one, written
 /// weakly; `follow` names that choice. Returns whether it was changed.
@@ -170,13 +181,13 @@ fn choices(
     [bars, grid, start, last]: [Rect; 4],
     name: &str,
     rules: &mut LineRules,
-    follows: &[Follows],
+    follows: &[Follows<'_>],
 ) -> bool {
-    fn followed<T>(
-        follows: &[Follows],
+    fn followed<'a, T>(
+        follows: &[Follows<'a>],
         rule: impl Fn(&LineRules) -> Option<T>,
         otherwise: T,
-    ) -> (Option<&'static str>, T) {
+    ) -> (Option<&'a str>, T) {
         let mut said = follows
             .iter()
             .filter_map(|(name, rules)| Some((*name, rule(rules)?)));
@@ -283,7 +294,17 @@ impl LineTable<'_> {
     /// Shows it, as many as `visible` rows at once.
     pub(super) fn show(&self, ui: &mut egui::Ui, visible: usize, opened: &mut Opened) -> Answer {
         let sections = rows(self.song, self.scope);
-        let inherits = self.song.inherits_lines(self.scope);
+        // Whose rules hold where there are none, by name, with those for the whole song.
+        let views = self.song.score_views();
+        let bases: Vec<(String, LineRules)> = self
+            .song
+            .line_bases(self.scope)
+            .into_iter()
+            .map(|base| {
+                let rules = self.song.line_rules(base).unwrap_or_default();
+                (format!("From {}", base_name(&views, base)), rules)
+            })
+            .collect();
         let none = LineRules::default();
         let places: Vec<Place> = sections
             .iter()
@@ -291,13 +312,12 @@ impl LineTable<'_> {
             .collect();
         let (listed, others): (Vec<Row>, Vec<Row>) = sections.into_iter().partition(|row| {
             row.rules != none
-                || (inherits && row.songs != none)
+                || row.bases.iter().any(|rules| *rules != none)
                 || opened.added.contains(&row.at)
                 || !self.song.hand_lines(self.scope, row.at).is_empty()
                 || self.pages_in(row.at, row.end).next().is_some()
         });
         let whole = self.song.line_rules(self.scope).unwrap_or_default();
-        let songs = self.song.line_rules(LineScope::Song).unwrap_or_default();
         let mut answer = Answer::default();
         let size = vec2(ui.available_width(), table::row_height(ui));
         let (header, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -335,19 +355,20 @@ impl LineTable<'_> {
             let (name, [cells @ .., _, trash]) = table::cut(rect, NAME_WIDTH, COLUMNS);
             paint_text(ui, name, "Whole song", 12.0, style::tokens(ui).text);
             let mut rules = whole;
-            let from_all = [(ALL, songs)];
-            let follows = if inherits { &from_all[..] } else { &[] };
-            if choices(ui, cells, "Whole song", &mut rules, follows) {
+            let follows: Vec<Follows<'_>> = bases
+                .iter()
+                .map(|(name, rules)| (name.as_str(), *rules))
+                .collect();
+            if choices(ui, cells, "Whole song", &mut rules, &follows) {
                 answer.command = Some(self.set_whole(rules));
             }
-            let open = LineRules {
-                inherit: whole.inherit,
-                ..none
-            };
-            if inherits && whole != open {
-                let tip = "Take the layout of the whole song from All tracks again";
-                if trash_can(ui, trash, "Remove the whole song's layout", tip) {
-                    answer.command = Some(self.set_whole(open));
+            if let Some((from, _)) = bases.first()
+                && whole != none
+            {
+                let from = from.replacen("From", "from", 1);
+                let tip = format!("Take the layout of the whole song {from} again");
+                if trash_can(ui, trash, "Remove the whole song's layout", &tip) {
+                    answer.command = Some(self.set_whole(none));
                 }
             }
             table::line_under(ui, rect);
@@ -362,10 +383,11 @@ impl LineTable<'_> {
             }
             for row in &listed {
                 // As the lines are worked out: the first that says something counts.
-                let view = [(ALL, row.songs), (WHOLE, whole), (ALL, songs)];
-                let song = [(WHOLE, whole)];
-                let follows = if inherits { &view[..] } else { &song[..] };
-                self.section_row(ui, row, follows, opened, &mut answer);
+                let names = bases.iter().map(|own| own.0.as_str());
+                let mut follows: Vec<Follows<'_>> = names.zip(row.bases.iter().copied()).collect();
+                follows.push((WHOLE, whole));
+                follows.extend(bases.iter().map(|(name, rules)| (name.as_str(), *rules)));
+                self.section_row(ui, row, &follows, opened, &mut answer);
             }
         };
         // Without the row that adds a section there is room for another.
@@ -399,7 +421,7 @@ impl LineTable<'_> {
         &self,
         ui: &mut egui::Ui,
         row: &Row,
-        follows: &[Follows],
+        follows: &[Follows<'_>],
         opened: &mut Opened,
         answer: &mut Answer,
     ) {
@@ -449,12 +471,14 @@ impl LineTable<'_> {
         }
         let own = row.rules != LineRules::default();
         if own || opened.added.contains(&row.at) {
-            let tip = if self.song.inherits_lines(self.scope) {
-                "The section follows All tracks again"
-            } else {
-                "The section follows the whole song again"
+            let tip = match self.song.line_bases(self.scope).first() {
+                Some(&base) => {
+                    let base = base_name(&self.song.score_views(), base);
+                    format!("The section follows {base} again")
+                }
+                None => "The section follows the whole song again".to_owned(),
             };
-            if trash_can(ui, trash, &format!("Remove the layout of {name}"), tip) {
+            if trash_can(ui, trash, &format!("Remove the layout of {name}"), &tip) {
                 opened.added.retain(|at| *at != row.at);
                 if own {
                     answer.command = Some(self.set_section(row.at, LineRules::default()));

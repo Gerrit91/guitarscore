@@ -85,7 +85,7 @@ pub use diff::{
 pub use drums::{DrumHead, DrumNote, drum_key, drum_name, drum_note};
 pub use duration::{Duration, NoteValue, TimeSignature};
 pub use dynamics::Dynamic;
-pub use edit::line_rules::{ArrangedSection, LineScope, line_rule_ids};
+pub use edit::line_rules::{ArrangedSection, LineBase, LineScope, line_rule_ids};
 pub use edit::{
     Change, DESIGN_SCALE_RANGE, DESIGN_SPACING_RANGE, HeldPiece, MAX_SECTION_TITLE_CHARS,
     MAX_SHORT_NAME_CHARS, MAX_STRINGS, MAX_TRACK_NAME_CHARS, MAX_TRACKS, MAX_TRANSPOSE, ScaleScope,

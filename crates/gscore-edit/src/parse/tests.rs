@@ -835,15 +835,19 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 even_grid: Some(true),
                 start: Some(gscore_model::SectionStart::Page),
                 last: Some(gscore_model::LastLine::Join),
-                inherit: false,
             }),
         },
-        Command::SetLineRules {
+        Command::SetLineBase {
             scope: LineScope::Track(track),
-            rules: Some(LineRules {
-                inherit: true,
-                ..LineRules::default()
-            }),
+            base: LineBase::Song,
+        },
+        Command::SetLineBase {
+            scope: LineScope::View(2),
+            base: LineBase::View(0),
+        },
+        Command::SetLineBase {
+            scope: LineScope::View(2),
+            base: LineBase::Auto,
         },
         Command::SetSectionLineRules {
             scope: LineScope::Track(track),
@@ -853,7 +857,6 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 even_grid: Some(false),
                 start: Some(gscore_model::SectionStart::FlowsOn),
                 last: Some(gscore_model::LastLine::Short),
-                inherit: false,
             },
         },
         Command::SetLineBars {

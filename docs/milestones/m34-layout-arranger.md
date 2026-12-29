@@ -30,10 +30,15 @@ new line, an edit in the verse changes the lines of the verse only.
 The window *Views and layouts* has it as its first tab, *Layout*. The table at its left lists the views:
 all tracks, the song's score views and every single track; the title names the one chosen, and the
 score behind shows it. **All tracks, and every single track, has a layout of its own**, automatic
-at first: a track alone usually needs other lines than several together (maintainer). A track can
-be told to *inherit from All tracks*, and then works like a score view. **A score
-view inherits the layout of all tracks**; inherited values are gray, and changing one overrides it
-in that view only.
+at first: a track alone usually needs other lines than several together (maintainer).
+
+Every track and score view has a choice **Based on**: *Automatic* (usual for a track), *All tracks*
+(usual for a score view) or a score view, which may be based on another in turn, but never in a
+circle. What a view is based on gives all values it does not set itself; these are gray, and
+changing one overrides it in that view only. A duplicate of a score view is based on its original:
+only the layout goes along with it, tracks and staves are copied once (decided with the
+maintainer). Lines set by hand are never taken from another view, so a duplicate gets a copy of
+them. When a view is deleted, those based on it get its rules and keep their lines.
 
 Both tables work alike: the last row adds something, and a row's own buttons stand at its right.
 Only the whole song and the sections that differ have a row; others are added with **+**. A trash
@@ -72,7 +77,7 @@ even grid. **Last line** is *auto*, *stretch*, *join line before* or *leave shor
 
 A number is kept even when the notes get crowded; the user decides. All crowded bars are listed
 in a table of their own below the rules, each with its section and a button *Make it fit*. A click
-on one shows it in the score. *Make it fit* gives the
+on one shows its line above the window, with all staves or at least those with the crowded notes. *Make it fit* gives the
 section the most bars per line that leave none crowded: the score is laid out with one number
 after the other as it is shown. If even one bar is too many, the section becomes automatic.
 Notes are crowded where they touch their neighbors; that a line is squeezed is not enough.
@@ -116,11 +121,11 @@ score view with two.
 
 Decided:
 
-- **A track alone stands by itself**, unless it is told to inherit. Changing all tracks does not
+- **A track alone stands by itself**, unless it is based on others. Changing all tracks does not
   touch it, nor the other way.
-- **A score view** inherits from all tracks what it leaves open. For a section the order is: the
-  view's section, all tracks' section, the view's whole song, all tracks' whole song. A solo set
-  once for all tracks thus holds in a score view with another number for the rest.
+- **A score view** takes from its base what it leaves open. For a section the order is: the view's
+  section, the section in each of its bases, the view's whole song, each base's whole song. A solo
+  set once for all tracks thus holds in a score view with another number for the rest.
 - A score view can have rules while all tracks have none; only that view is arranged then.
 - The rules follow their track or score view when it is moved or renamed.
 - *Auto* fits the bars to the view's densest track. A multi-bar rest is one only where every

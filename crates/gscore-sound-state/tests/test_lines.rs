@@ -6,8 +6,8 @@
 use gscore_io::FileFormat;
 use gscore_model::testing::{GUITAR_6, song};
 use gscore_model::{
-    LastLine, LineBars, LineRules, LineScope, MeasureIndex, ScoreView, SectionStart, Song,
-    TrackColor, TrackIndex, TrackStaves, ViewTrack,
+    LastLine, LineBars, LineBase, LineRules, LineScope, MeasureIndex, ScoreView, SectionStart,
+    Song, TrackColor, TrackIndex, TrackStaves, ViewTrack,
 };
 use gscore_sound_state::state::{for_editing, for_saving};
 use gscore_sound_state::{MergeChoices, merge_all};
@@ -196,4 +196,43 @@ fn a_merge_keeps_a_tracks_rules_on_the_track_the_other_side_moved() {
     let rhythm = LineScope::Track(TrackIndex::new(at.unwrap()));
     assert_eq!(song.line_rules(rhythm), Some(number(8)));
     assert_eq!(song.section_line_rules(rhythm, SOLO), Some(number(5)));
+}
+
+#[test]
+fn what_a_view_is_based_on_is_saved_and_merged() {
+    let view = |name: &str| ScoreView {
+        name: name.to_owned(),
+        tracks: vec![ViewTrack {
+            track: TrackIndex::new(0),
+            staves: TrackStaves::NOTATION_AND_TAB,
+        }],
+        hide_empty_staves: false,
+    };
+    let mut base = arranged();
+    let views = ["One", "Two", "Three"].map(view);
+    let _ = base.set_score_views(&views).unwrap();
+    let [one, two, three] = [0, 1, 2].map(LineScope::View);
+    let track = LineScope::Track(TrackIndex::new(0));
+    // The one it is based on may come later.
+    let mut mine = base.clone();
+    let _ = mine.set_line_base(one, LineBase::View(2)).unwrap();
+    let _ = mine.set_line_base(track, LineBase::View(1)).unwrap();
+    let back = for_editing(saved(&mine));
+    assert_eq!(back.line_base(one), LineBase::View(2));
+    assert_eq!(back.line_base(two), LineBase::Song);
+    assert_eq!(back.line_base(track), LineBase::View(1));
+    let mut theirs = base.clone();
+    let _ = theirs.set_line_base(two, LineBase::Auto).unwrap();
+    let _ = theirs.set_line_rules(three, Some(number(5))).unwrap();
+    let merged = merge_all(
+        &saved(&base),
+        &saved(&mine),
+        &saved(&theirs),
+        MergeChoices::default(),
+    );
+    assert_eq!(merged.sound.conflicts, []);
+    let song = for_editing(merged.song);
+    assert_eq!(song.line_bases(one), [three, LineScope::Song]);
+    assert_eq!(song.arranged_sections(one)[0].bars, Some(5));
+    assert_eq!(song.line_base(two), LineBase::Auto);
 }

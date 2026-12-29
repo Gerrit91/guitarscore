@@ -14,7 +14,7 @@ use gscore_edit::Command;
 use gscore_io::FileFormat;
 use gscore_layout::ArrangedLine;
 use gscore_model::{
-    InstrumentSymbol, LineRules, LineScope, MeasureIndex, ScoreView, Song, TrackIndex, TrackStaves,
+    InstrumentSymbol, LineBase, LineScope, MeasureIndex, ScoreView, Song, TrackIndex, TrackStaves,
     ViewTrack,
 };
 
@@ -22,17 +22,21 @@ use super::GuitarScoreApp;
 use super::grid::color32;
 use super::icons::{self, Icon};
 use super::instrument;
-use super::layout_arranger::{LineTable, Opened};
+use super::layout_arranger::{LineTable, Opened, base_name};
 use super::score_view::ScoreTracks;
 use super::style;
 use super::tab::Tab;
 use super::table;
+use super::tiles;
+use super::track_panel::look::{self, StaffChoice};
 
 /// The room for the window's contents: low, so that the score behind stays in sight.
 const SIZE: egui::Vec2 = vec2(972.0, 390.0);
 const MIN_SIZE: egui::Vec2 = vec2(620.0, 260.0);
 /// The room kept below the window.
 const BELOW: f32 = 40.0;
+/// Less room than this above the window is not enough for a line of the score.
+const LEAST_ABOVE: f32 = 80.0;
 /// The width of the list of views.
 const LIST_WIDTH: f32 = 240.0;
 /// The room of a button in a view's row.
@@ -47,6 +51,8 @@ const COLUMNS: [f32; 3] = [170.0, 32.0, 32.0];
 pub(super) struct ScoreViewsDialog {
     /// Where the window is; `None` until it is centered on its first frame.
     pos: Option<egui::Pos2>,
+    /// Where it was drawn last: the score shows a line above it.
+    drawn: Option<egui::Rect>,
     /// The entry being edited.
     selected: Entry,
     /// What the score showed last: choosing another view elsewhere chooses it here too.
@@ -123,6 +129,9 @@ struct Row {
     shown: String,
     color: Color32,
     symbol: InstrumentSymbol,
+    percussion: bool,
+    /// Whether notation can be written from its strings.
+    has_pitches: bool,
     /// In the entry (for all tracks: shown in Guitar Pro's multitrack view).
     on: bool,
     /// The staves it shows there.
@@ -291,6 +300,7 @@ impl GuitarScoreApp {
                 close |= escape && !popup;
             });
         // Made larger at its top or left edge, its corner is elsewhere.
+        dialog.drawn = window.as_ref().map(|window| window.response.rect);
         if let Some(window) = window
             && dialog.pos == Some(pos)
         {
@@ -445,7 +455,11 @@ impl GuitarScoreApp {
                     }
                 };
                 let index = views.len();
-                if self.run_view_command(dialog, set_view(index, view)) {
+                let command = match edit {
+                    Edit::Duplicate(of) => duplicate(song, of, index, view),
+                    _ => set_view(index, view),
+                };
+                if self.run_view_command(dialog, command) {
                     dialog.selected = Entry::View(index);
                     dialog.page = Page::Tracks;
                     dialog.name_of = None;
@@ -550,6 +564,22 @@ impl GuitarScoreApp {
 }
 
 impl GuitarScoreApp {
+    /// The part of `view`, where the score is seen, that is above the window lying over its
+    /// lower end; all of it without one.
+    pub(super) fn above_score_views(&self, view: egui::Rect) -> egui::Rect {
+        let window = self.score_views.as_ref().and_then(|dialog| dialog.drawn);
+        match window {
+            Some(window)
+                if window.intersects(view)
+                    && window.bottom() >= view.center().y
+                    && window.top() - view.top() >= LEAST_ABOVE =>
+            {
+                view.with_max_y(window.top())
+            }
+            _ => view,
+        }
+    }
+
     /// The song grid's eye on `track`: shows it in the score's current view or leaves it
     /// out. With all tracks it is Guitar Pro's eye (saved in the file); in a score view it
     /// adds or removes the track; with one track it shows that track.
@@ -662,6 +692,8 @@ fn rows(song: &Song, entry: Entry) -> Vec<Row> {
             name: track_name(song, track),
             shown: plain_name(song, track),
             color: color32(view.color()),
+            percussion: view.is_percussion(),
+            has_pitches: view.note_tuning().ok().flatten().is_some(),
             symbol: instrument::derived(&view, song.track_sound(at)),
             on,
             staves: staves.unwrap_or_else(|| view.staves()),
@@ -716,13 +748,21 @@ fn view_list(
             .as_ref()
             .map(|track| instrument::derived(track, song.track_sound(track.index())));
         let accessible = entry.name(song);
+        let based_on = song.line_bases(scope).first().map(|&base| {
+            let name = base_name(views, base);
+            // The track's own name comes first.
+            match name.char_indices().nth(16) {
+                Some((end, _)) => format!("as {}…", name.get(..end).unwrap_or_default()),
+                None => format!("as {name}"),
+            }
+        });
         // What is not usual for a track; a score view has always been set up by hand.
         let detail = if !matches!(entry, Entry::Track(_)) {
             None
         } else if own {
             Some("own layout")
         } else {
-            song.inherits_lines(scope).then_some("as All tracks")
+            based_on.as_deref()
         };
         let is_view = matches!(entry, Entry::View(_));
         let buttons = f32::from(u8::from(own)) + if is_view { 2.0 } else { 0.0 };
@@ -763,10 +803,9 @@ fn view_list(
         }
         // Only where something is set.
         if own {
-            let after = if song.inherits_lines(scope) {
-                "is that of All tracks"
-            } else {
-                "is automatic"
+            let after = match song.line_bases(scope).first() {
+                Some(&base) => format!("is that of {}", base_name(views, base)),
+                None => "is automatic".to_owned(),
             };
             let tip = format!(
                 "Reset the layout: takes out all that is set for it, also for sections and lines \
@@ -777,8 +816,9 @@ fn view_list(
                 &format!("Reset the layout of {accessible}"),
                 &tip,
             ) {
-                let inherit = song.line_rules(scope).unwrap_or_default().inherit;
-                return Some(Edit::Layout(reset(scope, inherit)));
+                // What it is based on stays.
+                let rules = None;
+                return Some(Edit::Layout(Command::SetLineRules { scope, rules }));
             }
         }
         edit
@@ -786,7 +826,7 @@ fn view_list(
     let visible = rows_in(ui, table::row_height(ui) + 8.0);
     let mut chosen = Vec::new();
     let views_rows = |ui: &mut egui::Ui| {
-        let all = "Every track Guitar Pro shows together. The score views inherit its layout";
+        let all = "Every track Guitar Pro shows together. New score views are based on its layout";
         chosen.extend(row(ui, Entry::All, "All tracks", all));
         let title = |ui: &mut egui::Ui, title: &str| {
             let size = vec2(ui.available_width(), table::row_height(ui));
@@ -914,19 +954,64 @@ fn page_choice(ui: &mut egui::Ui, dialog: &ScoreViewsDialog, edits: &mut Vec<Edi
     page
 }
 
-/// Takes out everything set for `scope`; a track that inherits goes on doing so.
-fn reset(scope: LineScope, inherit: bool) -> Command {
-    let clear = Command::SetLineRules { scope, rules: None };
-    if !inherit {
-        return clear;
+/// The command that adds a copy of `views[index]` as `copy`. Its layout is based on that of the
+/// view it copies, so it goes along with it; the lines set by hand are copied, as no view takes
+/// them from another.
+fn duplicate(song: &Song, index: usize, at: usize, copy: ScoreView) -> Command {
+    let (of, scope) = (LineScope::View(index), LineScope::View(at));
+    let mut commands = vec![
+        set_view(at, copy),
+        Command::SetLineBase {
+            scope,
+            base: LineBase::View(index),
+        },
+    ];
+    for measure in (0..song.measure_count()).map(MeasureIndex::new) {
+        let lines = song.hand_lines(of, measure).into_iter();
+        commands.extend(lines.map(|(line, bars)| Command::SetLineBars {
+            scope,
+            measure,
+            line,
+            bars: Some(bars),
+        }));
     }
-    let rules = Some(LineRules {
-        inherit,
-        ..LineRules::default()
+    Command::Batch { commands }
+}
+
+/// The choice what a view's layout is based on.
+fn based_on(ui: &mut egui::Ui, song: &Song, scope: LineScope, edits: &mut Vec<Edit>) {
+    let views = song.score_views();
+    let text = |base: LineBase| match base {
+        LineBase::Auto => "Automatic".to_owned(),
+        LineBase::Song => base_name(&views, LineScope::Song),
+        LineBase::View(view) => base_name(&views, LineScope::View(view)),
+    };
+    let now = song.line_base(scope);
+    let tip = "Whose layout holds for all that is not set here, also when it changes later";
+    ui.label("Based on").on_hover_text(tip);
+    // Not a view that is itself based on this one.
+    let offered = (0..views.len()).filter(|&view| {
+        let own = LineScope::View(view);
+        own != scope && !song.line_bases(own).contains(&scope)
     });
-    Command::Batch {
-        commands: vec![clear, Command::SetLineRules { scope, rules }],
-    }
+    let offered = [LineBase::Auto, LineBase::Song]
+        .into_iter()
+        .chain(offered.map(LineBase::View));
+    let combo = egui::ComboBox::from_id_salt("layout_based_on")
+        .width(150.0)
+        .truncate()
+        .selected_text(text(now))
+        .show_ui(ui, |ui| {
+            for base in offered {
+                if ui.selectable_label(base == now, text(base)).clicked() && base != now {
+                    edits.push(Edit::Layout(Command::SetLineBase { scope, base }));
+                }
+            }
+        });
+    ui.ctx().accesskit_node_builder(combo.response.id, |node| {
+        node.set_label("Layout based on");
+    });
+    combo.response.on_hover_text(tip);
 }
 
 /// The bars a page break stands before in the score with the `shown` tracks, with those that
@@ -984,38 +1069,22 @@ fn layout_editor(
     edits: &mut Vec<Edit>,
 ) {
     let (song, scope) = (table.song, table.scope);
-    let hint = match scope {
-        LineScope::Track(_) if song.inherits_lines(scope) => {
-            "Gray values are inherited from All tracks. Change one, or add a section, and it \
-             holds for this track alone."
+    let base = song.line_bases(scope).first().copied();
+    let base = base.map(|base| base_name(&song.score_views(), base));
+    let hint = match (scope, base) {
+        (LineScope::Song, _) => {
+            "The layout of all tracks together. Others can be based on it.".to_owned()
         }
-        LineScope::Track(_) => "The layout of this track when it is shown alone.",
-        LineScope::Song if song.score_views().is_empty() => {
-            "The layout of all tracks together. Every single track has one of its own."
-        }
-        LineScope::Song => {
-            "The layout of all tracks together, which the score views inherit. Every single \
-             track has one of its own."
-        }
-        LineScope::View(_) => {
-            "Gray values are inherited from All tracks. Change one, or add a section, and it \
-             holds for this view only."
-        }
+        (_, None) => "The layout of this view alone.".to_owned(),
+        (_, Some(base)) => format!(
+            "Gray values come from {base}. Change one, or add a section, and it holds for this \
+             view only."
+        ),
     };
     ui.add(egui::Label::new(RichText::new(hint).weak()).wrap());
     ui.horizontal(|ui| {
-        let rules = song.line_rules(scope).unwrap_or_default();
-        if matches!(scope, LineScope::Track(_)) {
-            let mut inherit = rules.inherit;
-            let tip = "What this track has no layout of its own for is as in All tracks, also \
-                       when that changes";
-            let check = ui.checkbox(&mut inherit, "Inherit from All tracks");
-            if check.on_hover_text(tip).changed() {
-                edits.push(Edit::Layout(Command::SetLineRules {
-                    scope,
-                    rules: Some(LineRules { inherit, ..rules }),
-                }));
-            }
+        if scope != LineScope::Song {
+            based_on(ui, song, scope, edits);
         }
         if let Some(source) = file_lines {
             let tip = format!(
@@ -1116,19 +1185,18 @@ fn track_row(
         edits.push(Edit::Toggle(row.track, !row.on));
     }
     if row.on {
-        let label = format!("Staves of {}", row.name);
-        table::cell_list(ui, staves, row.staves.label(), ink, &label, |ui| {
-            for staves in TrackStaves::ALL {
-                if ui
-                    .selectable_label(staves == row.staves, staves.label())
-                    .clicked()
-                {
-                    edits.push(Edit::Staves(row.track, staves));
-                }
-            }
-        });
-    } else {
-        table::paint_text(ui, staves, row.staves.label(), 12.0, ink);
+        let choice = StaffChoice {
+            staves: row.staves,
+            percussion: row.percussion,
+            has_pitches: row.has_pitches,
+        };
+        let of = format!(" of {}", row.name);
+        let tiles = |ui: &mut egui::Ui| look::staff_tiles(ui, tiles::row_tile, choice, &of);
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        let place = egui::UiBuilder::new().max_rect(staves).layout(layout);
+        if let Some(staves) = ui.scope_builder(place, tiles).inner {
+            edits.push(Edit::Staves(row.track, staves));
+        }
     }
     if is_view && row.on {
         let below = position.saturating_add(1) < shown;

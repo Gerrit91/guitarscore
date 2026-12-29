@@ -2,7 +2,7 @@
 
 use gscore_model::{
     BeatEffect, BeatIndex, BeatKind, BeatPosition, BeatView, BendShape, Change, ChordDiagram, Clef,
-    Direction, Dynamic, Feel, Fermata, Fret, InstrumentSymbol, LineRules, LineScope,
+    Direction, Dynamic, Feel, Fermata, Fret, InstrumentSymbol, LineBase, LineRules, LineScope,
     MAX_BARS_PER_SYSTEM, MAX_SECTION_TITLE_CHARS, MAX_TEMPO, MeasureIndex, ModelError, NoteEffect,
     NoteValue, PageLine, PageLineKind, PageSetup, Pitch, Repeat, ScaleScope, SimileMark, Song,
     SongTextField, StaffIndex, StringNumber, SystemBreak, TimeSignature, TrackColor, TrackIndex,
@@ -517,6 +517,13 @@ pub enum Command {
         /// The rules.
         rules: Option<LineRules>,
     },
+    /// Base the lines of a view on others: whose rules hold where it has none of its own.
+    SetLineBase {
+        /// A track alone or a score view.
+        scope: LineScope,
+        /// What they are based on.
+        base: LineBase,
+    },
     /// Set the rules of a section's lines; what they leave open follows the song's.
     SetSectionLineRules {
         /// The whole song or a view.
@@ -994,9 +1001,6 @@ fn line_rules_text(rules: LineRules) -> String {
     if let Some(last) = rules.last {
         text.push_str(&format!(" last={}", last_id(last)));
     }
-    if rules.inherit {
-        text.push_str(" inherit=true");
-    }
     text
 }
 
@@ -1382,6 +1386,14 @@ impl Command {
                 line_scope_text(*scope),
                 rules.map_or_else(|| " on=false".to_owned(), line_rules_text)
             ),
+            Command::SetLineBase { scope, base } => {
+                let base = match base {
+                    LineBase::Auto => "auto".to_owned(),
+                    LineBase::Song => "song".to_owned(),
+                    LineBase::View(view) => format!("view{}", one(*view)),
+                };
+                format!("{id}{} base={base}", line_scope_text(*scope))
+            }
             Command::SetSectionLineRules {
                 scope,
                 measure,
@@ -1875,6 +1887,7 @@ impl Command {
             Command::MoveMark { .. } => &MOVE_MARK,
             Command::SetScoreLineBreak { .. } => &SET_SCORE_LINE_BREAK,
             Command::SetLineRules { .. } => &crate::info::SET_LINE_RULES,
+            Command::SetLineBase { .. } => &crate::info::SET_LINE_BASE,
             Command::SetSectionLineRules { .. } => &crate::info::SET_SECTION_LINE_RULES,
             Command::SetLineBars { .. } => &crate::info::SET_LINE_BARS,
             Command::TakeFileLines { .. } => &crate::info::TAKE_FILE_LINES,
@@ -2267,6 +2280,7 @@ impl Command {
             | Command::MoveMark { .. }
             | Command::SetScoreLineBreak { .. }
             | Command::SetLineRules { .. }
+            | Command::SetLineBase { .. }
             | Command::SetSectionLineRules { .. }
             | Command::SetLineBars { .. }
             | Command::TakeFileLines { .. }
@@ -2714,6 +2728,18 @@ impl Command {
             Command::SetLineRules { scope, rules } => {
                 (*scope == LineScope::Song || song.line_views().any(|own| own == *scope))
                     && rules.is_none_or(|rules| line_rules_fit(&rules))
+            }
+            Command::SetLineBase { scope, base } => {
+                let views = song.score_views().len();
+                let there = song.line_views().any(|own| own == *scope);
+                there
+                    && match base {
+                        LineBase::Auto | LineBase::Song => true,
+                        LineBase::View(view) => {
+                            let on = LineScope::View(*view);
+                            *view < views && on != *scope && !song.line_bases(on).contains(scope)
+                        }
+                    }
             }
             Command::SetSectionLineRules {
                 scope,
@@ -3208,6 +3234,7 @@ impl Command {
             },
             Command::SetScoreLineBreak { measure, on } => song.set_score_line_break(*measure, *on),
             Command::SetLineRules { scope, rules } => song.set_line_rules(*scope, *rules),
+            Command::SetLineBase { scope, base } => song.set_line_base(*scope, *base),
             Command::SetSectionLineRules {
                 scope,
                 measure,

@@ -7203,7 +7203,7 @@ fn the_bars_per_line_tile_opens_the_views_and_layouts() {
 }
 
 #[test]
-fn a_track_inherits_the_layout_of_all_tracks_and_is_reset() {
+fn a_track_is_based_on_the_layout_of_all_tracks_and_is_reset() {
     use gscore_edit::Command;
     use gscore_model::{LineBars, LineRules, LineScope, SystemBreak};
     let mut harness = wide_app_with(Some(testdata("basic/multi_staff.gp")));
@@ -7240,12 +7240,19 @@ fn a_track_inherits_the_layout_of_all_tracks_and_is_reset() {
     harness.run();
     harness.run();
     assert_eq!(bars(&harness), None);
-    click(&mut harness, "Inherit from All tracks");
+    let base_on = |harness: &mut Harness<'static, GuitarScoreApp>, base: &str| {
+        click(harness, "Layout based on");
+        // The list of views has one of the name, too.
+        let offered = harness.get_all_by_label(base).last();
+        offered.unwrap().click_accesskit();
+        harness.run();
+        harness.run();
+    };
+    base_on(&mut harness, "All tracks");
     assert_eq!(bars(&harness), Some(3));
-    // A rule of its own comes first; the reset takes it out and the track still inherits.
+    // A rule of its own comes first; the reset takes it out and the track is still based on them.
     let own = LineRules {
         bars: Some(LineBars::Number(2)),
-        inherit: true,
         ..LineRules::default()
     };
     let editor = harness.state_mut().document_mut().unwrap().editor_mut();
@@ -7259,7 +7266,8 @@ fn a_track_inherits_the_layout_of_all_tracks_and_is_reset() {
     assert_eq!(bars(&harness), Some(2));
     click(&mut harness, "Reset the layout of 1. Clean Guitar");
     assert_eq!(bars(&harness), Some(3));
-    click(&mut harness, "Inherit from All tracks");
+    base_on(&mut harness, "Automatic");
+    assert_eq!(bars(&harness), None);
     let song = harness.state().document().unwrap().song().clone();
     assert_eq!(song.line_rules(track), None);
     // The page break is among what was changed by hand, and goes from there.
@@ -7577,4 +7585,49 @@ fn one_view_has_lines_of_its_own_and_a_section_is_shown_with_a_click() {
     assert!((top(&harness, "All tracks") - first + 100.0).abs() < 4.0);
     let low = top(&harness, "Resize window bottom-right corner");
     assert!((low - corner).abs() < 4.0);
+}
+
+/// A copy of a view goes along with the layout of the view it copies, and keeps it when that one
+/// is deleted.
+#[test]
+fn a_duplicated_view_is_based_on_its_original() {
+    use gscore_model::{LineBase, LineScope, MeasureIndex};
+    let mut harness = wide_app_with(Some(testdata("basic/multi_staff.gp")));
+    let run = |harness: &mut Harness<'static, GuitarScoreApp>, line: &str| {
+        let command = gscore_edit::parse_line(line).unwrap().unwrap();
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor.execute_command(command).unwrap();
+        harness.run();
+    };
+    run(
+        &mut harness,
+        "set_score_view view=1 name=Band tracks=1:both,2:tab",
+    );
+    run(&mut harness, "set_line_rules for=view1 bars=3");
+    run(
+        &mut harness,
+        "set_line_bars for=view1 measure=1 line=1 bars=2",
+    );
+    harness.state_mut().open_score_views();
+    harness.run();
+    harness.run();
+    harness.get_by_label("Duplicate Band").click_accesskit();
+    harness.run();
+    harness.run();
+    let song = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().song().clone()
+    };
+    let (one, two) = (LineScope::View(0), LineScope::View(1));
+    let copied = song(&harness);
+    assert_eq!(copied.line_base(two), LineBase::View(0));
+    assert_eq!(copied.arranged_sections(two), copied.arranged_sections(one));
+    assert_eq!(copied.hand_lines(two, MeasureIndex::new(0)), [(0, 2)]);
+    run(&mut harness, "set_line_rules for=view1 bars=4");
+    assert_eq!(song(&harness).arranged_sections(two)[0].bars, Some(4));
+    harness.get_by_label("Delete Band").click_accesskit();
+    harness.run();
+    harness.run();
+    let left = song(&harness);
+    assert_eq!(left.arranged_sections(one)[0].bars, Some(4));
+    assert_eq!(left.line_base(one), LineBase::Song);
 }
