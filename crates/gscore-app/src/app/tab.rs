@@ -194,6 +194,10 @@ pub(super) struct Tab {
     /// By track: the sound the track panel and sound chain window edit (0 is the track's
     /// own). Choosing one does not change what plays where.
     pub(super) sound_selection: std::collections::BTreeMap<usize, usize>,
+    /// The song with the tone under the pointer, which only playback is given.
+    pub(super) tried: Option<Box<super::tone_hover::TriedSong>>,
+    /// The sound is read from `tried` now.
+    pub(super) trying: bool,
     /// By track: the sound it is pinned to (the Sound section's speaker), so it plays only
     /// that sound and ignores the song's switches. For this session only, not the file.
     pub(super) sound_pins: std::collections::BTreeMap<usize, usize>,
@@ -391,6 +395,8 @@ impl Tab {
             had_loop_selection: false,
             sound: RefCell::new(None),
             sound_selection: std::collections::BTreeMap::new(),
+            tried: None,
+            trying: false,
             sound_pins: std::collections::BTreeMap::new(),
             diff: None,
             merge: None,
@@ -448,6 +454,11 @@ impl Tab {
     /// The song whose sound playback is given: the document's, except in a diff tab whose
     /// old side was played last (its bars are heard with the old song's tones).
     pub(super) fn sound_song(&self) -> &gscore_model::Song {
+        if self.trying
+            && let Some(tried) = self.tried.as_deref()
+        {
+            return &tried.song;
+        }
         if let Some(diff) = self.diff.as_deref()
             && diff.heard_old
         {
@@ -464,6 +475,9 @@ impl Tab {
     /// Which song the sound comes from (see [`Self::sound_song`]): 0 the document's, 1 a
     /// diff's old song, 2 a merge's mine, 3 its theirs.
     pub(super) fn sound_side(&self) -> u8 {
+        if self.trying && self.tried.is_some() {
+            return 4;
+        }
         if self.diff.as_deref().is_some_and(|diff| diff.heard_old) {
             return 1;
         }
@@ -472,6 +486,11 @@ impl Tab {
             Some(false) => 3,
             None => 0,
         }
+    }
+
+    /// Reads the sound state again the next time.
+    pub(super) fn forget_sound(&self) {
+        *self.sound.borrow_mut() = None;
     }
 
     /// The sound state of [`Self::sound_song`], read again only after the song changed.

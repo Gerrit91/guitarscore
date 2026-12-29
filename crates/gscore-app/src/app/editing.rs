@@ -14,7 +14,7 @@ use super::GuitarScoreApp;
 
 /// What an edit changes that the app must react to.
 #[derive(Debug, Clone, Copy)]
-enum EditEffect {
+pub(super) enum EditEffect {
     /// A track's volume, pan or program: send it to the player without rebuilding.
     Sound(TrackIndex),
     /// Mute or solo: tracks stop or come in, the others' notes ring on.
@@ -48,7 +48,7 @@ fn enters_dynamic(command: &Command) -> bool {
 
 impl EditEffect {
     /// The effect of `command`.
-    fn of(command: &Command) -> Self {
+    pub(super) fn of(command: &Command) -> Self {
         if matches!(
             command,
             Command::SetTrackSound { .. } | Command::SetSongSound { .. }
@@ -70,6 +70,36 @@ impl EditEffect {
             EditEffect::Tracks
         } else {
             EditEffect::Other
+        }
+    }
+
+    /// Tells playback about it, with `song` as it is now.
+    pub(super) fn tell(
+        self,
+        playback: &mut crate::Playback,
+        song: &gscore_model::Song,
+    ) -> Result<(), String> {
+        match self {
+            // Volume, pan and program go straight to the player, so sounding notes are not
+            // cut off.
+            EditEffect::Sound(track) => playback.send_track_sound(song, track),
+            EditEffect::Master => playback.send_all_sounds(song),
+            EditEffect::Heard => playback.heard_tracks_changed(song),
+            // The drum kit, the tuning and the notes change what plays: rebuild the
+            // sequence and play on at the same position.
+            EditEffect::Rebuild => playback.mix_changed(song),
+            // The name or color is not heard.
+            EditEffect::Display => Ok(()),
+            // The song's sound settings already live in the document; `sync_song_sound` hands
+            // them to the player afterwards.
+            EditEffect::SoundState => Ok(()),
+            // So is the linked media: `sync_song_sound` hands its points over.
+            EditEffect::MediaState => Ok(()),
+            // Anything else changes the score: stop and rebuild on the next play.
+            EditEffect::Tracks | EditEffect::Other => {
+                playback.song_changed();
+                Ok(())
+            }
         }
     }
 }
@@ -1107,28 +1137,7 @@ impl GuitarScoreApp {
         {
             tab.selection = None;
         }
-        let updated = match effect {
-            // Volume, pan and program go straight to the player, so sounding notes are not
-            // cut off.
-            EditEffect::Sound(track) => self.playback.send_track_sound(document.song(), track),
-            EditEffect::Master => self.playback.send_all_sounds(document.song()),
-            EditEffect::Heard => self.playback.heard_tracks_changed(document.song()),
-            // The drum kit, the tuning and the notes change what plays: rebuild the
-            // sequence and play on at the same position.
-            EditEffect::Rebuild => self.playback.mix_changed(document.song()),
-            // The name or color is not heard.
-            EditEffect::Display => Ok(()),
-            // The song's sound settings already live in the document; hand them to the
-            // player below, after the document borrow ends.
-            EditEffect::SoundState => Ok(()),
-            // So is the linked media: `sync_song_sound` hands its points over below.
-            EditEffect::MediaState => Ok(()),
-            // Anything else changes the score: stop and rebuild on the next play.
-            EditEffect::Tracks | EditEffect::Other => {
-                self.playback.song_changed();
-                Ok(())
-            }
-        };
+        let updated = effect.tell(&mut self.playback, document.song());
         if let Err(error) = updated {
             self.notice = Some(error);
         }
@@ -1162,6 +1171,10 @@ impl GuitarScoreApp {
     /// (one slider drag). Mixer changes take effect in playback at once; other edits stop
     /// playback and invalidate the layouts.
     pub(crate) fn apply_command(&mut self, command: Command, merge: bool) {
+        // A tone under the pointer is only tried.
+        if self.try_command(&command) {
+            return;
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };

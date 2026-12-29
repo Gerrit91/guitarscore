@@ -639,3 +639,156 @@ fn sounds_keep_their_settings_and_pins_whichever_way_one_is_deleted_or_moved() {
         assert_eq!(app.tabs[active].pinned_sound(0), None, "its sound is gone");
     }
 }
+
+/// A frame at `time` with the pointer on `choice` in the first track's list, or on none.
+fn hover(
+    app: &mut GuitarScoreApp,
+    ctx: &egui::Context,
+    time: f64,
+    on: Option<(&super::tone_picker::PickerChoice, Option<usize>)>,
+) {
+    let input = egui::RawInput {
+        time: Some(time),
+        ..egui::RawInput::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        if let Some((choice, sound)) = on {
+            super::tone_hover::note_choice(ui.ctx(), choice, sound);
+            app.take_hovered_tone(ui.ctx(), 0);
+        }
+        app.step_tone_hover(ui.ctx());
+    });
+    // Nothing draws these.
+    output.textures_delta.clear();
+}
+
+#[test]
+fn a_tone_the_pointer_rests_on_is_heard_without_an_edit() {
+    use super::tone_picker::PickerChoice;
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("tone-hover");
+    let path = dir.0.join("song.gp");
+    copy_song(&path);
+    let mut app = app(&ctx, &dir.0);
+    open(&mut app, &ctx, &path);
+    app.add_track_sound(0, Some("Lead"));
+    app.tabs[app.active].set_selected_sound(0, 0);
+    app.sync_song_sound();
+    let song = app.document().unwrap().song().clone();
+    let chain = |app: &GuitarScoreApp, sound: usize| {
+        let chains = app.playback.monitor_chains(0);
+        let chain = chains.iter().find(|chain| chain.sound == sound);
+        chain.map(|chain| chain.setting.blocks.clone())
+    };
+    let state = |app: &GuitarScoreApp| {
+        let tab = &app.tabs[app.active];
+        let editor = tab.document.editor();
+        (
+            editor.revision(),
+            editor.last_undo_id(),
+            tab.tone_choice.clone(),
+            tab.tone_basis.clone(),
+            tab.sound_selection.clone(),
+            tab.document
+                .song()
+                .track_sound(TrackIndex::new(0))
+                .unwrap()
+                .program,
+        )
+    };
+    let electric: Vec<_> = crate::tone_library::all()
+        .iter()
+        .filter(|tone| tone.tone.kind == gscore_play::StringKind::Electric)
+        .map(|tone| {
+            let choice = PickerChoice::BuiltIn(tone.name.clone());
+            (choice, &tone.tone.chain.blocks)
+        })
+        .collect();
+    let (first, first_chain) = &electric[0];
+    let mut others = electric.iter();
+    let (second, second_chain) = others.find(|(_, chain)| chain != first_chain).unwrap();
+
+    // Stopped, resting on a row does nothing.
+    app.playback.follow_song(&song).unwrap();
+    let (own, own_lead, before) = (chain(&app, 0), chain(&app, 1), state(&app));
+    hover(&mut app, &ctx, 1.0, Some((first, None)));
+    hover(&mut app, &ctx, 2.0, Some((first, None)));
+    assert!(chain(&app, 0) == own);
+
+    app.playback.play_pause(&song, None).unwrap();
+    settle(&mut app, &ctx);
+    app.playback.test_advance(100);
+    let at = app.playback.position();
+    // Not while the pointer only passes.
+    hover(&mut app, &ctx, 3.0, Some((first, None)));
+    hover(&mut app, &ctx, 3.1, Some((first, None)));
+    assert_eq!(chain(&app, 0), own);
+    hover(&mut app, &ctx, 3.4, Some((first, None)));
+    assert_eq!(chain(&app, 0).as_ref(), Some(*first_chain));
+    assert_eq!(chain(&app, 1), own_lead, "the other sound");
+    // A frame's own look at the song does not take it back.
+    app.sync_song_sound_if_changed();
+    hover(&mut app, &ctx, 3.5, Some((first, None)));
+    assert_eq!(chain(&app, 0).as_ref(), Some(*first_chain));
+    // The next row: the one before until it is heard. This one is for the other sound.
+    hover(&mut app, &ctx, 3.6, Some((second, Some(1))));
+    assert_eq!(chain(&app, 0).as_ref(), Some(*first_chain));
+    hover(&mut app, &ctx, 4.0, Some((second, Some(1))));
+    assert_eq!(chain(&app, 0), own);
+    assert_eq!(chain(&app, 1).as_ref(), Some(*second_chain));
+    // Away from the list everything is as it was, and it played on.
+    hover(&mut app, &ctx, 4.1, None);
+    assert_eq!((chain(&app, 0), chain(&app, 1)), (own.clone(), own_lead));
+    assert_eq!(state(&app), before);
+    assert_eq!(app.playback.position(), at);
+    assert_eq!(app.playback.state(), gscore_play::PlayState::Playing);
+
+    // Chosen, it stays, and leaving the row changes nothing.
+    hover(&mut app, &ctx, 5.0, Some((first, None)));
+    hover(&mut app, &ctx, 5.4, Some((first, None)));
+    app.choose_sound(0, first.clone());
+    let chosen = state(&app);
+    assert_ne!(chosen.0, before.0);
+    hover(&mut app, &ctx, 5.5, Some((first, None)));
+    hover(&mut app, &ctx, 5.6, None);
+    assert_eq!(chain(&app, 0).as_ref(), Some(*first_chain));
+    assert_eq!(state(&app), chosen);
+    // Pausing ends it too.
+    hover(&mut app, &ctx, 6.0, Some((second, None)));
+    hover(&mut app, &ctx, 6.4, Some((second, None)));
+    assert_eq!(chain(&app, 0).as_ref(), Some(*second_chain));
+    let song = app.document().unwrap().song().clone();
+    app.playback.play_pause(&song, None).unwrap();
+    hover(&mut app, &ctx, 6.5, Some((second, None)));
+    assert_eq!(chain(&app, 0).as_ref(), Some(*first_chain));
+    assert_eq!(app.notice, None);
+}
+
+#[test]
+fn a_program_the_pointer_rests_on_is_heard_and_given_back() {
+    use super::tone_picker::PickerChoice;
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("program-hover");
+    let path = dir.0.join("song.gp");
+    copy_song(&path);
+    let mut app = app(&ctx, &dir.0);
+    open(&mut app, &ctx, &path);
+    app.set_track_engine(0, gscore_play::TrackEngine::SoundFont);
+    let song = app.document().unwrap().song().clone();
+    let own = song.track_sound(TrackIndex::new(0)).unwrap().program;
+    app.playback.play_pause(&song, None).unwrap();
+    settle(&mut app, &ctx);
+    let played = |app: &GuitarScoreApp| {
+        let sequence = app.playback.sequence().unwrap();
+        sequence.performance.tracks[0].sound.program
+    };
+    assert_eq!(played(&app), own);
+    let organ = PickerChoice::Program(19);
+    hover(&mut app, &ctx, 1.0, Some((&organ, None)));
+    hover(&mut app, &ctx, 1.4, Some((&organ, None)));
+    assert_eq!(played(&app), 19);
+    hover(&mut app, &ctx, 1.5, None);
+    assert_eq!(played(&app), own);
+    let now = app.document().unwrap().song();
+    assert_eq!(now.track_sound(TrackIndex::new(0)).unwrap().program, own);
+}

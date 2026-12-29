@@ -1112,6 +1112,7 @@ fn preset_row(
                                 let response = ui
                                     .selectable_label(row.selected, &row.label)
                                     .on_hover_text(&row.hint);
+                                super::tone_hover::note(ui, &response, &row.choice, None);
                                 if response.clicked() {
                                     window.preset = None;
                                     actions.program = Some(row.choice.clone());
@@ -1128,11 +1129,14 @@ fn preset_row(
                             ui.label(RichText::new("Saved").weak());
                             for preset in presets {
                                 let selected = preset.name == shown_name;
-                                if ui.selectable_label(selected, &preset.name).clicked() {
-                                    chosen = Some(super::tone_picker::PickerChoice::Saved {
-                                        kind: preset.kind.clone(),
-                                        name: preset.name.clone(),
-                                    });
+                                let response = ui.selectable_label(selected, &preset.name);
+                                let choice = super::tone_picker::PickerChoice::Saved {
+                                    kind: preset.kind.clone(),
+                                    name: preset.name.clone(),
+                                };
+                                super::tone_hover::note(ui, &response, &choice, None);
+                                if response.clicked() {
+                                    chosen = Some(choice);
                                 }
                             }
                         }
@@ -1146,10 +1150,11 @@ fn preset_row(
                                 let response = ui
                                     .selectable_label(selected, &tone.name)
                                     .on_hover_text(&tone.description);
+                                let choice =
+                                    super::tone_picker::PickerChoice::BuiltIn(tone.name.clone());
+                                super::tone_hover::note(ui, &response, &choice, None);
                                 if response.clicked() {
-                                    chosen = Some(super::tone_picker::PickerChoice::BuiltIn(
-                                        tone.name.clone(),
-                                    ));
+                                    chosen = Some(choice);
                                 }
                             }
                         }
@@ -3629,6 +3634,14 @@ impl GuitarScoreApp {
 
     /// The Sound chain window, while it is open.
     pub(super) fn show_sound_chain(&mut self, ctx: &egui::Context) {
+        let track = self.sound_chain.as_ref().map(|window| window.track);
+        self.show_chain_window(ctx);
+        if let Some(track) = track {
+            self.take_hovered_tone(ctx, track);
+        }
+    }
+
+    fn show_chain_window(&mut self, ctx: &egui::Context) {
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_loop_delay(ctx);
         let Some(mut window) = self.sound_chain.take() else {

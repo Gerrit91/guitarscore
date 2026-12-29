@@ -509,6 +509,7 @@ impl GuitarScoreApp {
             tab.track_panel.tone_picker = tone_picker;
             tab.track_panel.renaming_sound = renaming_sound;
         }
+        self.take_hovered_tone(ui.ctx(), index);
         self.sound_card_actions(index, card_actions);
         if open_sound {
             self.open_sound_chain(index);
@@ -1245,6 +1246,7 @@ impl GuitarScoreApp {
                 chosen = Some(choice);
             }
         }
+        self.take_hovered_tone(ui.ctx(), index);
         if let Some(choice) = chosen {
             self.choose_sound(index, choice);
         }

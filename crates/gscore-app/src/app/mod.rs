@@ -146,6 +146,7 @@ mod templates;
 mod tile_faces;
 mod tiles;
 mod title_bar;
+mod tone_hover;
 mod tone_picker;
 mod toolbar;
 mod track_engine;
@@ -376,6 +377,8 @@ pub struct GuitarScoreApp {
     /// its own then (it plays its built-in one, as playback gives it). Only what is heard
     /// changes.
     compare_tone: Option<(usize, Option<crate::chain_settings::Tone>)>,
+    /// The tone in a list the pointer is on, heard while the song plays.
+    tone_hover: tone_hover::ToneHover,
     /// The reverb bus's window, while it is open.
     reverb_bus_window: Option<reverb_bus_window::ReverbBusWindow>,
     /// The mixer's compressor bus window, while it is open.
@@ -718,6 +721,7 @@ impl GuitarScoreApp {
             press_entry_before: None,
             press_time: None,
             sound_synced: None,
+            tone_hover: tone_hover::ToneHover::default(),
             recording: media_recording::RecordingLink::default(),
             #[cfg(target_arch = "wasm32")]
             browser_sound: None,
@@ -1799,6 +1803,8 @@ impl GuitarScoreApp {
             self.take_video_keys(&ctx);
             // The sync strip's marker keys, while it has the keyboard (M27).
             self.take_media_strip_keys(&ctx);
+            // The arrow keys, while something is selected in the design mode.
+            self.take_design_keys(&ctx);
             self.share_clipboard();
             self.handle_keys(&ctx);
             self.step_entry_tick(&ctx);
@@ -1936,6 +1942,7 @@ impl GuitarScoreApp {
         self.show_share_dialog(&ctx);
         self.show_sync_marker_dialog(&ctx);
         self.show_video(&ctx);
+        self.step_tone_hover(&ctx);
         // What was said this frame shows now, over the windows.
         self.collect_notice();
         self.message_list(&ctx);

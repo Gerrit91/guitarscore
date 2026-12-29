@@ -107,7 +107,7 @@ pub(super) fn header_actions(
     }
     egui::Popup::menu(&add).show(|ui| {
         ui.label(RichText::new("Add a sound with the tone").small().weak());
-        tone_list(ui, tones, |choice, label| {
+        tone_list(ui, tones, None, |choice, label| {
             actions.push(CardAction::Add(Some((choice, label))));
         });
     });
@@ -115,7 +115,12 @@ pub(super) fn header_actions(
 
 /// The tones (or programs) as a scrolling list grouped as in the Tone presets table;
 /// `chosen` gets the one clicked, and the menu closes.
-fn tone_list(ui: &mut egui::Ui, tones: &[PickerRow], mut chosen: impl FnMut(PickerChoice, String)) {
+fn tone_list(
+    ui: &mut egui::Ui,
+    tones: &[PickerRow],
+    sound: Option<usize>,
+    mut chosen: impl FnMut(PickerChoice, String),
+) {
     egui::ScrollArea::vertical()
         .max_height(320.0)
         .show(ui, |ui| {
@@ -132,6 +137,7 @@ fn tone_list(ui: &mut egui::Ui, tones: &[PickerRow], mut chosen: impl FnMut(Pick
                 let label = ui
                     .selectable_label(row.selected, &row.label)
                     .on_hover_text(&row.hint);
+                crate::app::tone_hover::note(ui, &label, &row.choice, sound);
                 if label.clicked() {
                     chosen(row.choice.clone(), row.label.clone());
                     ui.close();
@@ -293,7 +299,7 @@ fn tone_menu(ui: &mut egui::Ui, index: usize, card: &SoundCard, actions: &mut Ve
         "Choose a tone for this sound",
     );
     egui::Popup::menu(&button).show(|ui| {
-        tone_list(ui, &card.tones, |choice, _| {
+        tone_list(ui, &card.tones, Some(index), |choice, _| {
             actions.push(CardAction::ChooseTone(index, choice));
         });
     });

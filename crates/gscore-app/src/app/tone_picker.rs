@@ -409,6 +409,7 @@ fn table_row(
     if reveal == Some(row.choice.id().as_str()) {
         ui.scroll_to_rect(rect, Some(Align::Center));
     }
+    super::tone_hover::note(ui, &response, &row.choice, None);
     // A saved tone has its trash can at the row's right; a click asks first. (A
     // right-click anywhere on the row offers the same.)
     if let PickerChoice::Saved { kind, name } = &row.choice {

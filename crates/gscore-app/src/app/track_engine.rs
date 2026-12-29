@@ -1232,6 +1232,10 @@ impl GuitarScoreApp {
     /// gives its own tones, and the mixer's buses. Called after every edit; the player drops what did not
     /// change.
     pub(super) fn sync_song_sound(&mut self) {
+        self.with_heard_song(Self::give_song_sound);
+    }
+
+    fn give_song_sound(&mut self) {
         // First: the lanes the pins leave are what the trims and tones are keyed by.
         self.sync_sound_pins();
         self.sync_track_engines();
@@ -1285,11 +1289,13 @@ impl GuitarScoreApp {
     /// since the last time (each frame: another tab may be open now). The buses are always
     /// compared, because a song without its own follows this machine's settings.
     pub(super) fn sync_song_sound_if_changed(&mut self) {
-        if self.sound_key() == self.sound_synced {
-            self.sync_song_buses();
-        } else {
-            self.sync_song_sound();
-        }
+        self.with_heard_song(|app| {
+            if app.sound_key() == app.sound_synced {
+                app.sync_song_buses();
+            } else {
+                app.give_song_sound();
+            }
+        });
     }
 
     /// Which song's state playback was last given: the open tab, its revision and (in a
