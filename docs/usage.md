@@ -811,7 +811,8 @@ choices.
 
 File › Export › Images (PNG) writes the same pages as images with 300 dots per inch, numbered
 when there are several (`song-1.png`, `song-2.png`). File › Export › Images (SVG) writes them
-as SVG documents, one per page (`song-1.svg`, `song-2.svg`), with each page's size in millimetres.
+as SVG documents, one per page (`song-1.svg`, `song-2.svg`), with each page's size in millimetres. Their signs and letters are
+outlines, so they need no fonts.
 
 File › Export › Audio renders the song with the chosen SoundFont as WAV (16-bit stereo,
 44.1 kHz), FLAC (lossless, 24-bit), MP3, Ogg Vorbis or M4A (AAC; the lossy formats at

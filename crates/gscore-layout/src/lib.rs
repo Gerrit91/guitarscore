@@ -39,6 +39,7 @@ mod music_font;
 mod notation;
 mod options;
 mod ornaments;
+mod outlines;
 mod pages;
 mod pdf;
 mod place;
@@ -78,7 +79,7 @@ pub use png::{PNG_DPI, page_to_png};
 pub use score::name_room;
 pub use score_mark::{ScoreMark, ScoreMarkKind};
 pub use sheets::{PagesPerSheet, Sheet, SheetPage, sheets};
-pub use svg::{to_svg, to_svg_with_music};
+pub use svg::{page_to_svg, to_svg, to_svg_with_music};
 pub use theme::{Rgb, Theme};
 
 use measure::MeasureLayout;

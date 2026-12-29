@@ -2105,6 +2105,7 @@ fn export_png(song: &Song, score: &PrintedScore, path: &std::path::Path) -> Resu
 /// The work of [`Tasks::export_svg`]: the status message, or why it failed.
 fn export_svg(song: &Song, score: &PrintedScore, path: &std::path::Path) -> Result<String, String> {
     let layout = printed_layout(song, score)?;
+    let fonts = gscore_layout::PdfFonts::with_music(score.music);
     let pages = layout.pages.len();
     // Only the first file was asked about in the save dialog: never overwrite the others.
     #[cfg(not(target_arch = "wasm32"))]
@@ -2119,14 +2120,14 @@ fn export_svg(song: &Song, score: &PrintedScore, path: &std::path::Path) -> Resu
         ));
     }
     for page in 0..pages {
-        let svg = layout
-            .page_to_svg(
-                page,
-                &gscore_layout::Theme::LIGHT,
-                score.options.staff_space_mm,
-                score.music,
-            )
-            .map_err(|e| e.to_string())?;
+        let svg = gscore_layout::page_to_svg(
+            &layout,
+            page,
+            &gscore_layout::Theme::LIGHT,
+            score.options.staff_space_mm,
+            &fonts,
+        )
+        .map_err(|e| e.to_string())?;
         write_export(&page_file(path, page, pages), svg.as_bytes())?;
     }
     let first = file_name(&page_file(path, 0, pages), "export.svg");
@@ -2867,16 +2868,7 @@ mod tests {
             );
             assert!(text.contains(&width), "{file:?}: {width}");
             assert!(text.contains(&height), "{file:?}: {height}");
-            assert!(text.contains(&format!("Page {}/", index + 1)), "{file:?}");
-            for other in 0..pages {
-                if other != index {
-                    assert!(
-                        !text.contains(&format!("Page {}/", other + 1)),
-                        "{file:?} has page {}",
-                        other + 1
-                    );
-                }
-            }
+            assert!(!text.contains("<text"), "{file:?} needs no fonts");
         }
         // The save dialog could not ask about the later files.
         let error = export_svg(&long, &score(&long), &path).unwrap_err();
