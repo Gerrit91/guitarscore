@@ -1653,6 +1653,51 @@ impl GuitarScoreApp {
         self.settings.playback_speed = self.playback.speed();
     }
 
+    /// Plays at `speed` of the written tempo, no longer at a fixed one.
+    pub(super) fn play_at_speed(&mut self, speed: f32) {
+        self.set_fixed_tempo(None);
+        self.set_playback_speed(speed);
+    }
+
+    /// Plays the active tab at one tempo throughout (or with `None` as written). Not saved and
+    /// not an edit, so no undo step and no unsaved mark. The speed in percent goes back to
+    /// 100 %: the tempo chosen is the one heard.
+    pub fn set_fixed_tempo(&mut self, bpm: Option<u32>) {
+        let (low, high) = crate::playback::FIXED_TEMPO_RANGE;
+        let bpm = bpm.map(|bpm| bpm.clamp(low, high));
+        if bpm.is_some() {
+            self.set_playback_speed(1.0);
+        }
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if tab.fixed_tempo == bpm {
+            return;
+        }
+        tab.fixed_tempo = bpm;
+        let song = tab.document.song();
+        if let Err(error) = self.playback.set_fixed_tempo(song, bpm) {
+            self.notice = Some(error);
+        }
+    }
+
+    /// Keeps playback's fixed tempo with the active tab's.
+    pub(super) fn sync_fixed_tempo(&mut self) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        // Like a voice heard alone: not where nothing shows it, in the practice view.
+        let on = !self.practice.shown && !tab.is_diff() && !tab.is_merge();
+        let fixed = tab.fixed_tempo.filter(|_| on);
+        if self.playback.fixed_tempo() == fixed {
+            return;
+        }
+        let song = tab.document.song();
+        if let Err(error) = self.playback.set_fixed_tempo(song, fixed) {
+            self.notice = Some(error);
+        }
+    }
+
     /// Sets the speed trainer's settings (stored with the app settings).
     pub fn set_speed_trainer(&mut self, trainer: crate::playback::SpeedTrainer) {
         self.playback.set_trainer(trainer);

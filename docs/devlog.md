@@ -13259,3 +13259,60 @@ staves of a view's tracks are switched with the track panel's tiles.
 The layout's section names have more room and end in "…" where they are too long, as all text in
 the app's tables. The window says that single lines are changed in the design mode, and what that
 means when the tab is edited later.
+
+## 2026-12-29 — Pinned recent files
+
+- Recent songs can be pinned on the start screen (a pin at the end of a row, shown on hover
+  for an unpinned song) or by right-clicking the row ("Pin" / "Unpin"). Pinned songs come
+  first in pinned order, then the others, newest first; in File › Open Recent a separator
+  follows the pinned ones.
+- Pinned songs are kept apart (up to 20), do not count towards the 20 recent files, stay on
+  "Clear recent files" and stay in the browser's list when the copy is gone. The settings
+  file merges them like the recent list; a file from before has none.
+
+## 2026-12-29 — SVG images from the app
+
+- `page_to_svg` writes one page as an SVG document with that page's size in millimetres and
+  only its own operations; `to_svg` is unchanged.
+- File › Export › Images (SVG), also in the command palette, writes one `.svg` per page
+  (`song-1.svg`, ...), asking about overwriting and reporting as PNG does, and downloads
+  each page in the browser as PNG does.
+
+## 2026-12-29 — The metronome icon blinks on the beat
+
+- While a song plays, the toolbar's metronome icon brightens on each beat and fades
+  smoothly within it, stronger on a bar's first beat; it follows the player's heard
+  position, so time signature changes and the speed count. During a count-in the count-in
+  icon blinks instead. No extra repaints while stopped or playing.
+- A "Blink on the beat" switch in the count-in options menu (also in the command palette)
+  is on by default and kept in the settings.
+
+## 2026-12-29 — Fixed tempo
+
+- The speed control's menu has a "Fixed tempo" switch and a tempo in BPM (20 to 400), at
+  first the written tempo at the cursor. While on, every written tempo change (a jump or a
+  gradual one) is left aside; the speed in percent applies on top and the tempo readout
+  shows the tempo heard. It belongs to the tab, is not saved, not an edit, and is heard at
+  once while playing from the same beat. While a recording or video plays in sync the
+  control is off and grey: the sync sets the tempo.
+- `TempoMap::fixed` and `Sequence::with_fixed_tempo` in `gscore-play` build the map at one
+  tempo, keeping fermatas' pauses at that tempo. Exports, MIDI files and the song's time
+  stay on the written tempo.
+
+## 2026-12-29 — Review of the four small topics
+
+- Exported SVG pages have outlines (`outlines.rs`), each defined once: the first version named the
+  fonts, and showed wrong signs where they are not installed.
+- The beat blink: a fade cannot be read as time (maintainer). The metronome's button lights up for
+  the first third of each beat and is off for the rest, brighter on a bar's first, in every bar of a
+  longer count-in too. The app wakes up for each change: with the still cursor it draws every 50 ms
+  only, and the light came that much late.
+- The speed is a percentage or one fixed tempo, not both, as in Guitar Pro 8: the menu has a
+  part for each, 25 to 110 % and tempos at 50, 75, 100 and 125 % of the song's own,
+  with a field for any other, and the toolbar's field takes
+  "90 bpm" and "80 %". Choosing one closes the menu. A fixed tempo rests in the practice view and in a
+  comparison, where nothing shows it.
+- Songs pinned in two running apps keep their order; with 20 pinned the others' pins are off and
+  say why.
+- A fixed tempo cannot be chosen while a recording or video sets the tempo; the menu says so and
+  what changes it.

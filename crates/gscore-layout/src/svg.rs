@@ -3,13 +3,20 @@
 //! The SVG names the fonts (Bravura for glyphs, Noto Sans for text) instead of embedding
 //! them; a viewer needs them installed (they are in `assets/fonts/`). Numbers are written
 //! with two decimals so the output is stable across platforms.
+//!
+//! [`page_to_svg`], the export of one page, needs no fonts: its signs and letters are outlines.
 
 use std::fmt::Write as _;
 
-use crate::Layout;
 use crate::draw::{DrawOp, TextAnchor, TextFont};
+use crate::error::LayoutError;
 use crate::music_font::MusicFontChoice;
+use crate::outlines::Outlines;
 use crate::theme::Theme;
+use crate::{
+    Layout,
+    pdf::{PdfFonts, page_of},
+};
 
 /// Font family of text.
 const TEXT_FAMILY: &str = "Noto Sans";
@@ -49,6 +56,56 @@ pub fn to_svg_with_music(
     }
     out.push_str("</svg>\n");
     out
+}
+
+/// Page `index` (0-based) of `layout` as an SVG document of that page's physical size
+/// (`staff_space_mm`). Every sign and letter is an outline taken from `fonts`, so it looks the
+/// same where the fonts are not installed.
+pub fn page_to_svg(
+    layout: &Layout,
+    index: usize,
+    theme: &Theme,
+    staff_space_mm: f32,
+    fonts: &PdfFonts<'_>,
+) -> Result<String, LayoutError> {
+    let page = layout
+        .pages
+        .get(index)
+        .ok_or_else(|| LayoutError::Unsupported(format!("page {}", index.saturating_add(1))))?;
+    let mut outlines = Outlines::new(fonts)?;
+    let mut body = String::new();
+    for op in &layout.ops {
+        if page_of(&layout.pages, op) == index && !outlines.write(&mut body, op, theme) {
+            // Neither a sign nor letters: the music font does not matter.
+            write_op(&mut body, op, theme, MusicFontChoice::Bravura);
+        }
+    }
+    let (width, height) = (num(page.width), num(page.height));
+    let mut out = String::new();
+    // Writing to a `String` cannot fail; the results are ignored on purpose.
+    let _ = writeln!(
+        out,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" \
+         xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{}mm\" height=\"{}mm\" \
+         viewBox=\"0 0 {width} {height}\">",
+        num(page.width * staff_space_mm),
+        num(page.height * staff_space_mm),
+    );
+    let _ = writeln!(out, "<defs>\n{}</defs>", outlines.defs());
+    let _ = writeln!(
+        out,
+        "<rect width=\"100%\" height=\"100%\" fill=\"{}\"/>",
+        theme.paper
+    );
+    let _ = writeln!(
+        out,
+        "<g transform=\"translate({} {})\">",
+        num(-page.origin.x),
+        num(-page.origin.y)
+    );
+    out.push_str(&body);
+    out.push_str("</g>\n</svg>\n");
+    Ok(out)
 }
 
 fn write_op(out: &mut String, op: &DrawOp, theme: &Theme, music: MusicFontChoice) {
@@ -280,5 +337,55 @@ mod tests {
             MusicFontChoice::Leland,
         );
         assert!(out.contains("font-family=\"Bravura\""), "{out}");
+    }
+
+    #[test]
+    fn a_page_has_its_own_size_and_drawing_and_needs_no_fonts() {
+        use crate::{Fonts, LayoutOptions, layout_tracks};
+        let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 200).unwrap();
+        let options = LayoutOptions::default()
+            .with_page_setup(&song.page_setup())
+            .on_pages();
+        let track = gscore_model::TrackIndex::new(0);
+        let fonts = Fonts::bundled().unwrap();
+        let layout = layout_tracks(&song, &[track], track, &options, &fonts).unwrap();
+        assert!(layout.pages.len() > 1, "{} pages", layout.pages.len());
+        for music in [MusicFontChoice::Bravura, MusicFontChoice::Petaluma] {
+            let fonts = PdfFonts::with_music(music);
+            let page = |index| {
+                page_to_svg(
+                    &layout,
+                    index,
+                    &Theme::LIGHT,
+                    options.staff_space_mm,
+                    &fonts,
+                )
+            };
+            for (index, page_rect) in layout.pages.iter().enumerate() {
+                let svg = page(index).unwrap();
+                let side = |side: f32| num(side * options.staff_space_mm);
+                let (width, height) = (side(page_rect.width), side(page_rect.height));
+                assert!(svg.contains(&format!("width=\"{width}mm\" height=\"{height}mm\"")));
+                assert!(!svg.contains("<text") && !svg.contains("font-family"));
+                // Every sign and letter of this page is drawn, none of another.
+                let drawn = layout
+                    .ops
+                    .iter()
+                    .filter(|op| page_of(&layout.pages, op) == index)
+                    .map(|op| match op {
+                        DrawOp::Glyph { .. } => 1,
+                        DrawOp::Text { text, .. } | DrawOp::VerticalText { text, .. } => {
+                            text.chars().filter(|c| !c.is_whitespace()).count()
+                        }
+                        _ => 0,
+                    });
+                assert_eq!(svg.matches("<use ").count(), drawn.sum::<usize>());
+                for part in svg.split("<use ").skip(1) {
+                    let id = part.split('#').nth(1).unwrap().split('"').next().unwrap();
+                    assert!(svg.contains(&format!("<path id=\"{id}\" d=\"M")), "{id}");
+                }
+            }
+            assert!(page(99).is_err(), "no such page");
+        }
     }
 }

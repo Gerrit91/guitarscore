@@ -22,6 +22,7 @@ fn every_setting_can_be_written_as_toml_and_read_back() {
     // A field TOML cannot hold (a map with number keys, a null) would fail every save.
     let settings = Settings {
         recent_files: vec![PathBuf::from("/songs/ä song.gp")],
+        pinned_recent_files: vec![PathBuf::from("/songs/pinned.gp")],
         recent_commands: vec!["line bend 1/4".into()],
         output_device: Some("Device".to_owned()),
         tuner_references: [("64-59-55-50-45-40/69".into(), 3.5)].into(),
@@ -185,6 +186,87 @@ fn a_file_from_a_newer_build_is_never_overwritten() {
     store.update(|settings| settings.zoom = 0.5);
     assert!(store.flush().is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_settings_file_from_before_pinned_recent_files_opens_as_before() {
+    let dir = temp_dir("before-pins");
+    std::fs::write(
+        dir.join(gscore_session::SETTINGS_FILE),
+        "schema_version = 1\nzoom = 1.25\nrecent_files = [\"/songs/b.gp\", \"/songs/a.gp\"]\n",
+    )
+    .unwrap();
+    let (store, problem) = open_in(&dir);
+    assert_eq!(problem, None);
+    assert_eq!(
+        store.get().recent_files,
+        vec![PathBuf::from("/songs/b.gp"), PathBuf::from("/songs/a.gp")]
+    );
+    assert!(store.get().pinned_recent_files.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pinned_and_unpinned_recent_files_from_two_instances_are_merged() {
+    let dir = temp_dir("merge-recent");
+    let (mut first, _) = open_in(&dir);
+    first.flush().unwrap();
+    let (mut second, _) = open_in(&dir);
+    let a = PathBuf::from("/songs/a.gp");
+    let b = PathBuf::from("/songs/b.gp");
+    let c = PathBuf::from("/songs/c.gp");
+    let d = PathBuf::from("/songs/d.gp");
+    first.update(|settings| {
+        settings.add_recent(a.clone());
+        settings.set_recent_pinned(&a, true);
+        settings.add_recent(c.clone());
+    });
+    first.flush().unwrap();
+    second.update(|settings| {
+        settings.add_recent(b.clone());
+        settings.set_recent_pinned(&b, true);
+        settings.add_recent(d.clone());
+    });
+    second.flush().unwrap();
+    let (store, _) = open_in(&dir);
+    let settings = store.get();
+    assert_eq!(settings.pinned_recent_files.len(), 2);
+    assert!(settings.pinned_recent_files.contains(&a));
+    assert!(settings.pinned_recent_files.contains(&b));
+    assert_eq!(settings.recent_files.len(), 2);
+    assert!(settings.recent_files.contains(&c));
+    assert!(settings.recent_files.contains(&d));
+    assert!(!settings.recent_files.contains(&a));
+    assert!(!settings.recent_files.contains(&b));
+    drop(store);
+    // An unpin in one instance stays unpinned after merging with the other's file.
+    let (mut third, _) = open_in(&dir);
+    third.update(|settings| settings.set_recent_pinned(&b, false));
+    third.flush().unwrap();
+    let (store, _) = open_in(&dir);
+    assert_eq!(store.get().pinned_recent_files, vec![a]);
+    assert_eq!(store.get().recent_files.first(), Some(&b));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_pinned_while_another_app_runs_goes_after_the_pinned_ones() {
+    let dir = temp_dir("pin-order");
+    let pin = |store: &mut SettingsStore, name: &str| {
+        store.update(|settings| settings.set_recent_pinned(&PathBuf::from(name), true));
+        store.flush().unwrap();
+    };
+    let (mut first, _) = open_in(&dir);
+    pin(&mut first, "/songs/a.gp");
+    pin(&mut first, "/songs/b.gp");
+    let (mut second, _) = open_in(&dir);
+    second.update(|settings| settings.add_recent(PathBuf::from("/songs/x.gp")));
+    second.flush().unwrap();
+    pin(&mut first, "/songs/c.gp");
+    let (store, _) = open_in(&dir);
+    let names = ["/songs/a.gp", "/songs/b.gp", "/songs/c.gp"].map(PathBuf::from);
+    assert_eq!(store.get().pinned_recent_files, names);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -1864,7 +1864,11 @@ impl GuitarScoreApp {
             if cfg!(target_arch = "wasm32") {
                 ctx.request_repaint();
             } else {
-                ctx.request_repaint_after(std::time::Duration::from_millis(millis));
+                let frame = std::time::Duration::from_millis(millis);
+                // The beat's light goes on and off in time.
+                let blink = self.playback.beat_blink(self.settings.blink_on_beat);
+                let light = blink.filter(|_| !self.practice.shown);
+                ctx.request_repaint_after(light.map_or(frame, |light| light.left.min(frame)));
             }
         }
         self.apply_title(&ctx);
@@ -1886,6 +1890,7 @@ impl GuitarScoreApp {
         }
         self.keep_chosen_voice();
         self.sync_one_voice();
+        self.sync_fixed_tempo();
         title_bar::resize_edges(&ctx);
         self.show_dialog(&ctx);
         self.show_new_song_dialog(&ctx);

@@ -88,6 +88,9 @@ pub(super) struct Tab {
     pub(super) unfolded: Option<super::grid::lane::OpenLane>,
     /// Only the cursor's voice is heard of its track; not saved, a help for listening.
     pub(super) one_voice: bool,
+    /// One tempo in quarters per minute heard for the whole song instead of its written
+    /// tempo changes; not saved, not an edit, for this tab only.
+    pub(super) fixed_tempo: Option<u32>,
     /// The point of a lane being typed, if any.
     pub(super) lane_point: Option<super::grid::lane_point::PointForm>,
     /// The open table of a lane's points.
@@ -344,6 +347,7 @@ impl Tab {
             lanes: Vec::new(),
             unfolded: None,
             one_voice: false,
+            fixed_tempo: None,
             lane_point: None,
             point_table: None,
             redo_depth: 0,

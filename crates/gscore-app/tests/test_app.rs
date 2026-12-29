@@ -241,6 +241,100 @@ fn command_palette_filters_and_runs_a_window_action_without_a_song() {
 }
 
 #[test]
+fn svg_export_is_in_the_file_menu_and_the_command_palette() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Export").click();
+    harness.run();
+    harness.get_by_label("Images (SVG)");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness
+        .get_by_label("Command palette… Ctrl+Shift+P")
+        .click();
+    harness.run();
+    harness.event(egui::Event::Text("svg".into()));
+    harness.run();
+    harness.get_by_label("File: Export Images (SVG)…");
+}
+
+#[test]
+fn the_blink_on_the_beat_switch_is_kept_and_in_the_palette() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    assert!(harness.state().settings().blink_on_beat);
+    harness.get_by_label("Count-in options").click();
+    harness.run();
+    harness.get_by_label("Blink on the beat").click();
+    harness.run();
+    assert!(!harness.state().settings().blink_on_beat);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness
+        .get_by_label("Command palette… Ctrl+Shift+P")
+        .click();
+    harness.run();
+    harness.event(egui::Event::Text("blink".into()));
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("Blink on the beat")
+            .is_some(),
+        "the switch is in the command palette"
+    );
+}
+
+#[test]
+fn a_recent_song_is_pinned_at_the_end_of_its_row() {
+    let _gpu = common::lock_gpu();
+    let songs = ["note_lengths", "steel_guitar_dadgad", "ornaments"];
+    let settings = Settings {
+        recent_files: songs
+            .map(|name| testdata(&format!("basic/{name}.gp")))
+            .to_vec(),
+        ..Settings::default()
+    };
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1100.0, 800.0))
+        .wgpu()
+        .build_eframe(|cc| {
+            GuitarScoreApp::with_settings(
+                &cc.egui_ctx,
+                None,
+                Keymap::default(),
+                None,
+                settings.clone(),
+                None,
+            )
+        });
+    harness.run();
+    let hidden = |harness: &Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.query_by_label(label).is_none()
+    };
+    // Its pin shows under the pointer only.
+    assert!(hidden(&harness, "Pin ornaments.gp"));
+    harness.get_by_label("ornaments.gp").hover();
+    harness.run();
+    assert!(hidden(&harness, "Pin note_lengths.gp"));
+    let top = harness.get_by_label("note_lengths.gp").rect().top();
+    harness.get_by_label("Pin ornaments.gp").click();
+    harness.run();
+    let pinned = harness.state().settings().pinned_recent_files;
+    assert_eq!(pinned, [testdata("basic/ornaments.gp")]);
+    assert_eq!(harness.get_by_label("ornaments.gp").rect().top(), top);
+    // A pinned one always shows it, and a click lets it go.
+    harness.get_by_label("Unpin ornaments.gp").hover();
+    harness.run();
+    harness.get_by_label("Unpin ornaments.gp").click();
+    harness.run();
+    assert!(harness.state().settings().pinned_recent_files.is_empty());
+}
+
+#[test]
 fn the_empty_workspace_matches_its_snapshot() {
     let _gpu = common::lock_gpu();
     let settings = Settings {
@@ -6140,6 +6234,80 @@ fn the_speed_trainer_button_left_of_the_speed_opens_its_settings() {
         .click();
     settle(&mut harness);
     assert!(harness.state().playback().trainer().enabled);
+}
+
+#[test]
+fn choosing_a_speed_closes_its_menu() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    harness.get_by_label("Speed steps").click();
+    settle(&mut harness);
+    harness.get_by_label("70 %").click();
+    settle(&mut harness);
+    assert!((harness.state().playback().speed() - 0.7).abs() < 1e-4);
+    assert!(harness.query_by_label("60 BPM").is_none());
+}
+
+#[test]
+fn the_speed_menu_sets_a_fixed_tempo_per_tab_without_an_edit() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let written = harness.state().document().unwrap().song().tempo();
+    let undo = harness.state().document().unwrap().editor().undo_depth();
+    harness.get_by_label("Speed steps").click();
+    settle(&mut harness);
+    harness.get_by_label("60 BPM").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().playback().fixed_tempo(), Some(60));
+    assert!(
+        harness.query_by_label("60 BPM").is_none(),
+        "the menu closes"
+    );
+    // Any other is typed, at once: nothing has to be switched on first.
+    let type_into = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str, text: &str| {
+        harness.get_by_label(label).click();
+        harness.run();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        for letter in text.chars() {
+            harness.event(egui::Event::Text(letter.into()));
+            harness.run();
+        }
+        harness.key_press(egui::Key::Enter);
+        settle(harness);
+    };
+    type_into(&mut harness, "Playback speed", "70%");
+    assert_eq!(harness.state().playback().fixed_tempo(), None);
+    assert!((harness.state().playback().speed() - 0.7).abs() < 1e-4);
+    harness.get_by_label("Speed steps").click();
+    settle(&mut harness);
+    harness.get_by_label(&format!("{written} BPM"));
+    type_into(&mut harness, "Fixed tempo in BPM", "104");
+    assert_eq!(harness.state().playback().fixed_tempo(), Some(104));
+    assert!((harness.state().playback().speed() - 1.0).abs() < 1e-4);
+    assert!(
+        harness.query_by_label("60 BPM").is_none(),
+        "Enter closes it"
+    );
+    type_into(&mut harness, "Playback speed", "80 %");
+    type_into(&mut harness, "Playback speed", "90 bpm");
+    assert_eq!(harness.state().playback().fixed_tempo(), Some(90));
+    assert!(!harness.state().document().unwrap().is_dirty());
+    assert_eq!(
+        harness.state().document().unwrap().editor().undo_depth(),
+        undo
+    );
+    // The tempo readout shows what is heard, also where the speed trainer raised it.
+    harness.state_mut().set_playback_speed(0.5);
+    harness.run();
+    harness.get_by_label("= 45");
+    // Another tab has its own fixed tempo; switching back restores this one.
+    let ctx = harness.ctx.clone();
+    harness
+        .state_mut()
+        .open(testdata("basic/steel_guitar_dadgad.gp"), &ctx);
+    settle(&mut harness);
+    assert_eq!(harness.state().playback().fixed_tempo(), None);
+    harness.get_by_label_contains("Tab 1:").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().playback().fixed_tempo(), Some(90));
 }
 
 #[test]

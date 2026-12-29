@@ -1018,7 +1018,7 @@ impl GuitarScoreApp {
                 ..Row::new(Choice::Tab(tab.id), "Go", title)
             });
         }
-        for path in &self.settings.recent_files {
+        for path in self.settings.recent_songs() {
             if self.tabs.iter().any(|tab| tab.document.path() == path) {
                 continue;
             }

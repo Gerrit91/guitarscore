@@ -80,6 +80,13 @@ impl TempoMap {
         self
     }
 
+    /// A map at one tempo `bpm` throughout, for `measures`: every written tempo change
+    /// (a jump or a gradual one) is left aside, and fermatas still hold their pause, at
+    /// this tempo.
+    pub fn fixed(bpm: u32, measures: &[MeasureSpan]) -> Self {
+        TempoMap::new(bpm).with_holds(measures)
+    }
+
     /// A map that starts at `bpm`.
     pub fn new(bpm: u32) -> Self {
         TempoMap {
@@ -256,6 +263,17 @@ impl TempoMap {
     }
 }
 
+impl crate::sequence::Sequence {
+    /// This sequence at `bpm` throughout, with every tempo change of its song (a jump or
+    /// a gradual one) left aside and its fermatas still holding their pause, at this
+    /// tempo. Its notes and clicks stay on the same ticks.
+    pub fn with_fixed_tempo(mut self, bpm: u32) -> Self {
+        self.tempo = TempoMap::fixed(bpm, &self.measures);
+        std::sync::Arc::make_mut(&mut self.performance).tempo = self.tempo.clone();
+        self
+    }
+}
+
 /// How long `ticks` last at `rate` microseconds per quarter.
 fn span_micros(ticks: u64, rate: u32) -> u64 {
     let micros = u128::from(ticks)
@@ -328,6 +346,21 @@ mod tests {
                 (u64::from(PPQ) * 4, 1_500_000)
             ]
         );
+    }
+
+    #[test]
+    fn a_fixed_map_has_one_tempo_and_keeps_a_fermatas_pause_at_that_tempo() {
+        let song =
+            gscore_model::testing::song_with_fermatas(2, &[(0, gscore_model::Fermata::Medium)])
+                .unwrap();
+        let (measures, _) = crate::timeline::measure_spans(&song).unwrap();
+        let written = TempoMap::of_song(&song, &measures).with_holds(&measures);
+        let fixed = TempoMap::fixed(60, &measures);
+        assert_eq!(fixed.points(), [(0, micros_per_quarter(60))]);
+        assert_eq!(fixed.bpm_at(0), 60);
+        assert_eq!(fixed.bpm_at(u64::MAX), 60);
+        assert_eq!(fixed.pauses(), [(u64::from(PPQ), 1_000_000)]);
+        assert_eq!(written.pauses(), [(u64::from(PPQ), 500_000)]);
     }
 
     #[test]

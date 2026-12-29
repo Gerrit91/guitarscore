@@ -712,8 +712,11 @@ output gets General MIDI's metronome notes. Play with a selection plays it; with
 it repeats the selected bars. Selecting more than one beat turns Loop on; click Loop to
 play on past the selection instead.
 
-The speed dropdown in the transport slows playback to 50-90 % or speeds it to 110-120 % of
-the written tempo. The gauge button left of it is the speed trainer: with Loop on, it
+The speed in the transport plays the song at 25 to 150 % of the written tempo, or at one fixed
+tempo of 20 to 400 BPM, which leaves the song's tempo changes aside. Choose one from the arrow's
+list or type it, also with its unit: `80 %`, `90 bpm`. A linked recording
+or video that plays along sets the tempo itself: mute it for a fixed one. While a song plays, the metronome's button
+lights up on every beat (the arrow beside the count-in switches this off). The gauge button left of it is the speed trainer: with Loop on, it
 raises the speed by a chosen step every few passes, up to 100, 110 or 120 %.
 Previous and next bar during a count-in count in again at the new bar.
 
@@ -810,7 +813,9 @@ print dialog opens, and on a phone or tablet the share sheet, where Print is one
 choices.
 
 File › Export › Images (PNG) writes the same pages as images with 300 dots per inch, numbered
-when there are several (`song-1.png`, `song-2.png`).
+when there are several (`song-1.png`, `song-2.png`). File › Export › Images (SVG) writes them
+as SVG documents, one per page (`song-1.svg`, `song-2.svg`), with each page's size in millimetres. Their signs and letters are
+outlines, so they need no fonts.
 
 File › Export › Audio renders the song with the chosen SoundFont as WAV (16-bit stereo,
 44.1 kHz), FLAC (lossless, 24-bit), MP3, Ogg Vorbis or M4A (AAC; the lossy formats at

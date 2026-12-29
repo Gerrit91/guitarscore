@@ -494,6 +494,11 @@ impl GuitarScoreApp {
         let has_song = self.document().is_some();
         let (metronome, count_in) = (self.playback.metronome(), self.playback.count_in());
         let looping = self.playback.loop_selection();
+        let blink = self.playback.beat_blink(self.settings.blink_on_beat);
+        let light = |count_in: bool| {
+            let own = blink.filter(|blink| blink.count_in == count_in);
+            own.map_or(crate::playback::BeatLight::Off, |blink| blink.light)
+        };
         // Looping needs no selection: the whole song repeats then.
         let can_loop = has_song;
         let (mut toggle_metronome, mut toggle_count_in, mut toggle_loop) = (false, false, false);
@@ -567,7 +572,14 @@ impl GuitarScoreApp {
             }
             let metronome_clicked = ui
                 .add_enabled_ui(has_song, |ui| {
-                    icons::toggle_button(ui, Icon::Metronome, "Metronome", "Metronome", metronome)
+                    icons::toggle_button_blinking(
+                        ui,
+                        Icon::Metronome,
+                        "Metronome",
+                        "Metronome",
+                        metronome,
+                        light(false),
+                    )
                 })
                 .inner
                 .on_disabled_hover_text("Metronome")
@@ -582,12 +594,13 @@ impl GuitarScoreApp {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let clicked = ui
                         .add_enabled_ui(has_song, |ui| {
-                            icons::toggle_button(
+                            icons::toggle_button_blinking(
                                 ui,
                                 Icon::CountIn,
                                 "Count-in",
                                 "Count-in",
                                 count_in,
+                                light(true),
                             )
                         })
                         .inner
@@ -675,6 +688,7 @@ impl GuitarScoreApp {
         let arrow = arrow.on_hover_text("Count-in options");
         let mut bars = self.playback.count_in_bars();
         let mut loops = self.playback.count_in_loops();
+        let mut blink = self.settings.blink_on_beat;
         egui::Popup::menu(&arrow)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
@@ -690,12 +704,20 @@ impl GuitarScoreApp {
                 ui.separator();
                 ui.checkbox(&mut loops, "Every time a loop starts")
                     .on_hover_text("Count in again each time a loop starts over");
+                ui.checkbox(&mut blink, "Blink on the beat").on_hover_text(
+                    "The metronome's button lights up on every beat, more on the first of a bar; \
+                     during a count-in the count-in's button does",
+                );
             });
         if bars != self.playback.count_in_bars() {
             self.playback.set_count_in_bars(bars);
         }
         if loops != self.playback.count_in_loops() {
             self.playback.set_count_in_loops(loops);
+        }
+        if blink != self.settings.blink_on_beat {
+            self.settings.blink_on_beat = blink;
+            self.save_settings();
         }
     }
 
@@ -723,22 +745,42 @@ impl GuitarScoreApp {
         }
     }
 
-    /// The playback speed (25 % to 150 % of the written tempo: typed, or one of the usual
-    /// steps), and whether the speed trainer is on.
+    /// How fast the song is played: a part of the written tempo in percent, or one tempo
+    /// throughout in BPM, as Guitar Pro has it. The field takes either typed (a click edits it,
+    /// a drag changes it), the arrow beside it lists the usual ones.
     fn speed_control(&mut self, ui: &mut egui::Ui) {
         let tokens = style::tokens(ui);
-        let mut speed = self.playback.speed();
-        let chosen = speed;
+        let speed = self.playback.speed();
         let trainer = self.playback.trainer();
+        // A recording or video that plays along sets the tempo.
+        let follows_media = self.playback.follows_media();
+        let tab = self.tabs.get(self.active);
+        let own = tab.map_or(120, |tab| tab.document.song().tempo());
+        let has_song = tab.is_some();
+        let fixed = tab
+            .and_then(|tab| tab.fixed_tempo)
+            .filter(|_| !follows_media);
+        // The speed trainer may have raised it.
+        let shown = match fixed {
+            Some(bpm) => Pace::Bpm((bpm as f32 * speed).round() as u32),
+            None => Pace::Speed(speed),
+        };
+        let shown_speed = Pace::Speed(speed);
+        let locked = follows_media.then(|| {
+            if self.follows_silent_video() {
+                "The video sets the tempo. Close its window to choose a fixed one."
+            } else {
+                "The recording or video sets the tempo. Mute it to choose a fixed one."
+            }
+        });
+        let mut chosen = None;
         // Blue while playback is not at the written tempo, so a changed speed shows at a
         // glance and not only in the number.
-        let altered = off_tempo(speed);
-        // The number takes a typed speed (a click edits it, a drag changes it); the arrow
-        // beside it lists the usual steps.
+        let altered = fixed.is_some() || off_tempo(speed);
         let (response, list) = ui
             .scope(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                ui.spacing_mut().interact_size.x = 46.0;
+                ui.spacing_mut().interact_size.x = if fixed.is_some() { 62.0 } else { 46.0 };
                 if altered {
                     let visuals = ui.visuals_mut();
                     visuals.override_text_color = Some(tokens.accent);
@@ -751,31 +793,58 @@ impl GuitarScoreApp {
                         widget.fg_stroke.color = tokens.accent;
                     }
                 }
-                let typed = ui.add(percent_value(&mut speed));
-                // A slim arrow beside the number opens the list of steps.
+                let typed = pace_field(ui, shown, has_song && !follows_media, &mut chosen);
+                // A slim arrow beside the number opens the list.
                 let list = dropdown_arrow(ui, ui.spacing().interact_size.y);
-                egui::Popup::menu(&list).show(|ui| {
-                    for choice in crate::playback::SPEED_CHOICES {
-                        if ui
-                            .selectable_label(
-                                (speed - choice).abs() < 1e-4,
-                                format!("{:.0} %", choice * 100.0),
-                            )
-                            .clicked()
-                        {
-                            speed = choice;
-                        }
-                    }
-                });
                 (typed, list)
             })
             .inner;
+        egui::Popup::menu(&list)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 6.0);
+                let speeds = crate::playback::SPEED_CHOICES.map(Pace::Speed);
+                pace_row(
+                    ui,
+                    "Speed",
+                    &speeds,
+                    shown_speed,
+                    fixed.is_none(),
+                    &mut chosen,
+                );
+                ui.add_space(6.0);
+                let tempos: Vec<Pace> = offered_tempos(own).into_iter().map(Pace::Bpm).collect();
+                let tempo = Pace::Bpm(fixed.unwrap_or(own));
+                ui.add_enabled_ui(has_song && locked.is_none(), |ui| {
+                    pace_row(
+                        ui,
+                        "Fixed tempo",
+                        &tempos,
+                        tempo,
+                        fixed.is_some(),
+                        &mut chosen,
+                    );
+                });
+                if let Some(why) = locked {
+                    ui.set_max_width(ui.min_rect().width());
+                    let why = egui::Label::new(RichText::new(why).weak().small());
+                    ui.add(why.wrap().halign(Align::LEFT));
+                }
+            });
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_label("Playback speed"));
         ui.ctx()
             .accesskit_node_builder(list.id, |node| node.set_label("Speed steps"));
-        list.on_hover_text("Speed steps");
-        let mut tip = "Playback speed".to_owned();
+        list.on_hover_text("Speeds and fixed tempos");
+        let mut tip = if fixed.is_some() {
+            "Fixed tempo: the song's tempo changes are left aside. Type “100 %” for the written \
+             tempo"
+                .to_owned()
+        } else if let Some(why) = locked {
+            format!("Playback speed. {why}")
+        } else {
+            "Playback speed. Type “90 bpm” for one tempo throughout".to_owned()
+        };
         if trainer.enabled {
             tip.push_str(&format!(
                 "\nSpeed trainer: +{} % every {} passes, up to {:.0} %",
@@ -785,8 +854,10 @@ impl GuitarScoreApp {
             ));
         }
         response.on_hover_text(tip);
-        if (speed - chosen).abs() > f32::EPSILON {
-            self.set_playback_speed(speed);
+        match chosen {
+            Some(Pace::Speed(speed)) => self.play_at_speed(speed),
+            Some(Pace::Bpm(bpm)) => self.set_fixed_tempo(Some(bpm)),
+            None => {}
         }
     }
 
@@ -796,6 +867,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
+        let fixed_tempo = tab.fixed_tempo;
         let document = &mut tab.document;
         let timeline = document.timeline();
         let selection = tab.selection;
@@ -879,10 +951,23 @@ impl GuitarScoreApp {
         if !fits(READOUT_TEMPO) {
             return;
         }
-        // The tempo in effect there, including changes on a beat (as playback has them).
-        let tempo = match (timeline.as_deref(), tick) {
+        // The tempo in effect there, including changes on a beat (as playback has them);
+        // a fixed tempo leaves them aside, and the speed applies on top. The readout shows
+        // the tempo that is heard.
+        let written = match (timeline.as_deref(), tick) {
             (Some(timeline), Some(tick)) => timeline.bpm_at(tick),
             _ => song.tempo(),
+        };
+        let base = if self.playback.follows_media() {
+            written
+        } else {
+            fixed_tempo.unwrap_or(written)
+        };
+        let heard = (base as f32 * self.playback.speed()).round();
+        let tempo = if heard.is_finite() {
+            heard.clamp(1.0, 1_000_000.0) as u32
+        } else {
+            base
         };
         ui.add_space(10.0);
         ui.allocate_ui_with_layout(
@@ -1150,6 +1235,183 @@ fn percent_value(speed: &mut f32) -> egui::DragValue<'_> {
     .suffix(" %")
 }
 
+/// How fast a song is played.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Pace {
+    /// A part of the written tempo (1 = 100 %).
+    Speed(f32),
+    /// One tempo throughout, in quarters a minute.
+    Bpm(u32),
+}
+
+impl Pace {
+    /// `value` percent or BPM, within what can be played. A BPM out of range is none, so that
+    /// "100" can be typed digit by digit.
+    fn of(value: f64, bpm: bool) -> Option<Pace> {
+        if bpm {
+            let (low, high) = crate::playback::FIXED_TEMPO_RANGE;
+            let value = value.round();
+            let fits = (f64::from(low)..=f64::from(high)).contains(&value);
+            fits.then_some(Pace::Bpm(value as u32))
+        } else {
+            let (low, high) = crate::playback::SPEED_RANGE;
+            value
+                .is_finite()
+                .then(|| Pace::Speed(((value / 100.0) as f32).clamp(low, high)))
+        }
+    }
+
+    /// What is typed: a number in its unit, or without one in that of the field (`bpm`).
+    fn typed(text: &str, bpm: bool) -> Option<Pace> {
+        let text = text.trim().to_lowercase();
+        let digits = text.trim_end_matches(|c: char| !c.is_ascii_digit());
+        let unit = text.get(digits.len()..).unwrap_or_default().trim();
+        let bpm = match unit {
+            "" => bpm,
+            "%" => false,
+            "b" | "bp" | "bpm" => true,
+            _ => return None,
+        };
+        Pace::of(digits.replace(',', ".").parse().ok()?, bpm)
+    }
+}
+
+/// The number of `pace`, typed or dragged; puts what it becomes into `chosen`. A typed "90 bpm"
+/// or "80 %" changes the unit as well (only with `units`).
+fn pace_field(
+    ui: &mut egui::Ui,
+    pace: Pace,
+    units: bool,
+    chosen: &mut Option<Pace>,
+) -> egui::Response {
+    let bpm = matches!(pace, Pace::Bpm(_));
+    // What it is now, known to the field at once: it drops the text being typed when its value
+    // is another one in the next frame.
+    let now = std::cell::Cell::new(pace);
+    let field = egui::DragValue::from_get_set(|value| {
+        if let Some(dragged) = value.and_then(|value| Pace::of(value, bpm)) {
+            now.set(dragged);
+        }
+        match now.get() {
+            Pace::Speed(speed) => (f64::from(speed) * 100.0).round(),
+            Pace::Bpm(bpm) => f64::from(bpm),
+        }
+    })
+    .speed(1.0)
+    .fixed_decimals(0)
+    .suffix(if bpm { " BPM" } else { " %" })
+    .custom_parser(|text| {
+        let typed = Pace::typed(text, bpm)?;
+        if units || matches!(typed, Pace::Bpm(_)) == bpm {
+            now.set(typed);
+        }
+        None
+    });
+    let response = ui.add(field);
+    if now.get() != pace {
+        *chosen = Some(now.get());
+    }
+    response
+}
+
+/// The fixed tempos offered for a song at `own` BPM: half of it, three quarters, itself and a
+/// quarter more, those beside its own in steps of 5.
+fn offered_tempos(own: u32) -> Vec<u32> {
+    let (low, high) = crate::playback::FIXED_TEMPO_RANGE;
+    let part = |share: f32| ((own as f32 * share / 5.0).round() * 5.0) as u32;
+    let mut offered = vec![part(0.5), part(0.75), own, part(1.25)];
+    offered.retain(|bpm| (low..=high).contains(bpm));
+    offered.sort_unstable();
+    offered.dedup();
+    offered
+}
+
+/// One pace to choose in the speed's menu, filled when it is the one that plays (`on`).
+fn pace_tile(ui: &mut egui::Ui, pace: Pace, on: bool) -> egui::Response {
+    let tokens = style::tokens(ui);
+    let (text, name) = match pace {
+        Pace::Speed(speed) => {
+            let text = format!("{:.0} %", speed * 100.0);
+            (text.clone(), text)
+        }
+        Pace::Bpm(bpm) => (bpm.to_string(), format!("{bpm} BPM")),
+    };
+    let (fill, ink) = if on {
+        (tokens.accent, egui::Color32::WHITE)
+    } else {
+        (tokens.control, tokens.text)
+    };
+    let tile = egui::Button::new(RichText::new(text).color(ink))
+        .fill(fill)
+        .frame(true)
+        .min_size(vec2(50.0, 26.0));
+    let tile = ui.add(tile);
+    tile.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, &name));
+    tile
+}
+
+/// How many paces stand side by side in the speed's menu.
+const PACES_IN_ROW: usize = 4;
+
+/// A part of the speed's menu: its title, the paces `offered` as tiles, and after the last of
+/// them a field for any other, which shows `now`. `active`: this kind is the one that plays.
+fn pace_row(
+    ui: &mut egui::Ui,
+    title: &str,
+    offered: &[Pace],
+    now: Pace,
+    active: bool,
+    chosen: &mut Option<Pace>,
+) {
+    let tokens = style::tokens(ui);
+    ui.label(RichText::new(title).weak().small());
+    let same = |pace: &Pace| match (*pace, now) {
+        (Pace::Speed(a), Pace::Speed(b)) => (a - b).abs() < 1e-4,
+        (a, b) => a == b,
+    };
+    let tiles = |ui: &mut egui::Ui, paces: &[Pace], chosen: &mut Option<Pace>| {
+        for pace in paces {
+            let on = active && same(pace);
+            if pace_tile(ui, *pace, on).clicked() {
+                *chosen = Some(*pace);
+                ui.close();
+            }
+        }
+    };
+    let rows = offered.len().div_ceil(PACES_IN_ROW);
+    let above = rows.saturating_sub(1).saturating_mul(PACES_IN_ROW);
+    let (above, last) = offered.split_at_checked(above).unwrap_or((&[], offered));
+    for row in above.chunks(PACES_IN_ROW) {
+        ui.horizontal(|ui| tiles(ui, row, chosen));
+    }
+    ui.horizontal(|ui| {
+        tiles(ui, last, chosen);
+        // A menu's buttons have no ground of their own; this one is a field to type in.
+        let other = active && !offered.iter().any(same);
+        let visuals = ui.visuals_mut();
+        let ground = visuals.extreme_bg_color;
+        let widgets = &mut visuals.widgets;
+        for widget in [&mut widgets.inactive, &mut widgets.hovered] {
+            widget.weak_bg_fill = ground;
+            widget.bg_stroke =
+                egui::Stroke::new(1.0, if other { tokens.accent } else { tokens.line });
+        }
+        ui.spacing_mut().interact_size = vec2(74.0, 26.0);
+        let field = pace_field(ui, now, false, chosen);
+        let name = match now {
+            Pace::Speed(_) => "Speed in percent",
+            Pace::Bpm(_) => "Fixed tempo in BPM",
+        };
+        ui.ctx()
+            .accesskit_node_builder(field.id, |node| node.set_label(name));
+        let done = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        field.on_hover_text("Any other: click to type, or drag");
+        if done {
+            ui.close();
+        }
+    });
+}
+
 /// The speed trainer's settings: on or off, how often and how much faster, and the top.
 fn speed_trainer_ui(ui: &mut egui::Ui, trainer: &mut crate::playback::SpeedTrainer, passes: u32) {
     ui.checkbox(&mut trainer.enabled, "Raise the speed while a loop plays");
@@ -1199,6 +1461,16 @@ mod tests {
         FillState, ToolbarRows, bar_fill, beats_text, off_tempo, playback_times, time_text,
     };
     use crate::state::MeasureSelection;
+
+    #[test]
+    fn the_fixed_tempos_offered_follow_the_songs_own() {
+        assert_eq!(super::offered_tempos(120), [60, 90, 120, 150]);
+        assert_eq!(super::offered_tempos(200), [100, 150, 200, 250]);
+        assert_eq!(super::offered_tempos(97), [50, 75, 97, 120]);
+        // Only what can be chosen.
+        assert_eq!(super::offered_tempos(30), [25, 30, 40]);
+        assert_eq!(super::offered_tempos(380), [190, 285, 380]);
+    }
 
     #[test]
     fn a_narrow_toolbar_puts_its_groups_on_rows_of_their_own() {

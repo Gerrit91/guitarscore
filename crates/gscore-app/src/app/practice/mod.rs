@@ -450,7 +450,7 @@ impl GuitarScoreApp {
     fn practice_start(&mut self, ui: &mut egui::Ui) {
         let tokens = style::tokens(ui);
         let ctx = ui.ctx().clone();
-        let recent = self.settings.recent_files.clone();
+        let recent = self.settings.recent_songs();
         // The song the start was called up over, by its name.
         let current = self
             .practice

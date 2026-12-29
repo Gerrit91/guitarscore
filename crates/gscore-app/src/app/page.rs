@@ -1541,9 +1541,16 @@ impl GuitarScoreApp {
             return;
         }
         let ctx = ui.ctx().clone();
-        let recent = self.settings.recent_files.clone();
+        let recent = self.settings.recent_songs();
+        let pinned = self.settings.pinned_recent_files.clone();
         let music = self.view.music_font;
-        let actions = super::recent::show(ui, &mut self.recent, &recent, &self.keymap, music);
+        let actions =
+            super::recent::show(ui, &mut self.recent, &recent, &pinned, &self.keymap, music);
+        if let Some((path, pinned)) = actions.set_pinned {
+            self.settings.set_recent_pinned(&path, pinned);
+            self.save_settings();
+            ctx.request_repaint();
+        }
         if actions.new_song {
             self.new_song(&ctx);
         }

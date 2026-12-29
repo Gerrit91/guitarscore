@@ -4,6 +4,8 @@
 use egui::{Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Vec2, pos2, vec2};
 use gscore_model::InstrumentSymbol;
 
+use crate::playback::BeatLight;
+
 /// The icons the app draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Icon {
@@ -66,6 +68,10 @@ pub(crate) enum Icon {
     FitWidth,
     /// Open (a folder).
     Open,
+    /// Pin a song to the top of the recent ones (a pushpin).
+    Pin,
+    /// Let a pinned song go (the pushpin, crossed out).
+    Unpin,
     /// Undo (an arrow curving left).
     Undo,
     /// Redo (an arrow curving right).
@@ -198,6 +204,31 @@ const TOOLBAR_SHRINK: f32 = 3.5;
 /// A square icon button with a tooltip and an accessibility label.
 pub(crate) fn button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
     sized_button(ui, icon, label, tip, BUTTON, 6.0)
+}
+
+/// A compact icon button for small lists (the pins in the recent songs table), with another
+/// icon under the pointer: what a click does.
+pub(crate) fn compact_button(
+    ui: &mut egui::Ui,
+    (icon, hovered): (Icon, Icon),
+    label: &str,
+    tip: &str,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(22.0, 20.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    let visuals = ui.style().interact(&response);
+    let pointed = response.hovered() || response.has_focus();
+    if pointed {
+        ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
+    }
+    let icon = if pointed { hovered } else { icon };
+    paint(
+        ui.painter(),
+        rect.shrink(3.0),
+        visuals.fg_stroke.color,
+        icon,
+    );
+    response.on_hover_text(tip)
 }
 
 /// A [`button`] for the toolbar, with a larger drawn icon but the same layout size.
@@ -453,7 +484,49 @@ pub(crate) fn toggle_button(
     tip: &str,
     on: bool,
 ) -> Response {
-    sized_toggle(ui, icon, label, tip, on, BUTTON, TOOLBAR_SHRINK)
+    sized_toggle(
+        ui,
+        icon,
+        label,
+        tip,
+        on,
+        ToggleLook {
+            size: BUTTON,
+            shrink: TOOLBAR_SHRINK,
+            light: BeatLight::Off,
+        },
+    )
+}
+
+/// A [`toggle_button`] that lights up on the beat, more on the first of a bar.
+pub(crate) fn toggle_button_blinking(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    on: bool,
+    light: BeatLight,
+) -> Response {
+    sized_toggle(
+        ui,
+        icon,
+        label,
+        tip,
+        on,
+        ToggleLook {
+            size: BUTTON,
+            shrink: TOOLBAR_SHRINK,
+            light,
+        },
+    )
+}
+
+/// How a toggle button is drawn.
+#[derive(Clone, Copy)]
+struct ToggleLook {
+    size: Vec2,
+    shrink: f32,
+    light: BeatLight,
 }
 
 /// A toggle for "With band": one button showing up to three distinct instrument symbols
@@ -506,7 +579,18 @@ pub(crate) fn toggle_button_sized(
     size: Vec2,
 ) -> Response {
     let shrink = TOOLBAR_SHRINK + (size.y - BUTTON.y).max(0.0) / 2.0;
-    sized_toggle(ui, icon, label, tip, on, size, shrink)
+    sized_toggle(
+        ui,
+        icon,
+        label,
+        tip,
+        on,
+        ToggleLook {
+            size,
+            shrink,
+            light: BeatLight::Off,
+        },
+    )
 }
 
 fn sized_toggle(
@@ -515,10 +599,9 @@ fn sized_toggle(
     label: &str,
     tip: &str,
     on: bool,
-    size: Vec2,
-    shrink: f32,
+    look: ToggleLook,
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let (rect, response) = ui.allocate_exact_size(look.size, Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     let visuals = ui.style().interact(&response);
     let enabled = ui.is_enabled();
@@ -531,12 +614,19 @@ fn sized_toggle(
     } else if response.hovered() && enabled {
         ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
     }
-    paint(
-        ui.painter(),
-        rect.shrink(shrink),
-        visuals.fg_stroke.color,
-        icon,
-    );
+    let accent = super::style::tokens(ui).accent;
+    match look.light {
+        BeatLight::Off => {}
+        BeatLight::Beat => {
+            let color = accent.gamma_multiply(0.6);
+            ui.painter().rect_filled(rect, 4.0, color);
+        }
+        BeatLight::First => {
+            ui.painter().rect_filled(rect, 4.0, accent);
+        }
+    }
+    let ink = visuals.fg_stroke.color;
+    paint(ui.painter(), rect.shrink(look.shrink), ink, icon);
     response.on_hover_text(tip)
 }
 
@@ -1048,6 +1138,28 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 vec![at(0.06, 0.9), at(0.24, 0.44), at(0.98, 0.44), at(0.8, 0.9)],
                 stroke,
             ));
+        }
+        Icon::Pin | Icon::Unpin => {
+            // A pushpin: its cap, the grip below it, a wide collar, and the needle.
+            let at = |x: f32, y: f32| center + vec2(size * x, size * y);
+            let bar = |half: f32, top: f32, bottom: f32| {
+                painter.rect_filled(
+                    Rect::from_min_max(at(-half, top), at(half, bottom)),
+                    1.0,
+                    color,
+                );
+            };
+            bar(0.27, -0.46, -0.32);
+            bar(0.17, -0.34, 0.02);
+            bar(0.36, 0.0, 0.14);
+            painter.line_segment([at(0.0, 0.14), at(0.0, 0.48)], Stroke::new(1.3, color));
+            if matches!(icon, Icon::Unpin) {
+                // With a gap on both sides, so that the line stands out from the pin.
+                let gap = super::style::context_tokens(painter.ctx()).control_hover;
+                let line = [at(-0.52, -0.44), at(0.52, 0.44)];
+                painter.line_segment(line, Stroke::new(4.0, gap));
+                painter.line_segment(line, Stroke::new(1.5, color));
+            }
         }
         Icon::Undo | Icon::Redo => {
             let right = matches!(icon, Icon::Redo);

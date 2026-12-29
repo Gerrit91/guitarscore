@@ -1,6 +1,6 @@
-//! The formats the File › Export menu offers: a printed score (PDF, PNG), a Standard MIDI File,
-//! MusicXML for other notation programs, the song rendered to audio (WAV, FLAC, MP3, Ogg Vorbis, M4A), and the Guitar Pro formats
-//! an existing song can be converted to.
+//! The formats the File › Export menu offers: a printed score (PDF, PNG, SVG), a Standard
+//! MIDI File, MusicXML for other notation programs, the song rendered to audio (WAV, FLAC,
+//! MP3, Ogg Vorbis, M4A), and the Guitar Pro formats an existing song can be converted to.
 
 use gscore_audio::AudioFileFormat;
 use gscore_session::FileFormat;
@@ -12,6 +12,8 @@ pub(crate) enum ExportFormat {
     Pdf,
     /// The same pages as images, one file per page.
     Png,
+    /// The same pages as SVG images, one file per page.
+    Svg,
     /// A Standard MIDI File of every track.
     Midi,
     /// The score as MusicXML, for other notation programs.
@@ -34,9 +36,10 @@ pub(crate) enum ExportFormat {
 
 impl ExportFormat {
     /// Every entry, in menu order (the audio formats form a submenu where the first is).
-    pub(crate) const ALL: [ExportFormat; 15] = [
+    pub(crate) const ALL: [ExportFormat; 16] = [
         ExportFormat::Pdf,
         ExportFormat::Png,
+        ExportFormat::Svg,
         ExportFormat::Midi,
         ExportFormat::MusicXml,
         ExportFormat::Ascii,
@@ -64,6 +67,7 @@ impl ExportFormat {
         match self {
             ExportFormat::Pdf => "PDF",
             ExportFormat::Png => "Images (PNG)",
+            ExportFormat::Svg => "Images (SVG)",
             ExportFormat::Midi => "MIDI (.mid)",
             ExportFormat::MusicXml => "MusicXML (.musicxml)",
             ExportFormat::Ascii => "ASCII tab (.txt)",
@@ -97,6 +101,7 @@ impl ExportFormat {
         match self {
             ExportFormat::Pdf => "pdf",
             ExportFormat::Png => "png",
+            ExportFormat::Svg => "svg",
             ExportFormat::Midi => "mid",
             ExportFormat::MusicXml => "musicxml",
             ExportFormat::Ascii => "txt",
@@ -114,6 +119,7 @@ impl ExportFormat {
         match self {
             ExportFormat::Pdf
             | ExportFormat::Png
+            | ExportFormat::Svg
             | ExportFormat::Midi
             | ExportFormat::MusicXml
             | ExportFormat::Ascii
@@ -132,6 +138,7 @@ impl ExportFormat {
         match self {
             ExportFormat::Pdf
             | ExportFormat::Png
+            | ExportFormat::Svg
             | ExportFormat::Midi
             | ExportFormat::MusicXml
             | ExportFormat::Ascii
@@ -184,6 +191,7 @@ mod tests {
                     format,
                     ExportFormat::Pdf
                         | ExportFormat::Png
+                        | ExportFormat::Svg
                         | ExportFormat::Midi
                         | ExportFormat::MusicXml
                         | ExportFormat::Ascii
