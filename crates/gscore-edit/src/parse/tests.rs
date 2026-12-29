@@ -565,7 +565,7 @@ fn bad_lines_are_errors_with_useful_messages() {
         ("set_page_setup header=perhaps", "true or false"),
         (
             "set_system_break measure=3 break=column",
-            "line, page or none",
+            "line, page, keep or none",
         ),
         ("set_system_break break=line", "missing parameter"),
         ("set_bars_per_system bars=0", "1 to 32, or auto"),
@@ -800,6 +800,11 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             track,
             measure: MeasureIndex::new(4),
             kind: SystemBreak::Page,
+        },
+        Command::SetSystemBreak {
+            track,
+            measure: MeasureIndex::new(5),
+            kind: SystemBreak::Keep,
         },
         Command::SetBarsPerSystem {
             track,

@@ -1180,14 +1180,14 @@ const BREAK: ParamInfo = ParamInfo {
     name: "break",
     required: true,
     default: None,
-    help: "line (new line), page (new page) or none",
+    help: "line (new line), page (new page), keep (on the line of the bar before) or none",
 };
 
 pub(crate) const SET_SYSTEM_BREAK: CommandInfo = CommandInfo {
     id: "set_system_break",
     aliases: &["set_line_break"],
     label: "Set a line break",
-    help: "Starts a new line or page at the measure (not the first), or removes the break.",
+    help: "Starts a new line or page at the measure (not the first), keeps it on the line of the measure before, or neither.",
     params: &[TRACK, MEASURE, BREAK],
 };
 

@@ -282,4 +282,6 @@ pub enum SystemBreak {
     Line,
     /// The bar starts a new page.
     Page,
+    /// The bar stays on the line of the bar before (Guitar Pro's "Prevent line break").
+    Keep,
 }

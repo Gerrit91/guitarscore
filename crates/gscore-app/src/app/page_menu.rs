@@ -450,6 +450,7 @@ impl Menu<'_> {
         for (label, kind) in [
             ("Line break before this bar", SystemBreak::Line),
             ("Page break before this bar", SystemBreak::Page),
+            ("Prevent line break before this bar", SystemBreak::Keep),
         ] {
             let on = target.system_break == kind;
             self.toggle(

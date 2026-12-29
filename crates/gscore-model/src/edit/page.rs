@@ -102,6 +102,7 @@ pub(crate) fn line_break(kind: SystemBreak) -> LineBreak {
         SystemBreak::None => LineBreak::None,
         SystemBreak::Line => LineBreak::Break,
         SystemBreak::Page => LineBreak::Page,
+        SystemBreak::Keep => LineBreak::Protect,
     }
 }
 
@@ -171,7 +172,8 @@ pub(crate) fn system_break(value: &LineBreak) -> SystemBreak {
     match value {
         LineBreak::Break => SystemBreak::Line,
         LineBreak::Page => SystemBreak::Page,
-        LineBreak::None | LineBreak::Protect => SystemBreak::None,
+        LineBreak::Protect => SystemBreak::Keep,
+        LineBreak::None => SystemBreak::None,
     }
 }
 
@@ -343,8 +345,8 @@ impl Song {
         })
     }
 
-    /// Makes measure `measure` of `track` start a new line or page (or neither). The first
-    /// measure cannot: it starts the score.
+    /// Makes measure `measure` of `track` start a new line or page, stay on the line of the
+    /// measure before it, or neither. The first measure cannot: it starts the score.
     pub fn set_system_break(
         &mut self,
         track: TrackIndex,

@@ -112,7 +112,8 @@ fn random_command(rng: &mut Rng, song: &Song) -> Command {
                 gscore_model::SystemBreak::None,
                 gscore_model::SystemBreak::Line,
                 gscore_model::SystemBreak::Page,
-            ][rng.below(3)],
+                gscore_model::SystemBreak::Keep,
+            ][rng.below(4)],
         },
         14 => Command::SetBarsPerSystem {
             track: any_track,

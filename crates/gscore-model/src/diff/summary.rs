@@ -121,6 +121,7 @@ fn break_text(kind: SystemBreak) -> &'static str {
         SystemBreak::None => "none",
         SystemBreak::Line => "line",
         SystemBreak::Page => "page",
+        SystemBreak::Keep => "keep",
     }
 }
 

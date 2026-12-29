@@ -1,8 +1,6 @@
 //! GuitarScore addition: what a GP3-5 song has that a `.gp` file has no place for.
 
-use crate::model::{
-    LineBreak, MixTableChange, RseEqualizer, RseInstrument, Song, Track, TupletBracket,
-};
+use crate::model::{MixTableChange, RseEqualizer, RseInstrument, Song, Track, TupletBracket};
 
 fn is_set(equalizer: &RseEqualizer) -> bool {
     let mut values = equalizer.knobs.iter().chain([&equalizer.gain]);
@@ -88,10 +86,6 @@ impl Song {
                         || beat.display.tuplet_bracket != TupletBracket::None
                 }),
             ),
-            (
-                "bars kept on one line",
-                measures().any(|measure| measure.line_break == LineBreak::Protect),
-            ),
         ];
         let lost = found.into_iter().filter(|(_, lost)| *lost);
         lost.map(|(what, _)| what).collect()
@@ -100,7 +94,7 @@ impl Song {
 
 #[cfg(test)]
 mod tests {
-    use crate::model::{LineBreak, Song};
+    use crate::model::Song;
 
     fn read(bytes: &[u8]) -> Song {
         let mut song = Song::default();
@@ -143,7 +137,6 @@ mod tests {
         let track = &mut song.tracks[0];
         track.rse.equalizer.knobs = vec![0.0, 0.0, 0.0, 2.0];
         track.rse.humanize = 3;
-        track.measures[1].line_break = LineBreak::Protect;
         track.measures[1].voices[0].beats[0].notes[0].duration_percent = 0.5;
         let channel = track.channel_index;
         song.channels[channel].phaser = 40;
@@ -152,7 +145,6 @@ mod tests {
             "humanize",
             "phaser and tremolo levels",
             "note lengths in percent",
-            "bars kept on one line",
         ];
         assert_eq!(song.lost_in_gp7(), lost);
         let old = read(&song.write((5, 1, 0), None).expect("written"));

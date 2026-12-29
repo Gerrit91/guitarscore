@@ -770,6 +770,9 @@ pub(crate) struct Track {
     /// attribute (Guitar Pro has no page breaks).
     #[serde(rename = "@gsPageBreaks", default)]
     pub page_breaks: Option<String>,
+    /// GuitarScore addition: the bars kept on the line of the bar before, counted from 0.
+    #[serde(rename = "@gsKeptBars", default)]
+    pub kept_bars: Option<String>,
     /// GuitarScore addition: the song is shown in concert tone, a GuitarScore attribute of
     /// its first track.
     #[serde(rename = "@gsConcertTone", default)]

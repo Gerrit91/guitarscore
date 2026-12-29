@@ -147,6 +147,11 @@ fn line_and_page_breaks_are_set_and_undone() {
             SystemBreak::Page
         ]
     );
+    let keep = song
+        .set_system_break(track, MeasureIndex::new(1), SystemBreak::Keep)
+        .unwrap();
+    assert_eq!(breaks(&song)[1], SystemBreak::Keep);
+    song.revert(&keep).unwrap();
     // The first measure starts the score; no break there.
     assert!(
         song.set_system_break(track, MeasureIndex::new(0), SystemBreak::Line)

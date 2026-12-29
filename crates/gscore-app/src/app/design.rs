@@ -434,7 +434,8 @@ pub(super) fn overlay(
                             .track(design.track)
                             .and_then(|track| track.measure(measure))
                             .is_some_and(|measure| {
-                                measure.system_break() != gscore_model::SystemBreak::None
+                                use gscore_model::SystemBreak::{Line, Page};
+                                matches!(measure.system_break(), Line | Page)
                             });
                         let score = design.scope.is_none()
                             && design

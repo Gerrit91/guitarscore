@@ -288,7 +288,7 @@ impl super::GuitarScoreApp {
 }
 
 /// The break the score shows before `measure`: the track's own, or with `several` tracks
-/// shown, the multitrack line break (a page break stays the track's).
+/// shown, the multitrack line break (a page break or a kept bar stays the track's).
 pub(crate) fn shown_break(
     song: &Song,
     track: TrackIndex,
@@ -306,6 +306,8 @@ pub(crate) fn shown_break(
         .unwrap_or(false)
     {
         SystemBreak::Line
+    } else if own == SystemBreak::Keep {
+        own
     } else {
         SystemBreak::None
     }
@@ -341,9 +343,15 @@ pub(crate) fn for_score(command: Command, song: &Song, several: bool) -> Command
     let mut commands = Vec::new();
     match kind {
         SystemBreak::Page => return command,
+        SystemBreak::Keep => {
+            if score {
+                commands.push(Command::SetScoreLineBreak { measure, on: false });
+            }
+            commands.push(command.clone());
+        }
         SystemBreak::Line => {
             commands.push(Command::SetScoreLineBreak { measure, on: true });
-            if own == SystemBreak::Page {
+            if matches!(own, SystemBreak::Page | SystemBreak::Keep) {
                 commands.push(Command::SetSystemBreak {
                     track,
                     measure,
@@ -355,7 +363,7 @@ pub(crate) fn for_score(command: Command, song: &Song, several: bool) -> Command
             if score {
                 commands.push(Command::SetScoreLineBreak { measure, on: false });
             }
-            if own == SystemBreak::Page {
+            if matches!(own, SystemBreak::Page | SystemBreak::Keep) {
                 commands.push(command.clone());
             }
         }
@@ -576,6 +584,8 @@ mod tests {
         // A page break stays the track's; removing nothing changes nothing.
         let page = for_score(line_break(2, SystemBreak::Page), &song, true);
         assert_eq!(page, line_break(2, SystemBreak::Page));
+        let keep = for_score(line_break(2, SystemBreak::Keep), &song, true);
+        assert_eq!(keep, line_break(2, SystemBreak::Keep));
         let none = for_score(line_break(2, SystemBreak::None), &song, true);
         assert_eq!(none, line_break(2, SystemBreak::None));
         // Other commands pass through.

@@ -601,7 +601,7 @@ pub(super) fn section(
                     Dialog::Break,
                     Face::Break,
                     "Break",
-                    "Start a new line or page here",
+                    "Start a new line or page here, or prevent it",
                     snapshot.system_break != SystemBreak::None,
                 ),
                 dialog(

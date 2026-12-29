@@ -19,8 +19,9 @@ pub(crate) struct MeasureWidth {
     pub(crate) stretchable: f32,
     /// The least the stretchable width can be squeezed to (what its notes need).
     pub(crate) floor: f32,
-    /// The least it takes alone on a page's line that is too short for it. The same as the
-    /// floor, but for several tracks, whose lines are not squeezed to take one more measure.
+    /// The least it takes alone on a page's line that is too short for it, or on a line that
+    /// takes a kept measure. The same as the floor, but for several tracks, whose lines are
+    /// not squeezed to take one more measure.
     pub(crate) tightest: f32,
 }
 
@@ -51,6 +52,11 @@ impl MeasureWidth {
         }
     }
 
+    /// The width without any room beyond what its notes need.
+    fn crowded(&self) -> f32 {
+        self.fixed + self.tightest.min(self.stretchable)
+    }
+
     /// The width squeezed as far as a line may.
     fn narrowest(&self) -> f32 {
         self.natural() - self.squeezable() * (1.0 - MIN_SQUEEZE)
@@ -77,6 +83,10 @@ pub(crate) struct Breaks<'a> {
     /// `forced` says, and does not count towards `max_measures` (a bar folded into a
     /// multi-bar rest).
     pub(crate) glued: &'a [bool],
+    /// `kept[i]`: measure `i` stays on the line of the measure before it, which is squeezed
+    /// to what its notes need; when even that is too wide, the measure before (and those it
+    /// is kept with) comes down to it. Also past `max_measures`, but not past `forced`.
+    pub(crate) kept: &'a [bool],
     /// At most this many measures on a line.
     pub(crate) max_measures: Option<usize>,
     /// Put every measure on one line, however wide it gets.
@@ -97,6 +107,7 @@ pub(crate) fn break_systems(
     breaks: Breaks<'_>,
 ) -> Vec<SystemPlan> {
     let prefix_at = |index: usize| prefixes.get(index).copied().unwrap_or_default();
+    let is = |list: &[bool], index: usize| list.get(index).copied().unwrap_or(false);
     if breaks.single_line && !widths.is_empty() {
         return vec![SystemPlan {
             measures: 0..widths.len(),
@@ -110,17 +121,32 @@ pub(crate) fn break_systems(
     // The measures on the line so far that count towards `max_measures`.
     let mut counted = 0_usize;
     for (index, width) in widths.iter().enumerate() {
-        if breaks.glued.get(index).copied().unwrap_or(false) {
+        if is(breaks.glued, index) {
             used += width.narrowest();
             continue;
         }
-        let forced = breaks.forced.get(index).copied().unwrap_or(false);
+        let forced = is(breaks.forced, index);
         let full = breaks.max_measures.is_some_and(|max| counted >= max.max(1));
         if index > start && (forced || full || used + width.narrowest() > line_width) {
-            plans.push(start..index);
-            start = index;
-            used = prefix_at(start);
-            counted = 0;
+            let kept = !forced && is(breaks.kept, index);
+            let fits = |from: usize| {
+                let line = widths.get(from..=index).unwrap_or_default();
+                let crowded: f32 = line.iter().map(MeasureWidth::crowded).sum();
+                prefix_at(from) + crowded <= line_width
+            };
+            if !kept || !fits(start) {
+                // Where the measures kept together with this one begin.
+                let together = (start..=index)
+                    .rev()
+                    .find(|&at| !is(breaks.kept, at) && !is(breaks.glued, at))
+                    .filter(|&first| kept && first > start && fits(first));
+                let next = together.unwrap_or(index);
+                plans.push(start..next);
+                start = next;
+                let moved = widths.get(start..index).unwrap_or_default();
+                used = prefix_at(start) + moved.iter().map(MeasureWidth::narrowest).sum::<f32>();
+                counted = (start..index).filter(|&at| !is(breaks.glued, at)).count();
+            }
         }
         used += width.narrowest();
         counted = counted.saturating_add(1);
@@ -145,6 +171,11 @@ pub(crate) fn break_systems(
                 // A measure too wide for a page would be cut off: its notes close up.
                 match line {
                     [alone] if breaks.whole => alone.whole_on(line_width - prefix),
+                    // A kept measure is on the line although it would not have come here.
+                    _ if measures.clone().skip(1).any(|at| is(breaks.kept, at)) => {
+                        let room = line.iter().map(|w| (w.stretchable - w.tightest).max(0.0));
+                        squeeze(natural - line_width, room.sum(), 0.0)
+                    }
                     _ => squeeze(natural - line_width, squeezable, MIN_SQUEEZE),
                 }
             } else if is_last && natural < line_width * LAST_SYSTEM_STRETCH_FROM {
@@ -219,6 +250,52 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_measure_squeezes_its_line_or_takes_the_one_before_along() {
+        // As above, three fit on a line of 36 and the fourth would need more than 60 % of
+        // the room; without any room they are 7 each.
+        let roomy = MeasureWidth {
+            fixed: 1.0,
+            stretchable: 12.0,
+            floor: 6.0,
+            tightest: 6.0,
+        };
+        let lines = |line: f32, kept: &[bool], forced: &[bool], max: Option<usize>| {
+            let breaks = Breaks {
+                kept,
+                forced,
+                max_measures: max,
+                ..Breaks::default()
+            };
+            break_systems(&[roomy; 5], line, &[0.0; 5], breaks)
+        };
+        let fourth = [false, false, false, true, false];
+        let plans = lines(36.0, &fourth, &[], None);
+        assert_eq!(ranges(&plans), vec![0..4, 4..5]);
+        // 52 natural, 16 too wide, 24 of room.
+        assert!((plans[0].stretch - (1.0 - 16.0 / 24.0)).abs() < 1e-5);
+        // Four need 28: on 27 the third comes down to the fourth.
+        assert_eq!(
+            ranges(&lines(27.0, &fourth, &[], None)),
+            vec![0..2, 2..4, 4..5]
+        );
+        // Past the bars per line, but not past a break.
+        assert_eq!(
+            ranges(&lines(200.0, &fourth, &[], Some(3))),
+            vec![0..4, 4..5]
+        );
+        assert_eq!(
+            ranges(&lines(200.0, &fourth, &fourth, None)),
+            vec![0..3, 3..5]
+        );
+        // All kept: lines as full as can be, none lost, none empty.
+        assert_eq!(
+            ranges(&lines(15.0, &[true; 5], &[], None)),
+            vec![0..2, 2..4, 4..5]
+        );
+        assert_eq!(ranges(&lines(3.0, &[true; 5], &[], None)).len(), 5);
+    }
+
+    #[test]
     fn a_measure_too_wide_for_a_page_closes_up() {
         let wide = MeasureWidth {
             fixed: 1.0,
@@ -289,8 +366,7 @@ mod tests {
             forced: &forced,
             glued: &glued,
             max_measures: Some(3),
-            single_line: false,
-            whole: false,
+            ..Breaks::default()
         };
         assert_eq!(
             ranges(&break_systems(&widths, 32.0, &PREFIX, breaks)),

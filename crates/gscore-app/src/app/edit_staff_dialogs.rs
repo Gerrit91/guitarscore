@@ -250,6 +250,11 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
                         "Start a new page here",
                         "This bar begins the next page.",
                     ),
+                    (
+                        SystemBreak::Keep,
+                        "Prevent a line break here",
+                        "This bar stays on the line of the bar before.",
+                    ),
                 ] {
                     let paint =
                         move |painter: &egui::Painter, rect: egui::Rect, ink: egui::Color32| {
@@ -257,6 +262,7 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
                                 SystemBreak::None => {}
                                 SystemBreak::Line => face(Face::Break)(painter, rect, ink),
                                 SystemBreak::Page => paint_page(painter, rect, ink),
+                                SystemBreak::Keep => paint_kept(painter, rect, ink),
                             }
                         };
                     if choice(ui, state.system_break == kind, name, detail, paint).clicked() {
@@ -325,6 +331,14 @@ fn fermata_sign(fermata: Fermata) -> (&'static str, &'static str) {
 }
 
 /// A page with a folded corner, for the page break.
+/// Two bars joined on one line, for a bar kept with the one before.
+fn paint_kept(painter: &egui::Painter, rect: egui::Rect, ink: egui::Color32) {
+    let stroke = egui::Stroke::new(1.6, ink);
+    let bars = egui::Rect::from_center_size(rect.center(), vec2(26.0, 14.0));
+    painter.rect_stroke(bars, 0.0, stroke, egui::StrokeKind::Middle);
+    painter.vline(rect.center().x, bars.y_range(), stroke);
+}
+
 fn paint_page(painter: &egui::Painter, rect: egui::Rect, ink: egui::Color32) {
     let page = egui::Rect::from_center_size(rect.center(), vec2(22.0, 28.0));
     let fold = 7.0;
