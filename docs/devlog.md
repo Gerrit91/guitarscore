@@ -13430,3 +13430,10 @@ means when the tab is edited later.
   as before.
 - `SEEDS=60` over all test songs, 660 sessions of 40 edits, runs without a fault. The
   print test at `SEEDS=12` still finds small overlaps (`docs/gaps.md`).
+
+## 2026-12-29 — A changed instrument reaches Guitar Pro 7
+
+- A track's list of sounds (`Track::sound_entries`) kept the old program and instrument path when
+  its instrument changed, and a GP7 save wrote them: Guitar Pro 7 would go on with the old sound.
+  `RseSound::take` now takes them off the track's own sound as well, also when a track becomes a
+  drum kit; a further sound with another program loses its old path. Sounds keep their names.

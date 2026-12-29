@@ -113,15 +113,24 @@ impl Change {
 struct RseSound {
     sounds: Option<String>,
     audio_engine: Option<String>,
+    /// The track's own sound in its list of sounds, if it has one.
+    own: Option<gscore_gp::SoundEntry>,
 }
 
 impl RseSound {
     /// Takes the RSE sound off `track`: it was chosen for the instrument the track had,
     /// and a GP7 save would otherwise keep playing it in Guitar Pro.
     fn take(track: &mut gscore_gp::Track) -> Self {
+        let own = track.sound_entries.first().cloned();
+        if let Some(entry) = track.sound_entries.first_mut() {
+            // Without a program of its own it plays the track's.
+            entry.program = None;
+            forget_instrument(entry);
+        }
         RseSound {
             sounds: track.gpif_sounds.take(),
             audio_engine: track.gpif_audio_engine.take(),
+            own,
         }
     }
 
@@ -129,6 +138,9 @@ impl RseSound {
     fn restore(&self, track: &mut gscore_gp::Track) {
         track.gpif_sounds.clone_from(&self.sounds);
         track.gpif_audio_engine.clone_from(&self.audio_engine);
+        if let (Some(entry), Some(own)) = (track.sound_entries.first_mut(), &self.own) {
+            entry.clone_from(own);
+        }
     }
 
     /// The bytes it keeps, for the undo history's budget.
@@ -137,7 +149,19 @@ impl RseSound {
             .as_ref()
             .map_or(0, String::len)
             .saturating_add(self.audio_engine.as_ref().map_or(0, String::len))
+            .saturating_add(
+                self.own
+                    .as_ref()
+                    .map_or(0, |own| own.name.len().saturating_add(own.path.len())),
+            )
     }
+}
+
+/// Takes the Guitar Pro instrument off a sound that gets another program: a save then names
+/// the instrument that fits the program. The sound keeps its name.
+fn forget_instrument(entry: &mut gscore_gp::SoundEntry) {
+    entry.path.clear();
+    entry.role = None;
 }
 
 #[derive(Debug)]

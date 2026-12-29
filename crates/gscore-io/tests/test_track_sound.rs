@@ -116,3 +116,38 @@ fn every_track_sound_field_survives_a_save() {
     assert_eq!((sound.reverb, sound.chorus), (43, 12));
     assert_eq!(sound.program, before.program);
 }
+
+/// Guitar Pro 7 plays a track by its list of sounds, so that must follow the instrument.
+#[test]
+fn a_changed_instrument_replaces_the_files_own_sound() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/basic/staff.gp");
+    let original = import_guitar_pro_from_bytes(&std::fs::read(path).expect("staff.gp"))
+        .expect("it is read")
+        .song;
+    let track = TrackIndex::new(0);
+    let own = |song: &Song| song.sound_entries(track).remove(0);
+    assert_eq!(own(&original).program, Some(26));
+    assert!(own(&original).path.contains("Electric"));
+
+    for by_sound in [false, true] {
+        let mut song = original.clone();
+        let done = if by_sound {
+            song.set_track_sound_program(track, 0, 25).unwrap()
+        } else {
+            song.set_track_program(track, 25).unwrap()
+        };
+        let saved = own(&reread(&song));
+        assert_eq!(saved.program, Some(25));
+        assert!(saved.path.contains("Acoustic"), "{}", saved.path);
+        assert_eq!(saved.name, own(&original).name, "the sound keeps its name");
+        song.revert(&done).unwrap();
+        assert_eq!(own(&song), own(&original));
+    }
+
+    let mut song = original.clone();
+    let kit = song.set_track_drums(track, true).unwrap();
+    let saved = own(&reread(&song));
+    assert!(!saved.path.contains("Guitar"), "{}", saved.path);
+    song.revert(&kit).unwrap();
+    assert_eq!(own(&song), own(&original));
+}

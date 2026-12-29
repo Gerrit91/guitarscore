@@ -217,7 +217,10 @@ impl Song {
             )));
         }
         self.edit_sounds(at, |track| {
-            entry_mut(track, at, sound)?.program = Some(i32::from(program));
+            let entry = entry_mut(track, at, sound)?;
+            if entry.program.replace(i32::from(program)) != Some(i32::from(program)) {
+                super::forget_instrument(entry);
+            }
             if sound == 0 {
                 track.midi_program_gpif = Some(i32::from(program));
             }
