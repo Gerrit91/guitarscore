@@ -391,6 +391,45 @@ fn inserted_bars_sound_as_copied_and_the_rest_as_before() {
     undo(&mut editor, &before);
 }
 
+#[test]
+fn a_ramp_crosses_a_short_measure_in_less_time() {
+    let mut editor = eight_bars(&[
+        mix(0, 1, 0, 20, true),
+        Command::SetTimeSignatureHere {
+            measure: MeasureIndex::new(1),
+            numerator: 2,
+            denominator: 4,
+        },
+        mix(0, 3, 0, 110, false),
+    ]);
+    copy_bars(&mut editor, 2, 2, None);
+    editor
+        .paste_measures_inserting(MeasureIndex::new(7))
+        .unwrap();
+    assert!(volumes(editor.song(), 0).contains(&(7, 0, 50, true)));
+}
+
+#[test]
+fn a_copied_slice_of_a_ramp_keeps_both_endpoints() {
+    let mut editor = eight_bars(&[mix(0, 1, 0, 20, true), mix(0, 5, 0, 100, false)]);
+    let before = editor.song().clone();
+    copy_bars(&mut editor, 2, 2, None);
+    editor
+        .paste_measures_inserting(MeasureIndex::new(7))
+        .unwrap();
+    assert_eq!(
+        volumes(editor.song(), 0),
+        [
+            (1, 0, 20, true),
+            (5, 0, 100, false),
+            (7, 0, 40, true),
+            (7, 1000, 60, false),
+            (8, 0, 100, false),
+        ]
+    );
+    undo(&mut editor, &before);
+}
+
 /// Written over other bars, the changes there go, and the value after them stays; without
 /// the option they are left alone.
 #[test]
@@ -427,6 +466,7 @@ fn overwritten_bars_take_the_copied_changes_only_when_asked() {
             (2, 0, 50, false),
             (5, 0, start, false),
             (5, 333, 30, true),
+            (5, 1000, 50, false),
             (6, 0, 80, false),
         ]
     );
