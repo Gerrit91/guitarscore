@@ -832,7 +832,7 @@ fn the_view_follows_the_cursor_to_other_staves() {
     let mut harness = egui_kittest::Harness::builder()
         .with_size(egui::vec2(1200.0, 700.0))
         .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(path.into())));
-    let started = std::time::Instant::now();
+    let started = crate::Instant::now();
     while harness.state().is_busy() {
         assert!(started.elapsed().as_secs() < 30, "opening timed out");
         harness.step();
