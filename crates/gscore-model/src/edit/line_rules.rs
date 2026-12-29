@@ -2,12 +2,12 @@
 //! its sections. The lines are worked out from them when the song is laid out, so they still
 //! hold after bars were added or deleted.
 
-use gscore_gp::{LineBars, LineRules, SectionStart};
+use gscore_gp::{LastLine, LineBars, LineRules, LineView, SectionStart};
 
 use super::{Change, ChangeKind};
 use crate::error::ModelError;
 use crate::page::MAX_BARS_PER_SYSTEM;
-use crate::position::MeasureIndex;
+use crate::position::{MeasureIndex, TrackIndex};
 use crate::song::Song;
 
 /// A section with the rules its lines follow, nothing left open.
@@ -21,6 +21,8 @@ pub struct ArrangedSection {
     pub even_grid: bool,
     /// Where it starts.
     pub start: SectionStart,
+    /// What becomes of the bars left over at its end.
+    pub last: LastLine,
 }
 
 fn check(rules: &LineRules) -> Result<(), ModelError> {
@@ -34,41 +36,149 @@ fn check(rules: &LineRules) -> Result<(), ModelError> {
     }
 }
 
+/// What rules hold for: the whole song, or one way to see it that differs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum LineScope {
+    /// Every view.
+    #[default]
+    Song,
+    /// All tracks shown together.
+    AllTracks,
+    /// A track alone.
+    Track(TrackIndex),
+    /// A score view, by its place.
+    View(usize),
+}
+
+fn of_view(rules: &[(LineView, LineRules)], view: LineView) -> Option<LineRules> {
+    rules.iter().find(|own| own.0 == view).map(|own| own.1)
+}
+
+/// Sets the rules of `view`, or takes them out.
+fn set_of_view(rules: &mut Vec<(LineView, LineRules)>, view: LineView, own: Option<LineRules>) {
+    let there = rules.iter_mut().find(|own| own.0 == view);
+    match (there, own) {
+        (Some(there), Some(own)) => there.1 = own,
+        (None, Some(own)) => rules.push((view, own)),
+        (_, None) => rules.retain(|own| own.0 != view),
+    }
+}
+
 impl Song {
-    /// The rules the song's lines follow, or `None` while the line breaks of the file do.
-    pub fn line_rules(&self) -> Option<LineRules> {
-        self.inner().line_rules
+    /// The key of a view's rules; `None` for the whole song.
+    fn line_view(&self, scope: LineScope) -> Result<Option<LineView>, ModelError> {
+        match scope {
+            LineScope::Song => Ok(None),
+            LineScope::AllTracks => Ok(Some(LineView::AllTracks)),
+            LineScope::Track(track) => {
+                let found = self.inner().tracks.get(track.get());
+                let found = found.ok_or(ModelError::Invalid(format!("{track}: no such track")))?;
+                Ok(Some(LineView::Track(found.session_key)))
+            }
+            LineScope::View(view) => {
+                let found = self.score_views.get(view).ok_or_else(|| {
+                    let number = view.saturating_add(1);
+                    ModelError::Invalid(format!("there is no score view {number}"))
+                })?;
+                Ok(Some(LineView::View(found.key)))
+            }
+        }
     }
 
-    /// The rules of the section that starts at `measure`; what it leaves open follows the
-    /// song's. `None` when no section starts there.
-    pub fn section_line_rules(&self, measure: MeasureIndex) -> Option<LineRules> {
+    /// Every view that can have rules of its own.
+    pub fn line_views(&self) -> impl Iterator<Item = LineScope> + use<> {
+        let tracks = (0..self.track_count()).map(|track| LineScope::Track(TrackIndex::new(track)));
+        [LineScope::AllTracks]
+            .into_iter()
+            .chain(tracks)
+            .chain((0..self.score_views.len()).map(LineScope::View))
+    }
+
+    /// The rules of the song's lines, or a view's own. `None` while the song follows the line
+    /// breaks of the file, and for a view without rules of its own.
+    pub fn line_rules(&self, scope: LineScope) -> Option<LineRules> {
+        match self.line_view(scope).ok()? {
+            None => self.inner().line_rules,
+            Some(view) => of_view(&self.inner().view_line_rules, view),
+        }
+    }
+
+    /// Whether `scope` shows lines worked out from rules: its own or the song's.
+    pub fn is_arranged(&self, scope: LineScope) -> bool {
+        self.inner().line_rules.is_some() || self.line_rules(scope).is_some()
+    }
+
+    /// The rules `scope` has for the section that starts at `measure`. `None` when no section
+    /// starts there.
+    pub fn section_line_rules(&self, scope: LineScope, measure: MeasureIndex) -> Option<LineRules> {
         let header = self.inner().measure_headers.get(measure.get())?;
-        header.marker.as_ref().map(|marker| marker.line_rules)
+        let marker = header.marker.as_ref()?;
+        match self.line_view(scope).ok()? {
+            None => Some(marker.line_rules),
+            Some(view) => Some(of_view(&marker.view_line_rules, view).unwrap_or_default()),
+        }
     }
 
-    /// Sets the rules of the song's lines, or goes back to the file's line breaks. Those of
-    /// the sections stay for when there are rules again.
-    pub fn set_line_rules(&mut self, rules: Option<LineRules>) -> Result<Change, ModelError> {
+    /// Sets the rules of the song's lines or a view's own. `None` goes back to the file's line
+    /// breaks; for a view, to the song's rules, and takes out what it has for sections. The
+    /// song's sections keep theirs for when there are rules again.
+    pub fn set_line_rules(
+        &mut self,
+        scope: LineScope,
+        rules: Option<LineRules>,
+    ) -> Result<Change, ModelError> {
         if let Some(rules) = &rules {
             check(rules)?;
         }
-        self.edit_metadata(|inner| {
-            let previous = std::mem::replace(&mut inner.line_rules, rules);
-            Ok(Change {
-                kind: ChangeKind::LineRules { previous },
-            })
-        })
+        let view = self.line_view(scope)?;
+        let change = self.edit_metadata(|inner| {
+            let change = Change {
+                kind: ChangeKind::LineRules {
+                    previous: inner.line_rules,
+                    previous_views: inner.view_line_rules.clone(),
+                },
+            };
+            match view {
+                None => inner.line_rules = rules,
+                Some(view) => set_of_view(&mut inner.view_line_rules, view, rules),
+            }
+            Ok(change)
+        })?;
+        let (Some(view), None) = (view, rules) else {
+            return Ok(change);
+        };
+        let mut changes = vec![change];
+        self.edit_headers(|inner| {
+            for (index, header) in inner.measure_headers.iter_mut().enumerate() {
+                let marker = header.marker.as_mut();
+                let own = |marker: &&mut gscore_gp::Marker| {
+                    of_view(&marker.view_line_rules, view).is_some()
+                };
+                if let Some(marker) = marker.filter(own) {
+                    changes.push(Change {
+                        kind: ChangeKind::Section {
+                            measure: MeasureIndex::new(index),
+                            previous: Some(marker.clone()),
+                        },
+                    });
+                    set_of_view(&mut marker.view_line_rules, view, None);
+                }
+            }
+            Ok(())
+        })?;
+        Ok(Change::batch(changes))
     }
 
-    /// Sets the rules of the section that starts at `measure`. In a song that follows its
-    /// file's line breaks, the usual rules then hold for the rest.
+    /// Sets the rules `scope` has for the section that starts at `measure`. Where the file's
+    /// line breaks held, the usual rules then hold for the rest.
     pub fn set_section_line_rules(
         &mut self,
+        scope: LineScope,
         measure: MeasureIndex,
         rules: LineRules,
     ) -> Result<Change, ModelError> {
         check(&rules)?;
+        let view = self.line_view(scope)?;
         let change = self.edit_headers(|inner| {
             let header = inner.measure_headers.get_mut(measure.get());
             let marker = header.and_then(|header| header.marker.as_mut());
@@ -76,34 +186,64 @@ impl Song {
                 ModelError::Invalid(format!("{measure}: no section starts there"))
             })?;
             let previous = Some(marker.clone());
-            marker.line_rules = rules;
+            match view {
+                None => marker.line_rules = rules,
+                Some(view) => {
+                    let own = (rules != LineRules::default()).then_some(rules);
+                    set_of_view(&mut marker.view_line_rules, view, own);
+                }
+            }
             Ok(Change {
                 kind: ChangeKind::Section { measure, previous },
             })
         })?;
-        if self.line_rules().is_some() {
+        if self.line_rules(scope).is_some() {
             return Ok(change);
         }
-        let song = self.set_line_rules(Some(LineRules::default()))?;
-        Ok(Change::batch(vec![change, song]))
+        let whole = self.set_line_rules(scope, Some(LineRules::default()))?;
+        Ok(Change::batch(vec![change, whole]))
     }
 
-    /// The song's sections with the rules of their lines, in order; empty while the song
-    /// follows the line breaks of its file.
-    pub fn arranged_sections(&self) -> Vec<ArrangedSection> {
-        let Some(song) = self.line_rules() else {
+    /// Takes out all rules, of every view, before those kept in the song's notes are read.
+    pub fn clear_line_rules(&mut self) {
+        let _ = self.edit_metadata(|inner| {
+            inner.line_rules = None;
+            inner.view_line_rules.clear();
+            let markers = inner.measure_headers.iter_mut();
+            for marker in markers.filter_map(|header| header.marker.as_mut()) {
+                marker.line_rules = LineRules::default();
+                marker.view_line_rules.clear();
+            }
+            Ok(())
+        });
+    }
+
+    /// The sections with the rules their lines follow in the view `scope`, in order; empty
+    /// while it follows the line breaks of the file. What a view leaves open for a section
+    /// follows the song's rules for that section, then the view's and the song's for all.
+    pub fn arranged_sections(&self, scope: LineScope) -> Vec<ArrangedSection> {
+        if !self.is_arranged(scope) {
             return Vec::new();
-        };
+        }
+        let song = self.inner().line_rules;
+        let whole = self.line_rules(scope).unwrap_or_default();
         let mut sections = Vec::new();
         for index in 0..self.measure_count() {
             let first = MeasureIndex::new(index);
-            let own = match self.section_line_rules(first) {
-                Some(own) => own,
-                None if index == 0 => LineRules::default(),
-                None => continue,
-            };
-            let bars = own.bars.or(song.bars).unwrap_or(LineBars::Auto);
-            let even_grid = own.even_grid.or(song.even_grid).unwrap_or(false);
+            if index > 0 && self.section_line_rules(scope, first).is_none() {
+                continue;
+            }
+            let own = self.section_line_rules(scope, first).unwrap_or_default();
+            // Without rules for the song, what it still has for its sections rests.
+            let songs = song.and_then(|_| self.section_line_rules(LineScope::Song, first));
+            let order = [
+                own,
+                songs.unwrap_or_default(),
+                whole,
+                song.unwrap_or_default(),
+            ];
+            let bars = order.iter().find_map(|own| own.bars);
+            let even_grid = order.iter().find_map(|own| own.even_grid).unwrap_or(false);
             let usual = if even_grid {
                 SectionStart::FlowsOn
             } else {
@@ -112,11 +252,15 @@ impl Song {
             sections.push(ArrangedSection {
                 first,
                 bars: match bars {
-                    LineBars::Auto => None,
-                    LineBars::Number(bars) => Some(bars),
+                    Some(LineBars::Number(bars)) => Some(bars),
+                    Some(LineBars::Auto) | None => None,
                 },
                 even_grid,
-                start: own.start.or(song.start).unwrap_or(usual),
+                start: order.iter().find_map(|own| own.start).unwrap_or(usual),
+                last: order
+                    .iter()
+                    .find_map(|own| own.last)
+                    .unwrap_or(LastLine::Auto),
             });
         }
         sections
@@ -125,7 +269,7 @@ impl Song {
 
 /// The names of the values, as the commands and the song's notes write them.
 pub mod line_rule_ids {
-    use gscore_gp::{LineBars, SectionStart};
+    use gscore_gp::{LastLine, LineBars, SectionStart};
 
     /// Every start with its name.
     pub const STARTS: [(SectionStart, &str); 3] = [
@@ -141,6 +285,23 @@ pub mod line_rule_ids {
 
     pub fn start_of(id: &str) -> Option<SectionStart> {
         STARTS.iter().find(|own| own.1 == id).map(|own| own.0)
+    }
+
+    /// Every way with a last line and its name.
+    pub const LASTS: [(LastLine, &str); 4] = [
+        (LastLine::Auto, "auto"),
+        (LastLine::Stretch, "stretch"),
+        (LastLine::Join, "join"),
+        (LastLine::Short, "short"),
+    ];
+
+    pub fn last_id(last: LastLine) -> &'static str {
+        let mut known = LASTS.iter();
+        known.find(|own| own.0 == last).map_or("", |own| own.1)
+    }
+
+    pub fn last_of(id: &str) -> Option<LastLine> {
+        LASTS.iter().find(|own| own.1 == id).map(|own| own.0)
     }
 
     /// "auto" or the number.

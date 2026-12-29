@@ -476,14 +476,21 @@ fn sound_merge_with(
         (&base_state.moved, &mine_state.moved, &theirs_state.moved),
         two_way,
     );
-    let sides = [&base_state, &mine_state, &theirs_state].map(|state| state.lines.as_ref());
-    let lines = LinesState::merged(sides, |section, [base, mine, theirs]| {
+    let lines_of = |state: &SongState, song: &Song, side: fn(&TrackOrigin) -> Option<usize>| {
+        let merged = |track| origins.iter().position(|own| side(own) == Some(track));
+        let lines = state.lines.as_ref();
+        lines.map(|lines| lines.on_tracks_of(song, merged))
+    };
+    let sides = [
+        lines_of(&base_state, base, |origin| origin.base),
+        lines_of(&mine_state, mine, |origin| origin.mine),
+        lines_of(&theirs_state, theirs, |origin| origin.theirs),
+    ];
+    let sides = sides.each_ref().map(Option::as_ref);
+    let lines = LinesState::merged(sides, |place, [base, mine, theirs]| {
         resolver.pick(&base, &mine, &theirs, || ConflictInfo {
             kind: ConflictKind::SoundBlock,
-            location: match section {
-                Some(name) => format!("Layout arranger, section \"{name}\""),
-                None => "Layout arranger".to_owned(),
-            },
+            location: place.to_owned(),
             detail: "mine and theirs changed how the lines are arranged differently".to_owned(),
             track: None,
         })

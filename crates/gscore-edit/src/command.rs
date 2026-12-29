@@ -2,11 +2,11 @@
 
 use gscore_model::{
     BeatEffect, BeatIndex, BeatKind, BeatPosition, BeatView, BendShape, Change, ChordDiagram, Clef,
-    Direction, Dynamic, Feel, Fermata, Fret, InstrumentSymbol, LineRules, MAX_BARS_PER_SYSTEM,
-    MAX_SECTION_TITLE_CHARS, MAX_TEMPO, MeasureIndex, ModelError, NoteEffect, NoteValue, PageLine,
-    PageLineKind, PageSetup, Pitch, Repeat, ScaleScope, SimileMark, Song, SongTextField,
-    StaffIndex, StringNumber, SystemBreak, TimeSignature, TrackColor, TrackIndex, TrackStaves,
-    ViewTrack, VoiceIndex,
+    Direction, Dynamic, Feel, Fermata, Fret, InstrumentSymbol, LineRules, LineScope,
+    MAX_BARS_PER_SYSTEM, MAX_SECTION_TITLE_CHARS, MAX_TEMPO, MeasureIndex, ModelError, NoteEffect,
+    NoteValue, PageLine, PageLineKind, PageSetup, Pitch, Repeat, ScaleScope, SimileMark, Song,
+    SongTextField, StaffIndex, StringNumber, SystemBreak, TimeSignature, TrackColor, TrackIndex,
+    TrackStaves, ViewTrack, VoiceIndex,
 };
 
 use crate::info::{
@@ -509,13 +509,18 @@ pub enum Command {
         /// Whether a line starts there.
         on: bool,
     },
-    /// Set the rules the song's lines follow (`None`: the file's line breaks).
+    /// Set the rules the lines of the song or of one view follow (`None`: the file's line
+    /// breaks, for a view the song's rules).
     SetLineRules {
+        /// The whole song or a view.
+        scope: LineScope,
         /// The rules.
         rules: Option<LineRules>,
     },
     /// Set the rules of a section's lines; what they leave open follows the song's.
     SetSectionLineRules {
+        /// The whole song or a view.
+        scope: LineScope,
         /// The measure the section starts at.
         measure: MeasureIndex,
         /// The rules.
@@ -947,9 +952,19 @@ pub(crate) fn target_name(target: gscore_model::MixTarget) -> &'static str {
     }
 }
 
+/// The `for` parameter of a line's rules; nothing for the whole song.
+fn line_scope_text(scope: LineScope) -> String {
+    match scope {
+        LineScope::Song => String::new(),
+        LineScope::AllTracks => " for=all".to_owned(),
+        LineScope::Track(track) => format!(" for=track{}", track.get().saturating_add(1)),
+        LineScope::View(view) => format!(" for=view{}", view.saturating_add(1)),
+    }
+}
+
 /// The parameters of a line's rules that are set.
 fn line_rules_text(rules: LineRules) -> String {
-    use gscore_model::line_rule_ids::{bars_id, start_id};
+    use gscore_model::line_rule_ids::{bars_id, last_id, start_id};
     let mut text = String::new();
     if let Some(bars) = rules.bars {
         text.push_str(&format!(" bars={}", bars_id(bars)));
@@ -959,6 +974,9 @@ fn line_rules_text(rules: LineRules) -> String {
     }
     if let Some(start) = rules.start {
         text.push_str(&format!(" start={}", start_id(start)));
+    }
+    if let Some(last) = rules.last {
+        text.push_str(&format!(" last={}", last_id(last)));
     }
     text
 }
@@ -1340,12 +1358,18 @@ impl Command {
             Command::SetScoreLineBreak { measure, on } => {
                 format!("{id} measure={} on={on}", one(measure.get()))
             }
-            Command::SetLineRules { rules: None } => format!("{id} on=false"),
-            Command::SetLineRules { rules: Some(rules) } => {
-                format!("{id}{}", line_rules_text(*rules))
-            }
-            Command::SetSectionLineRules { measure, rules } => format!(
-                "{id} measure={}{}",
+            Command::SetLineRules { scope, rules } => format!(
+                "{id}{}{}",
+                line_scope_text(*scope),
+                rules.map_or_else(|| " on=false".to_owned(), line_rules_text)
+            ),
+            Command::SetSectionLineRules {
+                scope,
+                measure,
+                rules,
+            } => format!(
+                "{id}{} measure={}{}",
+                line_scope_text(*scope),
                 one(measure.get()),
                 line_rules_text(*rules)
             ),
@@ -2651,10 +2675,15 @@ impl Command {
             Command::SetScoreLineBreak { measure, on } => {
                 measure.get() < song.measure_count() && (measure.get() > 0 || !*on)
             }
-            Command::SetLineRules { rules } => rules.is_none_or(|rules| line_rules_fit(&rules)),
-            Command::SetSectionLineRules { measure, rules } => {
-                song.section_line_rules(*measure).is_some() && line_rules_fit(rules)
+            Command::SetLineRules { scope, rules } => {
+                (*scope == LineScope::Song || song.line_views().any(|own| own == *scope))
+                    && rules.is_none_or(|rules| line_rules_fit(&rules))
             }
+            Command::SetSectionLineRules {
+                scope,
+                measure,
+                rules,
+            } => song.section_line_rules(*scope, *measure).is_some() && line_rules_fit(rules),
             Command::SetBarsPerSystem { track, bars } => {
                 track.get() < song.track_count()
                     && bars.is_none_or(|bars| (1..=MAX_BARS_PER_SYSTEM).contains(&bars))
@@ -3131,10 +3160,12 @@ impl Command {
                 MarkMove::BackEverywhere => song.set_mark_place(*at, *mark, None),
             },
             Command::SetScoreLineBreak { measure, on } => song.set_score_line_break(*measure, *on),
-            Command::SetLineRules { rules } => song.set_line_rules(*rules),
-            Command::SetSectionLineRules { measure, rules } => {
-                song.set_section_line_rules(*measure, *rules)
-            }
+            Command::SetLineRules { scope, rules } => song.set_line_rules(*scope, *rules),
+            Command::SetSectionLineRules {
+                scope,
+                measure,
+                rules,
+            } => song.set_section_line_rules(*scope, *measure, *rules),
             Command::SetTempo { tempo } => song.set_tempo(*tempo),
             Command::TransposeSong { semitones } => song.transpose_by(*semitones),
             Command::SetTransposition { semitones } => song.transpose_to(*semitones),

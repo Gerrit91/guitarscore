@@ -1,17 +1,69 @@
 //! The layout arranger's rules in the song's block, and finding their sections again: by
 //! name, as another program may have put bars in before them.
 
-use gscore_model::line_rule_ids::{bars_id, bars_of, start_id, start_of};
-use gscore_model::{LineRules, MeasureIndex, Song};
+use gscore_model::line_rule_ids::{bars_id, bars_of, last_id, last_of, start_id, start_of};
+use gscore_model::{LineRules, LineScope, MeasureIndex, Song, TrackIndex};
 use serde::{Deserialize, Serialize};
 
-/// The rules of the song's lines and its sections' own.
+use crate::state::{TrackIdentity, match_tracks};
+
+/// The rules of the song's lines and its sections' own, and those of single views.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LinesState {
-    #[serde(default)]
-    pub song: RulesState,
+    /// `None`: the song follows the line breaks of the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub song: Option<RulesState>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<SectionLines>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<ViewLines>,
+}
+
+/// The rules of one view.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ViewLines {
+    pub view: LinesOf,
+    #[serde(default)]
+    pub rules: RulesState,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<SectionLines>,
+}
+
+/// The view that rules belong to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinesOf {
+    /// All tracks together.
+    All,
+    /// A track alone.
+    Track {
+        track: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        identity: Option<TrackIdentity>,
+    },
+    /// The score view of this name.
+    View(String),
+}
+
+impl LinesOf {
+    fn is(&self, other: &LinesOf) -> bool {
+        match (self, other) {
+            (LinesOf::Track { track, .. }, LinesOf::Track { track: other, .. }) => track == other,
+            _ => self == other,
+        }
+    }
+
+    /// What a person calls it.
+    fn name(&self) -> String {
+        match self {
+            LinesOf::All => "all tracks".to_owned(),
+            LinesOf::Track { track, identity } => match identity {
+                Some(own) if !own.name.trim().is_empty() => own.name.trim().to_owned(),
+                _ => format!("track {}", track.saturating_add(1)),
+            },
+            LinesOf::View(name) => name.clone(),
+        }
+    }
 }
 
 /// One section's rules.
@@ -36,6 +88,8 @@ pub struct RulesState {
     pub even: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -49,6 +103,7 @@ impl RulesState {
             bars: rules.bars.map(bars_id),
             even: rules.even_grid,
             start: rules.start.map(|start| start_id(start).to_owned()),
+            last: rules.last.map(|last| last_id(last).to_owned()),
         }
     }
 
@@ -58,6 +113,7 @@ impl RulesState {
             bars: self.bars.as_deref().and_then(bars_of),
             even_grid: self.even,
             start: self.start.as_deref().and_then(start_of),
+            last: self.last.as_deref().and_then(last_of),
         }
     }
 }
@@ -76,85 +132,212 @@ fn sections(song: &Song) -> Vec<(MeasureIndex, String, usize)> {
     found
 }
 
-impl LinesState {
-    /// The rules of `song`, if it has any. Sections without own rules are left out.
-    pub fn of_song(song: &Song) -> Option<LinesState> {
-        let own = sections(song).into_iter().filter_map(|(at, name, nth)| {
-            let rules = song.section_line_rules(at)?;
-            (rules != LineRules::default()).then(|| SectionLines {
-                name,
-                nth,
-                bar: at.get(),
-                rules: RulesState::of(rules),
-            })
-        });
-        Some(LinesState {
-            song: RulesState::of(song.line_rules()?),
-            sections: own.collect(),
+/// The rules `scope` has for the sections of `song`. Sections without any are left out.
+fn sections_of(song: &Song, scope: LineScope) -> Vec<SectionLines> {
+    let own = sections(song).into_iter().filter_map(|(at, name, nth)| {
+        let rules = song.section_line_rules(scope, at)?;
+        (rules != LineRules::default()).then(|| SectionLines {
+            name,
+            nth,
+            bar: at.get(),
+            rules: RulesState::of(rules),
         })
-    }
+    });
+    own.collect()
+}
 
-    /// The rules of base, mine and theirs merged: the song's and each section's by
-    /// themselves. `pick` chooses between the three, by the section's name (`None`: the song).
-    pub(crate) fn merged(
-        sides: [Option<&LinesState>; 3],
-        mut pick: impl FnMut(Option<&str>, [Option<RulesState>; 3]) -> Option<RulesState>,
-    ) -> Option<LinesState> {
-        let song = pick(None, sides.map(|side| side.map(|own| own.song.clone())))?;
-        let mut sections: Vec<SectionLines> = Vec::new();
-        for section in sides
-            .into_iter()
-            .rev()
-            .flatten()
-            .flat_map(|own| &own.sections)
-        {
-            let same = |own: &&SectionLines| own.name == section.name && own.nth == section.nth;
-            if sections.iter().any(|own| same(&own)) {
-                continue;
-            }
-            let own = |side: Option<&LinesState>| {
-                let found = side.and_then(|side| side.sections.iter().find(same));
-                found.map(|own| own.rules.clone())
-            };
-            // One nobody has any more is taken out below.
-            let rules = pick(Some(&section.name), sides.map(own)).unwrap_or_default();
-            sections.push(SectionLines {
-                rules,
-                ..section.clone()
+/// Puts the rules of `scope` into `song`. A section is the one of its name and number, or
+/// else the one at its bar (renamed); one that is gone takes its rules with it.
+fn apply(song: &mut Song, scope: LineScope, rules: &RulesState, own: &[SectionLines]) {
+    let _ = song.set_line_rules(scope, Some(rules.rules()));
+    let there = sections(song);
+    for state in own {
+        let named = |place: &&(MeasureIndex, String, usize)| place.1 == state.name;
+        let found = there
+            .iter()
+            .find(|place| named(place) && place.2 == state.nth)
+            .or_else(|| {
+                // A name of another entry belongs to that one.
+                let taken = |name: &str| own.iter().any(|other| other.name == name);
+                let mut at_bar = there.iter().filter(|place| place.0.get() == state.bar);
+                at_bar.find(|place| !taken(&place.1))
             });
-        }
-        sections.retain(|own| own.rules != RulesState::default());
-        sections.sort_by_key(|own| own.bar);
-        Some(LinesState { song, sections })
-    }
-
-    /// Puts the rules into `song`. A section is the one of its name and number, or else the
-    /// one at its bar (renamed); one that is gone takes its rules with it.
-    pub(crate) fn apply(&self, song: &mut Song) {
-        let _ = song.set_line_rules(Some(self.song.rules()));
-        let there = sections(song);
-        for state in &self.sections {
-            let named = |own: &&(MeasureIndex, String, usize)| own.1 == state.name;
-            let found = there
-                .iter()
-                .find(|own| named(own) && own.2 == state.nth)
-                .or_else(|| {
-                    // A name of another entry belongs to that one.
-                    let taken = |name: &str| self.sections.iter().any(|own| own.name == name);
-                    let mut at_bar = there.iter().filter(|own| own.0.get() == state.bar);
-                    at_bar.find(|own| !taken(&own.1))
-                });
-            if let Some((at, ..)) = found {
-                let _ = song.set_section_line_rules(*at, state.rules.rules());
-            }
+        if let Some((at, ..)) = found {
+            let _ = song.set_section_line_rules(scope, *at, state.rules.rules());
         }
     }
 }
 
-/// Takes all rules out of `song`.
-pub(crate) fn clear_lines(song: &mut Song) {
-    for (at, ..) in sections(song) {
-        let _ = song.set_section_line_rules(at, LineRules::default());
+/// The rules of one view on one side of a merge.
+type Side<'a> = Option<(&'a RulesState, &'a [SectionLines])>;
+
+/// The rules of one view merged: those for the whole song and each section's by themselves.
+/// `pick` chooses between the three, by the section's name (`None`: the whole song).
+fn merged_view(
+    sides: [Side<'_>; 3],
+    mut pick: impl FnMut(Option<&str>, [Option<RulesState>; 3]) -> Option<RulesState>,
+) -> Option<(RulesState, Vec<SectionLines>)> {
+    let whole = pick(None, sides.map(|side| side.map(|own| own.0.clone())))?;
+    let mut sections: Vec<SectionLines> = Vec::new();
+    for section in sides.into_iter().rev().flatten().flat_map(|own| own.1) {
+        let same = |own: &&SectionLines| own.name == section.name && own.nth == section.nth;
+        if sections.iter().any(|own| same(&own)) {
+            continue;
+        }
+        let own = |side: Side<'_>| {
+            let found = side.and_then(|side| side.1.iter().find(same));
+            found.map(|own| own.rules.clone())
+        };
+        // One nobody has any more is taken out below.
+        let rules = pick(Some(&section.name), sides.map(own)).unwrap_or_default();
+        sections.push(SectionLines {
+            rules,
+            ..section.clone()
+        });
     }
-    let _ = song.set_line_rules(None);
+    sections.retain(|own| own.rules != RulesState::default());
+    sections.sort_by_key(|own| own.bar);
+    Some((whole, sections))
+}
+
+impl LinesState {
+    /// The rules of `song`, if it has any.
+    pub fn of_song(song: &Song) -> Option<LinesState> {
+        let whole = song.line_rules(LineScope::Song);
+        let names = song.score_views();
+        let views = song.line_views().filter_map(|scope| {
+            let rules = song.line_rules(scope)?;
+            let view = match scope {
+                LineScope::Song => return None,
+                LineScope::AllTracks => LinesOf::All,
+                LineScope::Track(track) => LinesOf::Track {
+                    track: track.get(),
+                    identity: TrackIdentity::of(song, track.get()),
+                },
+                LineScope::View(view) => LinesOf::View(names.get(view)?.name.clone()),
+            };
+            Some(ViewLines {
+                view,
+                rules: RulesState::of(rules),
+                sections: sections_of(song, scope),
+            })
+        });
+        let views: Vec<ViewLines> = views.collect();
+        if whole.is_none() && views.is_empty() {
+            return None;
+        }
+        Some(LinesState {
+            song: whole.map(RulesState::of),
+            sections: match whole {
+                Some(_) => sections_of(song, LineScope::Song),
+                None => Vec::new(),
+            },
+            views,
+        })
+    }
+
+    /// The same with each track's rules on the track of `song` they belong to, by its number
+    /// after `renumber`. A track that is not there takes its rules with it.
+    pub(crate) fn on_tracks_of(
+        &self,
+        song: &Song,
+        renumber: impl Fn(usize) -> Option<usize>,
+    ) -> LinesState {
+        let there: Vec<TrackIdentity> = (0..song.track_count())
+            .map(|track| TrackIdentity::of(song, track).unwrap_or_default())
+            .collect();
+        let entries: Vec<(usize, Option<&TrackIdentity>)> = self
+            .views
+            .iter()
+            .filter_map(|own| match &own.view {
+                LinesOf::Track { track, identity } => Some((*track, identity.as_ref())),
+                LinesOf::All | LinesOf::View(_) => None,
+            })
+            .collect();
+        let mut found = match_tracks(&entries, &there).into_iter();
+        let views = self.views.iter().filter_map(|own| {
+            let mut own = own.clone();
+            if let LinesOf::Track { track, .. } = &mut own.view {
+                *track = found.next().flatten().and_then(&renumber)?;
+            }
+            Some(own)
+        });
+        LinesState {
+            views: views.collect(),
+            ..self.clone()
+        }
+    }
+
+    /// The rules of base, mine and theirs merged, with the tracks numbered alike: each view's
+    /// by themselves. `pick` chooses between the three, by what they are for.
+    pub(crate) fn merged(
+        sides: [Option<&LinesState>; 3],
+        mut pick: impl FnMut(&str, [Option<RulesState>; 3]) -> Option<RulesState>,
+    ) -> Option<LinesState> {
+        let place = |view: Option<&LinesOf>, section: Option<&str>| {
+            let mut place = "Layout arranger".to_owned();
+            if let Some(view) = view {
+                place.push_str(&format!(", {}", view.name()));
+            }
+            if let Some(section) = section {
+                place.push_str(&format!(", section \"{section}\""));
+            }
+            place
+        };
+        let whole = sides.map(|side| {
+            let side = side?;
+            Some((side.song.as_ref()?, side.sections.as_slice()))
+        });
+        let whole = merged_view(whole, |section, own| pick(&place(None, section), own));
+        let mut views: Vec<ViewLines> = Vec::new();
+        let mut seen: Vec<&LinesOf> = Vec::new();
+        for ViewLines { view, .. } in sides.into_iter().flatten().flat_map(|own| &own.views) {
+            if seen.iter().any(|own| own.is(view)) {
+                continue;
+            }
+            seen.push(view);
+            let own = sides.map(|side| {
+                let found = side?.views.iter().find(|own| own.view.is(view))?;
+                Some((&found.rules, found.sections.as_slice()))
+            });
+            let merged = merged_view(own, |section, own| pick(&place(Some(view), section), own));
+            if let Some((rules, sections)) = merged {
+                views.push(ViewLines {
+                    view: view.clone(),
+                    rules,
+                    sections,
+                });
+            }
+        }
+        if whole.is_none() && views.is_empty() {
+            return None;
+        }
+        let (song, sections) = whole.unzip();
+        Some(LinesState {
+            song,
+            sections: sections.unwrap_or_default(),
+            views,
+        })
+    }
+
+    /// Puts the rules into `song`, whose score views are there already.
+    pub(crate) fn apply(&self, song: &mut Song) {
+        if let Some(rules) = &self.song {
+            apply(song, LineScope::Song, rules, &self.sections);
+        }
+        let names = song.score_views();
+        for own in self.on_tracks_of(song, Some).views {
+            let scope = match &own.view {
+                LinesOf::All => LineScope::AllTracks,
+                LinesOf::Track { track, .. } => LineScope::Track(TrackIndex::new(*track)),
+                LinesOf::View(name) => {
+                    let Some(view) = names.iter().position(|view| view.name == *name) else {
+                        continue;
+                    };
+                    LineScope::View(view)
+                }
+            };
+            apply(song, scope, &own.rules, &own.sections);
+        }
+    }
 }

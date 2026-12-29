@@ -158,7 +158,11 @@ pub(crate) fn layout_with(
     let sections = if options.ignore_bars_per_system || options.single_line {
         Vec::new()
     } else {
-        song.arranged_sections()
+        let shown = options.line_scope.unwrap_or(match tracks {
+            [track] => gscore_model::LineScope::Track(*track),
+            _ => gscore_model::LineScope::AllTracks,
+        });
+        song.arranged_sections(shown)
     };
     let mut system_breaks = system_breaks;
     for section in sections.iter().skip(1) {

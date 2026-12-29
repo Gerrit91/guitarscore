@@ -41,6 +41,8 @@ pub struct ViewTrack {
 /// A view as the song keeps it: tracks by their key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StoredView {
+    /// What the view is told by when it is renamed or moved.
+    pub(crate) key: u64,
     pub(crate) name: String,
     pub(crate) tracks: Vec<(u64, TrackStaves)>,
     pub(crate) hide_empty_staves: bool,

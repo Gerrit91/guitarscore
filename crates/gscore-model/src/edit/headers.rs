@@ -392,6 +392,9 @@ impl Song {
                     line_rules: previous
                         .as_ref()
                         .map_or_else(Default::default, |marker| marker.line_rules),
+                    view_line_rules: previous
+                        .as_ref()
+                        .map_or_else(Vec::new, |marker| marker.view_line_rules.clone()),
                 })
             };
             Ok(Change {

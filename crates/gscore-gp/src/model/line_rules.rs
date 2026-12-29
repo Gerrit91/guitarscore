@@ -21,6 +21,29 @@ pub enum LineBars {
     Number(u8),
 }
 
+/// What becomes of the bars left over on the last line of a section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LastLine {
+    /// Up to half a line of them join the line before, if they are not crowded there. Others
+    /// fill their own line.
+    Auto,
+    /// They fill their own line.
+    Stretch,
+    /// They join the line before.
+    Join,
+    /// They have a line of their own, not filled.
+    Short,
+}
+
+/// A way to see the song that can have rules of its own. Tracks and score views go by their
+/// keys, so that the rules follow them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LineView {
+    AllTracks,
+    Track(u64),
+    View(u64),
+}
+
 /// The rules for the lines of a song or of one of its sections. What is `None` follows the
 /// song, and in the song's own rules the usual.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -29,4 +52,5 @@ pub struct LineRules {
     /// Every bar of a line is equally wide.
     pub even_grid: Option<bool>,
     pub start: Option<SectionStart>,
+    pub last: Option<LastLine>,
 }

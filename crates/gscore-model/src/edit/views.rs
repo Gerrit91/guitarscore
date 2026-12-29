@@ -99,6 +99,7 @@ impl Song {
                 tracks.push((key, entry.staves));
             }
             stored.push(StoredView {
+                key: self.view_key(views, index),
                 name: name.to_owned(),
                 tracks,
                 hide_empty_staves: view.hide_empty_staves,
@@ -108,6 +109,24 @@ impl Song {
         Ok(Change {
             kind: ChangeKind::ScoreViews { previous },
         })
+    }
+
+    /// The key of `views[index]`: that of the view of its name, or of the one in its place when
+    /// that one's name is gone (renamed), or else a new one.
+    fn view_key(&self, views: &[ScoreView], index: usize) -> u64 {
+        let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+        let named = views.get(index).and_then(|view| {
+            let mut stored = self.score_views.iter();
+            stored.find(|stored| same(&stored.name, &view.name))
+        });
+        let renamed = || {
+            let stored = self.score_views.get(index)?;
+            let gone = !views.iter().any(|view| same(&view.name, &stored.name));
+            (gone && views.len() >= self.score_views.len()).then_some(stored)
+        };
+        named
+            .or_else(renamed)
+            .map_or_else(crate::score_views::new_track_key, |stored| stored.key)
     }
 
     /// Shows or hides `track` when all tracks are shown together (Guitar Pro's eye in its

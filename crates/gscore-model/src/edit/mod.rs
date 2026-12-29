@@ -370,6 +370,7 @@ enum ChangeKind {
     /// The rules of the song's lines changed.
     LineRules {
         previous: Option<gscore_gp::LineRules>,
+        previous_views: Vec<(gscore_gp::LineView, gscore_gp::LineRules)>,
     },
     /// A track's bars-per-line limit changed.
     BarsPerSystem {
@@ -862,9 +863,11 @@ impl Change {
             | ChangeKind::TransposeActive { .. }
             | ChangeKind::SystemBreak { .. }
             | ChangeKind::BarsPerSystem { .. }
-            | ChangeKind::LineRules { .. }
             | ChangeKind::TrackMix { .. } => 0,
             ChangeKind::ScoreLineBreaks { previous } => previous.as_ref().map_or(0, String::len),
+            ChangeKind::LineRules { previous_views, .. } => previous_views
+                .len()
+                .saturating_mul(size_of::<(gscore_gp::LineView, gscore_gp::LineRules)>()),
             ChangeKind::PageSetup { .. } => size_of::<gscore_gp::page::PageSetup>(),
             ChangeKind::PageLine { .. } => size_of::<gscore_gp::page::PageLineBefore>(),
         };
@@ -1348,8 +1351,12 @@ impl Song {
                 inner.score_systems_layout = previous.clone();
                 Ok(())
             }),
-            ChangeKind::LineRules { previous } => self.edit_metadata(|inner| {
+            ChangeKind::LineRules {
+                previous,
+                previous_views,
+            } => self.edit_metadata(|inner| {
                 inner.line_rules = *previous;
+                inner.view_line_rules.clone_from(previous_views);
                 Ok(())
             }),
             ChangeKind::SystemBreak {

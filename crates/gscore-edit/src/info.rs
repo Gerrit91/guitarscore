@@ -1374,11 +1374,25 @@ const LINE_START: ParamInfo = ParamInfo {
     default: Some("the song's"),
     help: "Where a section starts: flow (on the line before it), line or page",
 };
+const LINE_LAST: ParamInfo = ParamInfo {
+    name: "last",
+    required: false,
+    default: Some("the song's"),
+    help: "Bars left over at a section's end: auto (up to half a line joins the line before), \
+           stretch, join or short",
+};
+const LINE_FOR: ParamInfo = ParamInfo {
+    name: "for",
+    required: false,
+    default: Some("song"),
+    help: "What the rules hold for: song, all (all tracks together), track1 (a track alone) or \
+           view1 (a score view)",
+};
 const LINE_ON: ParamInfo = ParamInfo {
     name: "on",
     required: false,
     default: Some("true"),
-    help: "false for the file's own line breaks again",
+    help: "false for the file's own line breaks again, or for a view the song's rules",
 };
 
 pub(crate) const SET_LINE_RULES: CommandInfo = CommandInfo {
@@ -1387,7 +1401,9 @@ pub(crate) const SET_LINE_RULES: CommandInfo = CommandInfo {
     label: "Arrange the song's lines",
     help: "Sets how many bars every line holds, whether they are equally wide and where sections \
            start. The lines follow these rules instead of line breaks.",
-    params: &[LINE_BARS, LINE_EVEN, LINE_START, LINE_ON],
+    params: &[
+        LINE_FOR, LINE_BARS, LINE_EVEN, LINE_START, LINE_LAST, LINE_ON,
+    ],
 };
 
 pub(crate) const SET_SECTION_LINE_RULES: CommandInfo = CommandInfo {
@@ -1396,7 +1412,9 @@ pub(crate) const SET_SECTION_LINE_RULES: CommandInfo = CommandInfo {
     label: "Arrange a section's lines",
     help: "Sets the same for the section that starts at the measure. What is left out follows the \
            song's rules.",
-    params: &[MEASURE, LINE_BARS, LINE_EVEN, LINE_START],
+    params: &[
+        LINE_FOR, MEASURE, LINE_BARS, LINE_EVEN, LINE_START, LINE_LAST,
+    ],
 };
 
 const SEMITONES: ParamInfo = ParamInfo {

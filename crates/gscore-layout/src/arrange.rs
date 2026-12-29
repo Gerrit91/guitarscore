@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use gscore_model::ArrangedSection;
+use gscore_model::{ArrangedSection, LastLine};
 
 use crate::options::LayoutOptions;
 use crate::system::{LAST_SYSTEM_STRETCH_FROM, MeasureWidth, SystemPlan, justify};
@@ -75,11 +75,11 @@ struct Unit {
     alone: bool,
 }
 
-/// One line: its units, and whether it ends a section with room left, so that it stays short.
+/// One line: its units, and whether it may stay short.
 #[derive(Debug, Clone)]
 struct Line {
     units: Vec<Unit>,
-    last: bool,
+    short: bool,
     fewer: bool,
 }
 
@@ -140,12 +140,15 @@ pub(crate) fn arrange(all: &Arrangement<'_>) -> (Vec<SystemPlan>, Vec<CrowdedBar
             .and_then(|own| own.bars)
             .map(|bars| usize::from(bars).max(1));
         let units = units(all, first..end, number);
+        // The bars left over are those of the section that ends here.
+        let ending = all.sections.iter().rev().find(|own| own.first.get() < end);
+        let last = ending.map_or(LastLine::Auto, |own| own.last);
         if rules.is_some_and(|own| own.even_grid) {
-            grid(all, &units, number, margin, &mut plans, &mut crowded);
+            grid(all, &units, number, last, margin, &mut plans, &mut crowded);
         } else {
             let lines = match number {
-                Some(number) => numbered(all, &units, number),
-                None => free(all, &units),
+                Some(number) => numbered(all, &units, number, last),
+                None => free(all, &units, last),
             };
             for line in &lines {
                 justified(all, line, &mut plans, &mut crowded);
@@ -187,8 +190,24 @@ fn stretches(units: &[Unit]) -> impl Iterator<Item = &[Unit]> {
     units.chunk_by(|before, next| !before.alone && !next.alone)
 }
 
-/// Lines of as many bars as fit. A single bar left over joins the line before it.
-fn free(all: &Arrangement<'_>, units: &[Unit]) -> Vec<Line> {
+/// Whether `left` bars left over join a line of `before`, drawn at `factor` with them.
+fn joins(last: LastLine, left: usize, before: usize, factor: f32) -> bool {
+    match last {
+        LastLine::Auto => left.saturating_mul(2) <= before && factor >= 0.0,
+        LastLine::Join => factor >= LEAST_SQUEEZE,
+        LastLine::Stretch | LastLine::Short => false,
+    }
+}
+
+/// The factor `units` have on a line of their own.
+fn on_a_line(all: &Arrangement<'_>, units: &[Unit]) -> f32 {
+    let first = units.first().map_or(0, |unit| unit.measures.start);
+    planned(all, units).whole_on(room(all, first))
+}
+
+/// Lines of as many bars as fit. A few left over join the line before them, or else share its
+/// bars evenly.
+fn free(all: &Arrangement<'_>, units: &[Unit], last: LastLine) -> Vec<Line> {
     let mut lines = Vec::new();
     for units in stretches(units) {
         let mut found: Vec<Vec<Unit>> = Vec::new();
@@ -204,24 +223,39 @@ fn free(all: &Arrangement<'_>, units: &[Unit]) -> Vec<Line> {
             }
             found.push(vec![unit.clone()]);
         }
-        if found.last().is_some_and(|line| line.len() == 1)
-            && let Some(left) = found.pop()
-        {
-            if let Some(before) = found.last_mut() {
-                let first = before.first().map_or(0, |unit| unit.measures.start);
-                let joined = [before.as_slice(), left.as_slice()].concat();
-                if planned(all, &joined).whole_on(room(all, first)) >= 0.0 {
-                    *before = joined;
-                } else {
-                    found.push(left);
-                }
-            } else {
-                found.push(left);
+        if let [.., before, left] = found.as_mut_slice() {
+            let both = [before.as_slice(), left.as_slice()].concat();
+            if joins(last, left.len(), before.len(), on_a_line(all, &both)) {
+                *before = both;
+                let _ = found.pop();
+            } else if last == LastLine::Auto && left.len().saturating_mul(2) <= before.len() {
+                let (above, below) = both.split_at(evenly(all, &both, before.len()));
+                (*before, *left) = (above.to_vec(), below.to_vec());
             }
         }
-        push_lines(found, false, &mut lines);
+        let count = found.len();
+        lines.extend(found.into_iter().enumerate().map(|(at, units)| Line {
+            units,
+            short: last == LastLine::Short && at.saturating_add(1) == count,
+            fewer: false,
+        }));
     }
     lines
+}
+
+/// Where to part `units` into two lines about equally full; `most` fit on the first.
+fn evenly(all: &Arrangement<'_>, units: &[Unit], most: usize) -> usize {
+    let uneven = |at: usize| {
+        let (above, below) = units.split_at(at);
+        let first = below.first().map_or(0, |unit| unit.measures.start);
+        let fits = planned_narrowest(all, below) <= room(all, first);
+        let widths = planned(all, above).natural() - planned(all, below).natural();
+        if fits { widths.abs() } else { f32::INFINITY }
+    };
+    (1..=most.min(units.len()))
+        .rev()
+        .min_by(|a, b| uneven(*a).total_cmp(&uneven(*b)))
+        .unwrap_or(most)
 }
 
 fn planned_narrowest(all: &Arrangement<'_>, units: &[Unit]) -> f32 {
@@ -231,17 +265,9 @@ fn planned_narrowest(all: &Arrangement<'_>, units: &[Unit]) -> f32 {
         .sum()
 }
 
-fn push_lines(found: Vec<Vec<Unit>>, fewer: bool, lines: &mut Vec<Line>) {
-    let count = found.len();
-    lines.extend(found.into_iter().enumerate().map(|(at, units)| Line {
-        units,
-        last: at.saturating_add(1) == count,
-        fewer,
-    }));
-}
-
-/// How many of `units` a line of `number` bars takes, at least one, and how many places the
-/// last of them gets, and how many are left. A rest is content with half its places when no more are left.
+/// How many of `units` a line of `number` bars takes, at least one, how many places the last
+/// of them gets, and how many are left. A rest is content with half its places when no more
+/// are left.
 fn taken(units: &[Unit], number: usize) -> (usize, usize, usize) {
     let mut left = number;
     let mut last = number;
@@ -257,25 +283,35 @@ fn taken(units: &[Unit], number: usize) -> (usize, usize, usize) {
     (units.len(), last, left)
 }
 
-/// Lines of `number` bars each, but for the last of the section and around long rests.
-fn numbered(all: &Arrangement<'_>, units: &[Unit], number: usize) -> Vec<Line> {
+/// Lines of `number` bars each, but around long rests and at the section's end.
+fn numbered(all: &Arrangement<'_>, units: &[Unit], number: usize, last: LastLine) -> Vec<Line> {
     let mut lines: Vec<Line> = Vec::new();
     for mut units in stretches(units) {
+        let mut before: Option<usize> = None;
         while !units.is_empty() {
-            let first = units.first().map_or(0, |unit| unit.measures.start);
             let (wanted, _, left) = taken(units, number);
             // Only when nothing could be read any more.
             let fits = |bars: &usize| {
                 let line = units.get(..*bars).unwrap_or_default();
-                planned(all, line).whole_on(room(all, first)) >= LEAST_SQUEEZE
+                on_a_line(all, line) >= LEAST_SQUEEZE
             };
             let bars = (1..=wanted).rev().find(fits).unwrap_or(1);
             let (line, rest) = units.split_at_checked(bars).unwrap_or((units, &[]));
             units = rest;
+            // With all its bars it is a whole line, also at the end of a section.
+            let over = units.is_empty() && left > 0;
+            if over && let Some(before) = before.and_then(|at| lines.get_mut(at)) {
+                let both = [before.units.as_slice(), line].concat();
+                let places = number.saturating_sub(left);
+                if joins(last, places, number, on_a_line(all, &both)) {
+                    before.units = both;
+                    continue;
+                }
+            }
+            before = Some(lines.len());
             lines.push(Line {
                 units: line.to_vec(),
-                // With all its bars it is a whole line, also at the end of a section.
-                last: units.is_empty() && left > 0,
+                short: over && last == LastLine::Short,
                 fewer: bars < wanted,
             });
         }
@@ -283,7 +319,7 @@ fn numbered(all: &Arrangement<'_>, units: &[Unit], number: usize) -> Vec<Line> {
     lines
 }
 
-/// Puts `line` on the page, filled to its end unless it is the last one and mostly empty.
+/// Puts `line` on the page, filled to its end unless it may stay short and is mostly empty.
 fn justified(
     all: &Arrangement<'_>,
     line: &Line,
@@ -298,7 +334,7 @@ fn justified(
     let start = all.line_width - room;
     let alone = line.units.iter().any(|unit| unit.alone);
     let short = start + width.natural() < all.line_width * LAST_SYSTEM_STRETCH_FROM;
-    let stretch = if line.last && !alone && short {
+    let stretch = if line.short && !alone && short {
         1.0
     } else {
         fill(&width, room)
@@ -320,12 +356,13 @@ fn span(units: &[Unit]) -> Option<Range<usize>> {
     Some(units.first()?.measures.start..units.last()?.measures.end)
 }
 
-/// Lines whose bars are all equally wide, counted from the same place on every line. What is
-/// left over keeps its place.
+/// Lines whose bars are all equally wide, counted from the same place on every line. A line
+/// with bars left over has equal bars of its own.
 fn grid(
     all: &Arrangement<'_>,
     units: &[Unit],
     number: Option<usize>,
+    last: LastLine,
     margin: f32,
     plans: &mut Vec<SystemPlan>,
     crowded: &mut Vec<CrowdedBars>,
@@ -357,31 +394,63 @@ fn grid(
         // As many as the bars need on average, and no bar crowded.
         None => (most(usual_count(all, units, across), 0.0), false),
     };
-    let cell = across / bars as f32;
     for mut units in stretches(units) {
+        // Each line's units with their places, and the places the line is divided into.
+        let mut lines: Vec<(Vec<(&Unit, usize)>, usize)> = Vec::new();
         while !units.is_empty() {
-            let (count, last_places, _) = taken(units, bars);
+            let (count, last_places, left) = taken(units, bars);
             let (line, rest) = units.split_at_checked(count).unwrap_or((units, &[]));
             units = rest;
-            let Some(measures) = span(line) else {
-                break;
+            let mut line: Vec<(&Unit, usize)> = line
+                .iter()
+                .map(|unit| {
+                    let places = if unit.alone { bars } else { unit.places };
+                    (unit, places.min(bars))
+                })
+                .collect();
+            if let Some((unit, places)) = line.last_mut()
+                && !unit.alone
+            {
+                *places = last_places;
+            }
+            let own: usize = line.iter().map(|(_, places)| places).sum();
+            if units.is_empty() && left > 0 && own < bars {
+                if let Some((before, divided)) = lines.last_mut() {
+                    let both = divided.saturating_add(own);
+                    let factor = before
+                        .iter()
+                        .chain(&line)
+                        .map(|(unit, places)| {
+                            let width = planned(all, std::slice::from_ref(unit));
+                            fill(&width, across / both as f32 * *places as f32)
+                        })
+                        .fold(f32::INFINITY, f32::min);
+                    if joins(last, own, bars, factor) {
+                        before.extend(line);
+                        *divided = both;
+                        continue;
+                    }
+                }
+                let divided = if last == LastLine::Short { bars } else { own };
+                lines.push((line, divided.max(1)));
+            } else {
+                lines.push((line, bars));
+            }
+        }
+        for (line, divided) in lines {
+            let (Some((start, _)), Some((end, _))) = (line.first(), line.last()) else {
+                continue;
             };
+            let measures = start.measures.start..end.measures.end;
+            let cell = across / divided as f32;
             // What the line starts with may take less than the widest of the song; its first
             // bar gets the difference. The indent is taken off it.
             let before = room(all, measures.start) - across;
             let mut each = Vec::with_capacity(measures.len());
-            for (at, unit) in line.iter().enumerate() {
-                let last = at.saturating_add(1) == line.len();
-                let places = if unit.alone {
-                    bars
-                } else if last {
-                    last_places
-                } else {
-                    unit.places.min(bars)
-                };
+            for (at, (unit, places)) in line.iter().enumerate() {
                 let extra = if at == 0 { before } else { 0.0 };
                 let width = sum(all.drawn.get(unit.measures.clone()).unwrap_or_default());
-                let stretch = fill(&width, cell * places as f32 + extra);
+                let stretch = fill(&width, cell * *places as f32 + extra);
                 if stretch < CROWDED_BELOW {
                     crowded.push(CrowdedBars {
                         measures: unit.measures.clone(),

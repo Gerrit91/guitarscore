@@ -10,10 +10,10 @@ use std::fmt;
 
 use gscore_model::{
     BeatEffect, BeatIndex, BeatMark, BeatPosition, Clef, Direction, Dynamic, Feel, Fermata, Fret,
-    LineRules, MARK_PLACE_RANGE, MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MarkEnds, MarkPlace,
-    MeasureIndex, NoteEffect, NoteValue, PageAlign, PageLine, PageLineKind, PageSetup, Pitch,
-    Repeat, SimileMark, Song, SongTextField, StaffLine, StringNumber, SystemBreak, TrackIndex,
-    TrackStaves, ViewTrack, VoiceIndex,
+    LineRules, LineScope, MARK_PLACE_RANGE, MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MarkEnds,
+    MarkPlace, MeasureIndex, NoteEffect, NoteValue, PageAlign, PageLine, PageLineKind, PageSetup,
+    Pitch, Repeat, SimileMark, Song, SongTextField, StaffLine, StringNumber, SystemBreak,
+    TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
 };
 
 use crate::command::{Command, MarkMove};
@@ -745,10 +745,12 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
                 .transpose()?;
             let rules = line_rules_arg(args)?;
             Ok(Command::SetLineRules {
+                scope: line_scope_arg(args)?,
                 rules: on.unwrap_or(true).then_some(rules),
             })
         }
         "set_section_line_rules" => Ok(Command::SetSectionLineRules {
+            scope: line_scope_arg(args)?,
             measure: MeasureIndex::new(required_position(args, "measure")?),
             rules: line_rules_arg(args)?,
         }),
@@ -1521,9 +1523,31 @@ fn bars_arg(args: &mut Args) -> Result<Option<u8>, ParseError> {
     Ok(Some(bars))
 }
 
+/// What a line's rules hold for (`for`).
+fn line_scope_arg(args: &mut Args) -> Result<LineScope, ParseError> {
+    let Some(text) = args.take("for") else {
+        return Ok(LineScope::Song);
+    };
+    let number = |name: &str| {
+        let number: usize = text.strip_prefix(name)?.parse().ok()?;
+        number.checked_sub(1)
+    };
+    match text.as_str() {
+        "song" => Ok(LineScope::Song),
+        "all" => Ok(LineScope::AllTracks),
+        _ => number("track")
+            .map(|track| LineScope::Track(TrackIndex::new(track)))
+            .or_else(|| number("view").map(LineScope::View))
+            .ok_or_else(|| {
+                let expected = "song, all, a track (track1) or a score view (view1)";
+                bad(args.command, "for", &text, expected)
+            }),
+    }
+}
+
 /// The rules of a line, each left open without its parameter.
 fn line_rules_arg(args: &mut Args) -> Result<LineRules, ParseError> {
-    use gscore_model::line_rule_ids::{bars_of, start_of};
+    use gscore_model::line_rule_ids::{bars_of, last_of, start_of};
     let wrong = |args: &Args, name, text: &str, expected| bad(args.command, name, text, expected);
     let bars =
         match args.take("bars") {
@@ -1543,10 +1567,18 @@ fn line_rules_arg(args: &mut Args) -> Result<LineRules, ParseError> {
         }
         None => None,
     };
+    let last = match args.take("last") {
+        Some(text) => Some(
+            last_of(&text)
+                .ok_or_else(|| wrong(args, "last", &text, "auto, stretch, join or short"))?,
+        ),
+        None => None,
+    };
     Ok(LineRules {
         bars,
         even_grid,
         start,
+        last,
     })
 }
 

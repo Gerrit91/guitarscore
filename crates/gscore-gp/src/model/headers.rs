@@ -143,6 +143,9 @@ pub struct Marker {
     /// GuitarScore addition: the rules the section's lines follow (kept as the song's are).
     #[serde(skip)]
     pub line_rules: LineRules,
+    /// GuitarScore addition: what single views have instead.
+    #[serde(skip)]
+    pub view_line_rules: Vec<(LineView, LineRules)>,
 }
 
 impl Marker {
@@ -158,6 +161,7 @@ impl Default for Marker {
             color: Self::DEFAULT_COLOR,
             letter: None,
             line_rules: LineRules::default(),
+            view_line_rules: Vec::new(),
         }
     }
 }

@@ -26,6 +26,7 @@ fn section(
         bars,
         even_grid,
         start,
+        last: LastLine::Auto,
     }
 }
 
@@ -63,24 +64,67 @@ fn ends(found: &Found) -> Vec<usize> {
 const NEW: SectionStart = SectionStart::Line;
 const FLOWS: SectionStart = SectionStart::FlowsOn;
 
-#[test]
-fn a_number_is_kept_and_a_leftover_has_its_own_line() {
-    let found = lines(&[section(0, Some(4), false, NEW)], &[10.0; 9], &[]);
-    assert_eq!(ends(&found), [4, 8, 9]);
-    assert_eq!(found.0[0].stretch, 2.5);
-    assert_eq!(found.0[2].stretch, 1.0, "the leftover is not stretched");
-    assert!(found.1.is_empty());
-    // The last line is no leftover when it has all its bars.
-    let found = lines(&[section(0, Some(4), false, NEW)], &[10.0; 4], &[]);
-    assert_eq!(found.0[0].stretch, 2.5);
+/// Four bars per line with what becomes of the leftover.
+fn four(even_grid: bool, last: LastLine, widths: &[f32]) -> Found {
+    let rules = ArrangedSection {
+        last,
+        ..section(0, Some(4), even_grid, NEW)
+    };
+    lines(&[rules], widths, &[])
 }
 
 #[test]
-fn automatic_lines_take_a_single_leftover() {
-    // Three fit, squeezed a little; the seventh bar joins the second line.
-    let found = lines(&[section(0, None, false, NEW)], &[40.0; 7], &[]);
-    assert_eq!(ends(&found), [3, 7]);
-    assert!(found.0[1].stretch >= 0.0);
+fn up_to_half_a_line_left_over_joins_the_line_before() {
+    for even in [false, true] {
+        for (bars, expected) in [
+            (4, vec![4]),
+            (8, vec![4, 8]),
+            (9, vec![4, 9]),
+            (10, vec![4, 10]),
+            (11, vec![4, 8, 11]),
+            (3, vec![3]),
+        ] {
+            let found = four(even, LastLine::Auto, &vec![10.0; bars]);
+            assert_eq!(ends(&found), expected, "even {even}");
+            assert!(found.1.is_empty());
+            // Every line is filled.
+            for plan in &found.0 {
+                let factor = 10.0 / plan.measures.len() as f32;
+                assert!((plan.stretch - factor).abs() < 1e-4, "{plan:?}");
+            }
+        }
+        // The notes of five bars of 48 need 120: filled lines of four and one.
+        let found = four(even, LastLine::Auto, &[48.0; 9]);
+        assert_eq!(ends(&found), [4, 8, 9]);
+        assert!((found.0[2].stretch - 100.0 / 48.0).abs() < 1e-4);
+    }
+}
+
+#[test]
+fn the_last_line_can_be_chosen() {
+    for even in [false, true] {
+        let ends_of = |last, width| ends(&four(even, last, &[width; 9]));
+        assert_eq!(ends_of(LastLine::Stretch, 10.0), [4, 8, 9]);
+        assert_eq!(ends_of(LastLine::Short, 10.0), [4, 8, 9]);
+        assert_eq!(ends_of(LastLine::Join, 48.0), [4, 9]);
+        let short = four(even, LastLine::Short, &[10.0; 9]);
+        let kept = if even { 2.5 } else { 1.0 };
+        assert!((short.0[2].stretch - kept).abs() < 1e-4);
+        // Crowded, and it says so.
+        assert!(!four(even, LastLine::Join, &[48.0; 9]).1.is_empty());
+        assert_eq!(ends(&four(even, LastLine::Join, &[10.0; 11])), [4, 11]);
+    }
+}
+
+#[test]
+fn automatic_lines_leave_no_single_bar() {
+    // Five fit, squeezed a little; the eleventh bar joins the second line.
+    let found = lines(&[section(0, None, false, NEW)], &[25.0; 7], &[]);
+    let sizes = ends(&found);
+    assert!(
+        found.0.iter().all(|plan| plan.measures.len() >= 2),
+        "{sizes:?}"
+    );
     // Not where its notes would be crowded.
     let found = lines(&[section(0, None, false, NEW)], &[110.0; 3], &[]);
     assert_eq!(ends(&found), [1, 2, 3]);
@@ -96,7 +140,7 @@ fn every_section_follows_its_own_rules() {
     ];
     // Another number starts a line though it should flow on; the same one flows on.
     let found = lines(&sections, &[10.0; 16], &[]);
-    assert_eq!(ends(&found), [4, 6, 9, 12, 13, 16]);
+    assert_eq!(ends(&found), [6, 9, 13, 16]);
 }
 
 #[test]
@@ -125,7 +169,7 @@ fn a_long_rest_has_its_own_line_and_a_short_one_half_its_places() {
     widths[21..23].fill(0.0);
     let rests = [(2, 16), (20, 3)];
     let found = lines(&[section(0, Some(4), false, NEW)], &widths, &rests);
-    assert_eq!(ends(&found), [2, 18, 23, 24]);
+    assert_eq!(ends(&found), [2, 18, 24]);
     assert_eq!(found.0[1].stretch, 10.0, "over the whole line");
 }
 
@@ -142,13 +186,15 @@ fn an_even_grid_has_equal_bars_on_every_line() {
             } else {
                 own.tightest + (own.stretchable - own.tightest) * factor
             };
-            assert!((wide - 25.0).abs() < 1e-4, "bar {at}: {wide}");
+            // The two left over would be crowded above, and halve their line.
+            let expected = if at < 4 { 25.0 } else { 50.0 };
+            assert!((wide - expected).abs() < 1e-4, "bar {at}: {wide}");
         }
     }
     // Only the bar that is too dense for its place is named.
     let found = lines(
         &[section(0, Some(4), true, FLOWS)],
-        &[10.0, 60.0, 10.0],
+        &[10.0, 60.0, 10.0, 10.0],
         &[],
     );
     assert_eq!(found.1.len(), 1);

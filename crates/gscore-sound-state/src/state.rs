@@ -26,7 +26,7 @@ use gscore_play::{Humanize, RecordedKit, StringKind, TrackEngine};
 use serde::{Deserialize, Serialize};
 
 use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting, DrumPart, default_drum_room};
-use crate::lines::{LinesState, clear_lines};
+use crate::lines::LinesState;
 use crate::moved::{MovedState, PutBack, apply_moved, clear_moved};
 use crate::playback::{MidiOutRoute, TrackDrumPart};
 use crate::settings::{ChorusBus, CompressorBus, PresetTone, ReverbBus};
@@ -1138,7 +1138,7 @@ pub fn with_state_applied(mut song: Song) -> Song {
     let _ = song.set_media_state(None);
     let _ = song.set_score_views(&[]);
     clear_moved(&mut song);
-    clear_lines(&mut song);
+    song.clear_line_rules();
     if let Ok(Some(state)) = SongState::of_song(&song) {
         state.apply_to_song(&mut song);
     }
