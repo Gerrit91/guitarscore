@@ -13327,3 +13327,17 @@ means when the tab is edited later.
   barline when the song goes on after them.
 - "Layout of this section…" in a bar's menu, on the section's name and in the command palette opens
   the views and layouts at that section's row.
+
+## 2026-12-29 — Transposing in the key, tones heard on hover, transparent images, arrow keys in design mode
+
+- `transpose_passage` moves the notes of a passage by semitones or by steps of the key's scale, with
+  the chord names and diagrams or without. Notes do not land beyond the neck's frets any more, and a
+  trill's other note moves too.
+- A tone under the pointer (`tone_hover.rs`): a second copy of the song gets the row chosen by the
+  code a click runs, and only playback is given it. No undo step, nothing to save, and nothing on
+  the screen changes. Not while A/B compares.
+- Export: "Transparent PNG images", also in the command palette.
+- Design mode: a click selects a sign, a handle or one end of a line; the arrow keys move it by a
+  point, with Shift by ten. Presses less than a second apart are one undo step. The line's reset has
+  the back arrow of the layout window; its plus and minus are drawn, so they stand in the middle.
+  The tile's triangles point down, as on the page.

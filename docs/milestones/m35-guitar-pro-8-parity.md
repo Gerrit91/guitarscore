@@ -22,12 +22,11 @@ The first four are described for another agent in `m35-handoff-small-topics.md`.
 - [x] **Selection edges to drag**: a selection made longer or shorter by its ends, by beats or by
   whole bars, as it was selected.
 - [x] **PNG of a selection**: the selected bars alone, cropped, with their bar numbers.
-- [ ] **Transparent images**: the command line has them
-  (`gscore-cli render --transparent --dpi N`), the app not.
-- [ ] **Sounds previewed on hover while playing**: a preset heard before it is chosen. Small to
-  medium.
-- [ ] **Transposing by interval or scale degree**: a third up within the key; chord names move too.
-  Medium; we transpose by semitones.
+- [x] **Transparent images**: a switch in the Export menu for the PNG images, as
+  `gscore-cli render --transparent` does it.
+- [x] **Sounds previewed on hover while playing**: tones, programs and drum kits, in every list.
+- [x] **Transposing by interval or scale degree**: a third up within the key, of a selection too;
+  chord names and diagrams move along.
 
 ## 2. Waits for files from Guitar Pro 8
 

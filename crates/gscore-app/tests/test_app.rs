@@ -262,6 +262,33 @@ fn svg_export_is_in_the_file_menu_and_the_command_palette() {
 }
 
 #[test]
+fn transparent_images_are_a_switch_in_the_export_menu_and_the_palette() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    assert!(!harness.state().settings().transparent_images);
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Export").click();
+    harness.run();
+    harness.get_by_label("Transparent PNG images").click();
+    harness.run();
+    assert!(harness.state().settings().transparent_images);
+    for _ in 0..2 {
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+    }
+    harness.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::P,
+    );
+    harness.run();
+    harness.event(egui::Event::Text("transparent png".into()));
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert!(!harness.state().settings().transparent_images);
+}
+
+#[test]
 fn the_blink_on_the_beat_switch_is_kept_and_in_the_palette() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     assert!(harness.state().settings().blink_on_beat);
@@ -1191,6 +1218,87 @@ fn the_design_mode_moves_marks_by_hand() {
         .click();
     harness.run();
     assert!(moved(&harness).is_empty());
+}
+
+#[test]
+fn the_arrow_keys_move_what_is_selected_in_the_design_mode() {
+    let mut harness = wide_app_with(Some(testdata("basic/ornaments.gp5")));
+    harness.state_mut().view_mut().design_mode = true;
+    harness.run();
+    let track = gscore_model::TrackIndex::new(0);
+    let staff = gscore_model::StaffIndex::new(0);
+    let bar = gscore_model::MeasureIndex::new(0);
+    let song = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().song().clone()
+    };
+    let moved = |harness: &Harness<'static, GuitarScoreApp>| {
+        song(harness).staff_moved_marks(track, staff).len()
+    };
+    let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().editor().cursor()
+    };
+    let at = |harness: &Harness<'static, GuitarScoreApp>, label: &str| {
+        let mark = harness.get_all_by_label_contains(label).next();
+        mark.expect("a mark").rect().center()
+    };
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, pos: egui::Pos2| {
+        harness.drag_at(pos);
+        harness.step();
+        harness.drop_at(pos);
+        harness.run();
+    };
+    let letter = "H or P of beat";
+    let (start, before) = (at(&harness, letter), cursor(&harness));
+    click(&mut harness, start);
+    for _ in 0..3 {
+        harness.key_press(egui::Key::ArrowRight);
+        harness.step();
+    }
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowUp);
+    harness.run();
+    let off = at(&harness, letter) - start;
+    assert!((off - egui::vec2(3.0, -10.0)).length() < 0.6, "{off:?}");
+    assert_eq!(cursor(&harness), before, "the score's cursor stays");
+    // Pressed one after the other they are one step.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(moved(&harness), 0);
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run();
+    assert_eq!(moved(&harness), 1);
+    // One end of a slur alone.
+    let (first, last) = ("Start: Slur of beat", "End: Slur of beat");
+    let (from, to) = (at(&harness, first), at(&harness, last));
+    click(&mut harness, to);
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowUp);
+    harness.run();
+    assert!((at(&harness, first) - from).length() < 0.5);
+    let off = at(&harness, last) - to;
+    assert!((off - egui::vec2(0.0, -10.0)).length() < 0.6, "{off:?}");
+    // A barline goes sideways, by the least there is at least.
+    let line = at(&harness, "Barline of measure 1");
+    click(&mut harness, line);
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run();
+    assert!((song(&harness).measure_scale(track, staff, bar) - 1.0).abs() < 1e-6);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run();
+    assert!(song(&harness).measure_scale(track, staff, bar) > 1.005);
+    // After Escape, or without the mode, the keys are the cursor's.
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run();
+    assert_ne!(cursor(&harness), before);
+    let here = at(&harness, letter);
+    click(&mut harness, here);
+    harness.state_mut().view_mut().design_mode = false;
+    harness.run();
+    let (places, before) = (moved(&harness), cursor(&harness));
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run();
+    assert_eq!(moved(&harness), places);
+    assert_ne!(cursor(&harness), before);
 }
 
 #[test]
@@ -5518,6 +5626,51 @@ fn the_palm_mute_and_fingering_fretboards_turn_with_the_left_handed_setting() {
         harness.key_press(egui::Key::Escape);
         harness.run();
     }
+}
+
+#[test]
+fn the_transpose_window_moves_the_selected_bars_in_the_key() {
+    let mut harness = wide_app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    let pitches = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<i32> {
+        let song = harness.state().document().unwrap().song();
+        let track = song.track(gscore_model::TrackIndex::new(0)).unwrap();
+        let tuning = track.tuning().unwrap().unwrap();
+        let measure = track.measure(gscore_model::MeasureIndex::new(0)).unwrap();
+        let voice = measure.voices().next().unwrap();
+        let notes = voice
+            .beats()
+            .flat_map(|beat| beat.notes().collect::<Vec<_>>());
+        notes
+            .map(|note| {
+                let string = usize::from(note.string().unwrap().get()) - 1;
+                i32::from(tuning[string].pitch.get()) + i32::from(note.fret().unwrap().get())
+            })
+            .collect()
+    };
+    let before = pitches(&harness);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("Transpose…").click();
+    harness.run();
+    harness.get_by_label("Transpose in the key").click();
+    harness.run();
+    for _ in 0..2 {
+        harness.get_by_label("A step higher").click();
+        harness.run();
+    }
+    harness.get_by_label("Apply the transposition").click();
+    harness.run();
+    let after = pitches(&harness);
+    assert_eq!(after.len(), before.len());
+    let moved: Vec<i32> = before.iter().zip(&after).map(|(a, b)| b - a).collect();
+    assert!(moved.iter().all(|by| matches!(by, 3 | 4)), "{moved:?}");
+    assert!(moved.contains(&3) && moved.contains(&4), "{moved:?}");
+    // One undo step.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(pitches(&harness), before);
 }
 
 #[test]

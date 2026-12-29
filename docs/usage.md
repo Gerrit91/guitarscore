@@ -50,6 +50,20 @@ has the overview.
 | F3 | Mixer in the bottom panel (again for the measure grid) |
 | F8 / Shift+F8 | In a diff tab: next / previous changed bar (the header shows the keys from the keymap) |
 
+## Design mode
+
+Ctrl+Alt+D, or the tile in the edit panel's Staff group, shows what can be moved on the page: thin
+frames around the signs, and handles over the beats and barlines. Drag one, or click it and use the
+arrow keys: a pixel at a time, ten with Shift. Beats and barlines only go sideways, a bar's width by
+at least one percent. Escape or a click elsewhere gives the keys back to the cursor. The back arrow
+beside a line resets that line; a right-click on a changed sign resets only that one.
+
+## Hearing a tone before choosing it
+
+While the song plays, rest the pointer on a tone preset, a General MIDI program or a drum kit in any
+of the lists: the track plays with it after a moment, and with its own sound again when the pointer
+leaves. Only a click changes the song.
+
 ## Transposing
 
 The toolbar's transposition (the tuning fork, the number and the small −/+ pair beside the
@@ -72,6 +86,13 @@ re-fingered onto the strings, so the tablature shows the new pitches; a note tha
 the strings (below the lowest open string, above the highest fret) stops that edit unchanged,
 with the reason in the window. **Only the sound** does what the toolbar's fork does: the song
 plays higher or lower while everything written stays as it is.
+
+**Transpose by** counts semitones or, with **In the key**, steps of the key's scale: a third up in
+G major makes B of G and C of A. A note outside the scale stays as far beside it. With bars or beats
+selected the window moves **Only the selection**; a right-click on the selection opens it too. In
+the key and in a selection only the fingerings can change, because a track has one tuning and one
+pitch. **Move the chords too** takes the chord names and diagrams along. In the command palette:
+`transpose third up`, `transpose -2`; in `gscore-cli edit`: `transpose_passage`.
 
 ### Transposing instruments and concert tone
 
@@ -817,6 +838,9 @@ File › Export › Images (PNG) writes the same pages as images with 300 dots p
 when there are several (`song-1.png`, `song-2.png`). File › Export › Images (SVG) writes them
 as SVG documents, one per page (`song-1.svg`, `song-2.svg`), with each page's size in millimetres. Their signs and letters are
 outlines, so they need no fonts.
+
+With **Transparent PNG images** in the same menu, the PNG images (these and the selected bars) have
+no paper behind the notes, to lay them over a video or a page of another color.
 
 File › Export › Selected bars (PNG), or **Save selected bars as image…** in the score's right-click
 menu, writes only the selected bars as one image: cropped, without the title, with their bar numbers.

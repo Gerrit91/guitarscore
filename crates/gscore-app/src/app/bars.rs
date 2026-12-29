@@ -182,6 +182,7 @@ impl GuitarScoreApp {
                         .is_some_and(|tab| tab.document.editor().selection().is_some());
                     let mut stems = false;
                     let mut share = false;
+                    let mut transparent = self.settings.transparent_images;
                     ui.add_enabled_ui(has_document, |ui| {
                         paged_menu::submenu(ui, "Export", |ui| {
                             use crate::export::ExportFormat;
@@ -217,6 +218,12 @@ impl GuitarScoreApp {
                                 }
                             }
                             ui.separator();
+                            ui.checkbox(&mut transparent, "Transparent PNG images")
+                                .on_hover_text(
+                                    "The PNG images have a transparent background, to lay them \
+                                     over a video or a page of another color",
+                                );
+                            ui.separator();
                             if ui
                                 .button("Share Link…")
                                 .on_hover_text(
@@ -247,6 +254,10 @@ impl GuitarScoreApp {
                         }
                         });
                     });
+                    if transparent != self.settings.transparent_images {
+                        self.settings.transparent_images = transparent;
+                        self.save_settings();
+                    }
                     if stems {
                         self.ask_export_stems(ui.ctx());
                     }

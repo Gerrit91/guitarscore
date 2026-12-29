@@ -81,6 +81,7 @@ pub(super) enum Window {
     Metronome,
     CountIn,
     BlinkOnBeat,
+    TransparentImages,
     Loop,
     ReturnOnStop,
     ChordList,
@@ -175,6 +176,7 @@ const WINDOWS: &[Window] = &[
     Window::Metronome,
     Window::CountIn,
     Window::BlinkOnBeat,
+    Window::TransparentImages,
     Window::Loop,
     Window::ReturnOnStop,
     Window::ChordList,
@@ -307,6 +309,9 @@ impl Window {
             Window::Metronome => ("Metronome on or off", "click toggle"),
             Window::CountIn => ("Count-in", "toggle on off lead in"),
             Window::BlinkOnBeat => ("Blink on the beat", "metronome icon flash pulse visual"),
+            Window::TransparentImages => {
+                ("Transparent PNG images", "export background paper picture")
+            }
             Window::Loop => ("Loop selection", "repeat practice toggle on off"),
             Window::ReturnOnStop => ("Return on Stop", "toggle cursor back start"),
             Window::ChordList => (
@@ -424,7 +429,9 @@ impl Window {
             | Window::ImportTuxGuitar
             | Window::OpenLink => Icon::Import,
             Window::SaveTemplate => Icon::Save,
-            Window::ShareLink | Window::Stems | Window::Export(_) => Icon::Export,
+            Window::ShareLink | Window::Stems | Window::Export(_) | Window::TransparentImages => {
+                Icon::Export
+            }
             Window::Compare => Icon::Swap,
             Window::LinkAudio | Window::SyncStrip => Icon::Waveform,
             Window::LinkVideo | Window::Video | Window::UnlinkVideo => Icon::Video,
@@ -516,6 +523,7 @@ impl Window {
             | Window::OpenLink
             | Window::ShareLink
             | Window::Export(_)
+            | Window::TransparentImages
             | Window::Stems
             | Window::SaveTemplate
             | Window::Compare
@@ -574,6 +582,7 @@ impl GuitarScoreApp {
             Window::Tuner
             | Window::ReturnOnStop
             | Window::BlinkOnBeat
+            | Window::TransparentImages
             | Window::SpeedTrainer
             | Window::Notifications
             | Window::Theme(_)
@@ -717,6 +726,7 @@ impl GuitarScoreApp {
             Window::Metronome => Some(self.playback.metronome()),
             Window::CountIn => Some(self.playback.count_in()),
             Window::BlinkOnBeat => Some(self.settings.blink_on_beat),
+            Window::TransparentImages => Some(self.settings.transparent_images),
             Window::Loop => Some(self.playback.loop_selection()),
             Window::PageBreak => self.page_break_here().map(|(on, _)| on),
             Window::ReturnOnStop => Some(self.settings.return_on_stop),
@@ -848,6 +858,10 @@ impl GuitarScoreApp {
             Window::CountIn => self.set_count_in(!on),
             Window::BlinkOnBeat => {
                 self.settings.blink_on_beat = !on;
+                self.save_settings();
+            }
+            Window::TransparentImages => {
+                self.settings.transparent_images = !on;
                 self.save_settings();
             }
             Window::Loop => self.set_loop_selection(!on),
@@ -997,6 +1011,9 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
         "palm_mute" | "set_palm_mutes" => &[("Palm mute many notes…", Open(Window::PalmMutes))],
         "let_ring" | "set_let_rings" => &[("Let many notes ring…", Open(Window::LetRing))],
         "fix_bars" => &[("Open the window to fill bars…", Open(Window::BarLengths))],
+        "transpose" | "transpose_passage" => {
+            &[("Open the transpose window…", Open(Window::Transpose))]
+        }
         "frets" | "refinger" => &[("Open the fingering window…", Open(Window::Fingering))],
         "repeat" | "set_repeat" => &[
             (

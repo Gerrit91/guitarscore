@@ -499,6 +499,8 @@ pub struct Settings {
     pub count_in_loops: bool,
     /// Whether the metronome (during a count-in: the count-in) icon brightens on the beat.
     pub blink_on_beat: bool,
+    /// Whether exported images (PNG) have no paper behind the notes.
+    pub transparent_images: bool,
     /// Playback speed relative to the written tempo (0.25 to 1.5).
     pub playback_speed: f32,
     /// Whether the speed trainer raises the speed after every few loop passes.
@@ -673,6 +675,7 @@ impl Default for Settings {
             count_in_bars: 1,
             count_in_loops: false,
             blink_on_beat: true,
+            transparent_images: false,
             playback_speed: 1.0,
             speed_trainer_enabled: false,
             speed_trainer_every: 2,

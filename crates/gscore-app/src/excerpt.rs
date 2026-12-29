@@ -73,7 +73,7 @@ pub(crate) fn bars_png(
         &gscore_layout::Theme::LIGHT,
         options.staff_space_mm,
         gscore_layout::PNG_DPI,
-        false,
+        score.transparent,
         &gscore_layout::PdfFonts::with_music(score.music),
     )
     .map_err(|error| error.to_string())
@@ -153,6 +153,7 @@ mod tests {
                 .with_page_setup(&song.page_setup())
                 .on_pages(),
             music: MusicFontChoice::Bravura,
+            transparent: false,
         };
         let one = size(&bars_png(&song, &score(vec![0]), (4, 4)).unwrap());
         let two = size(&bars_png(&song, &score(vec![0]), (4, 5)).unwrap());
@@ -164,5 +165,14 @@ mod tests {
         // Never wider than the paper, 210 mm at 300 dots per inch.
         assert!(many.0 <= 2481, "{many:?}");
         assert!(bars_png(&song, &score(vec![0]), (39, 40)).is_err());
+        // Without the paper it is another picture of the same size.
+        let paper = bars_png(&song, &score(vec![0]), (4, 4)).unwrap();
+        let clear = PrintedScore {
+            transparent: true,
+            ..score(vec![0])
+        };
+        let clear = bars_png(&song, &clear, (4, 4)).unwrap();
+        assert_eq!(size(&clear), one);
+        assert_ne!(clear, paper);
     }
 }

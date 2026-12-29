@@ -892,6 +892,7 @@ impl GuitarScoreApp {
             tracks,
             options,
             music: self.view.music_font,
+            transparent: self.settings.transparent_images,
         }
     }
 

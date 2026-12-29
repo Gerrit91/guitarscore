@@ -1984,6 +1984,8 @@ pub(crate) struct PrintedScore {
     pub(crate) tracks: Vec<usize>,
     pub(crate) options: gscore_layout::LayoutOptions,
     pub(crate) music: gscore_layout::MusicFontChoice,
+    /// Images have no paper behind the notes; a PDF or paper takes no notice.
+    pub(crate) transparent: bool,
 }
 
 /// Which pages are printed, and how many share a side of paper.
@@ -2099,7 +2101,7 @@ fn export_png(song: &Song, score: &PrintedScore, path: &std::path::Path) -> Resu
             &gscore_layout::Theme::LIGHT,
             score.options.staff_space_mm,
             gscore_layout::PNG_DPI,
-            false,
+            score.transparent,
             &fonts,
         )
         .map_err(|e| e.to_string())?;
@@ -2800,6 +2802,7 @@ mod tests {
             tracks: tracks.to_vec(),
             options: options.clone(),
             music: gscore_layout::MusicFontChoice::Bravura,
+            transparent: false,
         };
         let message = export_pdf(&song, &score(&[0]), &path).unwrap();
         assert!(message.contains("pages"), "{message}");
@@ -2827,6 +2830,7 @@ mod tests {
                 .with_page_setup(&song.page_setup())
                 .on_pages(),
             music: gscore_layout::MusicFontChoice::Bravura,
+            transparent: false,
         };
         let short = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 1).unwrap();
         let _ = export_png(&short, &score(&short), &dir.join("short.png")).unwrap();
@@ -2854,6 +2858,7 @@ mod tests {
                 .with_page_setup(&song.page_setup())
                 .on_pages(),
             music: gscore_layout::MusicFontChoice::Bravura,
+            transparent: false,
         };
         let long = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 200).unwrap();
         let path = dir.join("long.svg");
