@@ -447,6 +447,8 @@ impl GuitarScoreApp {
             .view
             .theme
             .palette(self.applied_theme.is_some_and(|(_, dark)| dark));
+        // The design mode keeps its own two colors, whatever voice the cursor is in.
+        let design_theme = theme;
         let own_theme = voices
             .then(|| super::voices::theme(theme, cursor.voice, document.song().multi_voice()));
         let theme = own_theme.as_ref().unwrap_or(theme);
@@ -968,7 +970,7 @@ impl GuitarScoreApp {
                         &point_to_screen,
                         ui.clip_rect(),
                         zoom,
-                        theme,
+                        design_theme,
                         &design,
                         &mut tab.design,
                         &mut design_drag,

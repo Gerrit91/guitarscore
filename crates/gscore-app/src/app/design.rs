@@ -24,6 +24,14 @@ const SNAP: f32 = 8.0;
 /// How much one press of `+` or `-` widens or narrows a bar, as a share of its width.
 const WIDTH_STEP: f32 = 0.1;
 
+/// The color of everything changed by hand: a mark's frame, a beat's and a barline's handle.
+/// What stands where the layout puts it is in the theme's blue.
+const CHANGED: Color32 = Color32::from_rgb(232, 130, 20);
+
+/// The menu entry and the tooltip of what was moved by hand.
+const RESET_PLACE: &str = "Reset to its usual place";
+const PUT_BACK_HINT: &str = "Double-click or right-click to put it back";
+
 /// What the design mode keeps between frames: the drag in progress.
 #[derive(Debug, Default)]
 pub(super) struct DesignState {
@@ -122,6 +130,71 @@ impl Overlay<'_> {
         };
         scale * 100.0
     }
+
+    /// Whether the design mode moved the column of `handle` or changed its bar's width.
+    fn is_changed(&self, handle: Handle, place: &MeasurePlace) -> bool {
+        match handle {
+            Handle::Barline(measure) => (self.percent_of(measure) - 100.0).abs() > 0.5,
+            Handle::Column(at) => !self.moved_beats(at, place).is_empty(),
+        }
+    }
+
+    /// The moved beats of the column `at` stands for: the layout moves all that start there
+    /// together.
+    fn moved_beats(&self, at: BeatPosition, place: &MeasurePlace) -> Vec<BeatPosition> {
+        let own = |beat: &&gscore_layout::BeatPlace| (beat.voice, beat.beat) == (at.voice, at.beat);
+        let Some(column) = place.beats.iter().find(own).map(|beat| beat.x) else {
+            return Vec::new();
+        };
+        let beats = place
+            .beats
+            .iter()
+            .filter(|beat| (beat.x - column).abs() < 0.01);
+        beats
+            .map(|beat| BeatPosition {
+                voice: beat.voice,
+                beat: beat.beat,
+                ..at
+            })
+            .filter(|&at| {
+                self.song
+                    .beat(at)
+                    .is_some_and(|beat| beat.spacing().is_some())
+            })
+            .collect()
+    }
+
+    /// The commands that put what `handle` changed back where the layout has it.
+    fn handle_reset(&self, handle: Handle, place: &MeasurePlace) -> Vec<Command> {
+        match handle {
+            Handle::Column(at) => {
+                let beats = self.moved_beats(at, place).into_iter();
+                beats
+                    .map(|at| Command::SetBeatSpacing { at, offset: None })
+                    .collect()
+            }
+            Handle::Barline(measure) => {
+                let staff = self.song.staff(self.track, self.staff);
+                let own = staff
+                    .and_then(|staff| staff.measure(measure))
+                    .and_then(|measure| measure.display_scale());
+                let widths = [
+                    self.song.song_measure_scale(measure).map(|_| None),
+                    self.scope.filter(|_| own.is_some()).map(Some),
+                ];
+                widths
+                    .into_iter()
+                    .flatten()
+                    .map(|track| Command::SetMeasureScale {
+                        track,
+                        staff: self.staff,
+                        measure,
+                        percent: None,
+                    })
+                    .collect()
+            }
+        }
+    }
 }
 
 /// Draws the design mode over the page and turns the pointer's gestures into `commands`,
@@ -215,6 +288,8 @@ pub(super) fn overlay(
                 response
                     .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
                 let hot = active || response.hovered();
+                let changed = design.is_changed(handle, measure);
+                let own_color = if changed { CHANGED } else { handle_color };
                 if response.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                 }
@@ -223,7 +298,7 @@ pub(super) fn overlay(
                     &[Pos2::new(screen_x, top - 8.0), Pos2::new(screen_x, bottom)],
                     Stroke::new(
                         if hot { 1.5 } else { 1.0 },
-                        if hot { handle_color } else { guide },
+                        if hot || changed { own_color } else { guide },
                     ),
                     3.0,
                     3.0,
@@ -231,7 +306,7 @@ pub(super) fn overlay(
                 let at = Pos2::new(screen_x, top - HANDLE_RISE * scale);
                 painter.add(egui::Shape::convex_polygon(
                     vec![at + Vec2::new(-5.0, -7.0), at + Vec2::new(5.0, -7.0), at],
-                    handle_color,
+                    own_color,
                     Stroke::NONE,
                 ));
 
@@ -262,6 +337,24 @@ pub(super) fn overlay(
                 }
                 if response.drag_stopped() {
                     state.drag = None;
+                }
+                if changed {
+                    if response.double_clicked() {
+                        commands.extend(design.handle_reset(handle, measure));
+                    }
+                    let reset = match handle {
+                        Handle::Column(_) => RESET_PLACE,
+                        Handle::Barline(_) => "Reset to its usual width",
+                    };
+                    response.context_menu(|ui| {
+                        if ui.button(reset).clicked() {
+                            commands.extend(design.handle_reset(handle, measure));
+                            ui.close();
+                        }
+                    });
+                    if !active {
+                        response.on_hover_text(PUT_BACK_HINT);
+                    }
                 }
             }
         }
@@ -379,9 +472,7 @@ pub(super) fn overlay(
 
 /// How far around a mark the pointer still takes it, and its frame is drawn, in points.
 const MARK_PAD: f32 = 3.0;
-/// The frame of a mark with a place of its own: red, as Guitar Pro 8 marks what was changed,
-/// and unlike the cursor's color in every theme.
-const MOVED: Color32 = Color32::from_rgb(220, 62, 62);
+
 /// How far around the end of a slur or a line the pointer takes that end, and the size of its
 /// dot, in points.
 const END_GRAB: f32 = 6.0;
@@ -389,7 +480,7 @@ const END_DOT: f32 = 3.0;
 
 /// The marks that can be moved, each in a thin frame (a stronger one under the pointer):
 /// dragging moves it, within its reach, and a double-click puts it back. One with a place of
-/// its own is red. The ends of a slur or a line show as dots under the pointer, and
+/// its own is orange. The ends of a slur or a line show as dots under the pointer, and
 /// are dragged on their own.
 #[allow(clippy::too_many_arguments)]
 fn marks(
@@ -430,7 +521,7 @@ fn marks(
             at.measure.get().saturating_add(1)
         );
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
-        let ink = if movable.moved { MOVED } else { usual_ink };
+        let ink = if movable.moved { CHANGED } else { usual_ink };
         if movable.moved {
             painter.rect_filled(rect, 2.0, ink.gamma_multiply(0.18));
         }
@@ -525,14 +616,14 @@ fn marks(
                 commands.push(put_back(movable));
             }
             taken.context_menu(|ui| {
-                if ui.button("Reset to its usual place").clicked() {
+                if ui.button(RESET_PLACE).clicked() {
                     commands.push(put_back(movable));
                     ui.close();
                 }
             });
         }
         if movable.moved && !active {
-            response.on_hover_text("Double-click or right-click to put it back");
+            response.on_hover_text(PUT_BACK_HINT);
         }
     }
 }
@@ -852,6 +943,60 @@ mod tests {
         assert!(drag_command(&design, &state, Handle::Column(column(2)), 11.0).is_none());
         state.drag = None;
         assert!(drag_command(&design, &state, Handle::Column(column(1)), 11.0).is_none());
+    }
+
+    #[test]
+    fn moved_beats_and_bars_with_a_width_of_their_own_are_told_apart() {
+        let mut song = test_song();
+        let place = MeasurePlace {
+            measure: MeasureIndex::new(0),
+            system: 0,
+            left: 0.0,
+            right: 20.0,
+            content: 2.0,
+            beats: (0_u8..4)
+                .map(|beat| gscore_layout::BeatPlace {
+                    voice: gscore_model::VoiceIndex::new(0),
+                    beat: gscore_model::BeatIndex::new(beat.into()),
+                    x: 2.0 + 4.0 * f32::from(beat),
+                })
+                .collect(),
+        };
+        let barline = Handle::Barline(place.measure);
+        let changed = |song: &Song| {
+            let design = overlay(song);
+            let handles = (0..4).map(|beat| Handle::Column(column(beat)));
+            let handles = handles.chain([barline]);
+            let changed = handles.map(|handle| design.is_changed(handle, &place));
+            changed.collect::<Vec<bool>>()
+        };
+        assert_eq!(changed(&song), [false; 5]);
+        let _ = song.set_beat_spacing(column(1), Some(0.5)).unwrap();
+        assert_eq!(changed(&song), [false, true, false, false, false]);
+        let _ = song
+            .set_measure_scale(ScaleScope::Song, place.measure, Some(1.3))
+            .unwrap();
+        let own = ScaleScope::Staff {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(0),
+        };
+        let _ = song
+            .set_measure_scale(own, place.measure, Some(1.2))
+            .unwrap();
+        assert_eq!(changed(&song), [false, true, false, false, true]);
+        // Each is put back alone.
+        let mut editor = gscore_edit::TabEditor::new(song, TrackIndex::new(0));
+        for (handle, left) in [
+            (
+                Handle::Column(column(1)),
+                [false, false, false, false, true],
+            ),
+            (barline, [false; 5]),
+        ] {
+            let commands = overlay(editor.song()).handle_reset(handle, &place);
+            editor.execute_command(Command::Batch { commands }).unwrap();
+            assert_eq!(changed(editor.song()), left);
+        }
     }
 
     #[test]

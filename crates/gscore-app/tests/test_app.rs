@@ -1220,6 +1220,59 @@ fn a_barline_dragged_in_the_design_mode_widens_the_bar() {
             gscore_model::MeasureIndex::new(0),
         );
     assert!(scale > 1.05, "the drag widened the bar: {scale}");
+    // A right click on a handle that changed something offers to put it back; on another not.
+    let menu = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str, entry: &str| {
+        let pos = harness.get_by_label(label).rect().center();
+        harness.hover_at(pos);
+        harness.run();
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+        harness.run();
+        let there = harness.query_by_label(entry).map(|entry| entry.click());
+        harness.run();
+        there.is_some()
+    };
+    let song = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().song().clone()
+    };
+    let (bar, width) = ("Barline of measure 1", "Reset to its usual width");
+    assert!(menu(&mut harness, bar, width));
+    let first = gscore_model::MeasureIndex::new(0);
+    let staff = gscore_model::StaffIndex::new(0);
+    let track = gscore_model::TrackIndex::new(0);
+    let scale = song(&harness).measure_scale(track, staff, first);
+    assert!((scale - 1.0).abs() < 1e-6, "{scale}");
+    // A dragged beat too.
+    let (beat, place) = ("Move beat 2 of measure 1", "Reset to its usual place");
+    assert!(!menu(&mut harness, beat, place));
+    let from = harness.get_by_label(beat).rect().center();
+    harness.drag_at(from);
+    harness.step();
+    for _ in 0..2 {
+        harness.hover_at(from + egui::vec2(12.0, 0.0));
+        harness.step();
+    }
+    harness.drop_at(from + egui::vec2(12.0, 0.0));
+    harness.run();
+    let at = gscore_model::BeatPosition {
+        track,
+        staff,
+        measure: first,
+        voice: gscore_model::VoiceIndex::new(0),
+        beat: gscore_model::BeatIndex::new(1),
+    };
+    let spacing =
+        |harness: &Harness<'static, GuitarScoreApp>| song(harness).beat(at).unwrap().spacing();
+    assert!(spacing(&harness).is_some());
+    assert!(menu(&mut harness, beat, place));
+    assert_eq!(spacing(&harness), None);
 }
 
 #[test]

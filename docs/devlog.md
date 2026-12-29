@@ -13104,6 +13104,8 @@ batch so one undo restores the selection's marks.
   staves shown the mark stands at its usual place and can be given one more; moving it or putting
   it back never touches its places for other staves. (A place that followed its staff line into
   the other views was tried first, and ran into those brackets.)
+- Everything changed by hand is orange: marks, the handles of moved beats and of bars with a width
+  of their own. The rest is blue, whatever color the cursor's voice has.
 - Across a mark can go anywhere in its own bar, up and down six spaces beyond its staves.
 - A slur and a "P.M." or "let ring" line are one mark with two ends (`MarkEnds`, measured from
   where the ends would be on the moved mark). A slur keeps its form when an end moves: its control
