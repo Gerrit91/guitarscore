@@ -77,6 +77,10 @@
             }
           } else if (message.type === "loaded") {
             step("soundfont");
+            // A damaged optional kit must leave the synthesizer usable.
+            node.port.postMessage({ type: "drum-kit", kit: "muldjord", bytes: new ArrayBuffer(0) });
+          } else if (message.type === "drum-kit-error" && message.kit === "muldjord") {
+            step("kit fallback");
             // A clean electric guitar, middle C.
             node.port.postMessage({ type: "midi", status: 0xc0, data1: 27, data2: 0 });
             node.port.postMessage({ type: "midi", status: 0x90, data1: 60, data2: 100 });

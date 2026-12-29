@@ -16,6 +16,7 @@
 //                                             and what it does now ("" when done)
 //   {type: "loaded"}                          the SoundFont is loaded: playback can sound
 //   {type: "drum-kit", kit}                  that kit is read: its tracks play with it
+//   {type: "drum-kit-error", kit, message}   keep playing with the SoundFont
 //   {type: "status", position, state, time, rate, from, passes}
 //                                             every few blocks while playing, and in the
 //                                             first block after a play, seek, stop or loop:
@@ -43,7 +44,7 @@ class GuitarScoreSynth extends AudioWorkletProcessor {
     super();
     this.synth = null;
     this.pending = [];
-    this.kits = false;
+    this.kits = [];
     this.left = new Float32Array(128);
     this.right = new Float32Array(128);
     this.blocks = 0;
@@ -82,8 +83,12 @@ class GuitarScoreSynth extends AudioWorkletProcessor {
           this.port.postMessage({ type: "loaded" });
           break;
         case "drum-kit":
-          this.kits = true;
-          this.synth.load_drum_kit(message.kit, new Uint8Array(message.bytes));
+          try {
+            this.synth.load_drum_kit(message.kit, new Uint8Array(message.bytes));
+            this.kits.push(message.kit);
+          } catch (error) {
+            this.port.postMessage({ type: "drum-kit-error", kit: message.kit, message: String(error) });
+          }
           break;
         case "sequence":
           this.restart = true;
@@ -160,9 +165,13 @@ class GuitarScoreSynth extends AudioWorkletProcessor {
   readDrumKits() {
     try {
       const kit = this.synth.read_drum_kits();
-      if (kit) this.port.postMessage({ type: "drum-kit", kit });
+      if (kit) {
+        this.kits.shift();
+        this.port.postMessage({ type: "drum-kit", kit });
+      }
     } catch (error) {
-      console.warn(`drum kit: ${error}`);
+      // The decoder consumes the queue in order and removes failed kits.
+      this.port.postMessage({ type: "drum-kit-error", kit: this.kits.shift(), message: String(error) });
     }
   }
 
@@ -191,7 +200,7 @@ class GuitarScoreSynth extends AudioWorkletProcessor {
       this.restart = false;
       this.from = this.synth.position();
     }
-    if (this.kits) this.readDrumKits();
+    if (this.kits.length) this.readDrumKits();
     this.synth.render(left, right);
     const passes = this.synth.loop_passes();
     if (passes !== this.passes) {
