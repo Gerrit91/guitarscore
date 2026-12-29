@@ -380,7 +380,7 @@ impl Song {
         self.edit_headers(|inner| {
             let header = header_mut(inner, measure)?;
             let previous = header.marker.clone();
-            header.marker = if title.is_empty() {
+            let mut marker = if title.is_empty() {
                 None
             } else {
                 Some(GpMarker {
@@ -400,8 +400,24 @@ impl Song {
                         .map_or_else(Vec::new, |marker| marker.hand_lines.clone()),
                 })
             };
-            Ok(Change {
+            // The first line still starts at bar one when its section gains
+            // or loses a name. Move every view's overrides with it.
+            let moved = measure.get() == 0 && marker.is_some() != previous.is_some();
+            let lines = moved.then(|| super::line_rules::rules_before(inner));
+            if moved {
+                if let Some(first) = &mut marker {
+                    first.hand_lines = std::mem::take(&mut inner.hand_lines);
+                } else if let Some(first) = &previous {
+                    inner.hand_lines.clone_from(&first.hand_lines);
+                }
+            }
+            header_mut(inner, measure)?.marker = marker;
+            let section = Change {
                 kind: ChangeKind::Section { measure, previous },
+            };
+            Ok(match lines {
+                Some(lines) => Change::batch(vec![lines, section]),
+                None => section,
             })
         })
     }
