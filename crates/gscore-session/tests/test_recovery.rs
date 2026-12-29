@@ -21,7 +21,7 @@ use gscore_model::{
     BeatIndex, BeatPosition, Fret, MeasureIndex, Song, StringNumber, TrackIndex, VoiceIndex,
     differences,
 };
-use gscore_session::{FoundSession, Journal, discard, find_sessions, recover};
+use gscore_session::{FoundSession, Journal, RecoveryOptions, discard, find_sessions, recover};
 
 /// Set in the child process of the kill test: its recovery directory.
 const CHILD_ENV: &str = "GSCORE_RECOVERY_CHILD";
@@ -554,4 +554,88 @@ fn a_damaged_or_oversized_place_is_ignored() {
     std::fs::remove_file(session.dir.join("place")).unwrap();
     assert_eq!(recover(&session).unwrap().place, None);
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// Files cut, broken and lost at random: what comes back is the song as it was at some
+/// moment, never older than what the whole files still hold.
+#[test]
+fn any_damage_leaves_a_state_the_song_really_had() {
+    let mut state = 1_u64;
+    let mut number = |below: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(state >> 33).unwrap() % below
+    };
+    for round in 0..60 {
+        let root = temp_dir("any-damage");
+        let options = RecoveryOptions {
+            snapshot_every: 1 + number(9),
+            snapshot_interval: Duration::ZERO,
+        };
+        let mut journal = Journal::start_with_options(&root, None, &base_bytes(), options).unwrap();
+        let mut editor = TabEditor::new(base_song(), TrackIndex::new(0));
+        // The song after each number of journal entries.
+        let mut history = vec![editor.song().clone()];
+        let measures = editor.song().measure_count();
+        for i in 0..5 + number(20) {
+            match number(6) {
+                0 if editor.undo_depth() > 0 => drop(editor.undo().unwrap()),
+                1 => drop(editor.redo()),
+                _ => drop(editor.replay(nth_edit(i, measures)).unwrap()),
+            }
+            let applied = editor.take_applied();
+            if !applied.is_empty() {
+                assert_eq!(applied.len(), 1);
+                history.push(editor.song().clone());
+            }
+            journal.record(&applied, editor.song());
+        }
+        let dir = journal.dir().to_path_buf();
+        drop(journal);
+
+        let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
+        let info = std::fs::read_to_string(dir.join("snapshot")).unwrap_or_default();
+        let covered = info.lines().find_map(|line| line.strip_prefix("entries="));
+        let mut snapshot = covered.map(|count| count.parse::<usize>().unwrap());
+        let mut bytes = read("journal");
+        bytes.truncate(number(bytes.len() + 1));
+        std::fs::write(dir.join("journal"), &bytes).unwrap();
+        let entries = bytes.iter().filter(|byte| **byte == b'\n').count();
+        let base = number(3) > 0;
+        if !base && number(2) == 0 {
+            std::fs::remove_file(dir.join("base")).unwrap();
+        } else if !base {
+            std::fs::write(dir.join("base"), b"broken").unwrap();
+        }
+        if snapshot.is_some() && number(3) == 0 {
+            std::fs::write(dir.join("snapshot.gp"), b"broken").unwrap();
+            snapshot = None;
+        }
+        let least = (base.then_some(entries)).max(snapshot);
+        let told = format!(
+            "round {round}: {} of {} entries left, base {base}, snapshot {snapshot:?}",
+            entries,
+            history.len() - 1
+        );
+
+        let found = find_sessions(&root);
+        if let Some(session) = found.first() {
+            match (recover(session), least) {
+                (Ok(recovered), Some(least)) => {
+                    let same = |song: &Song| differences(song, recovered.editor.song()).is_empty();
+                    assert!(
+                        history[least..].iter().any(same),
+                        "{told}: older or unknown"
+                    );
+                }
+                (Ok(_), None) => panic!("{told}: recovered out of nothing"),
+                (Err(error), Some(_)) => panic!("{told}: {error}"),
+                (Err(_), None) => assert!(dir.exists(), "{told}: the folder is gone"),
+            }
+        } else {
+            assert_eq!(least.unwrap_or(0), 0, "{told}: not offered");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

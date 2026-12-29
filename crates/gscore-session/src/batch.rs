@@ -554,6 +554,31 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn a_cancel_while_files_are_searched_for_stops_the_search() {
+        let dir = temp_dir("cancel-search");
+        for index in 0..20 {
+            std::fs::write(dir.join(format!("{index}.gp5")), b"never read").unwrap();
+        }
+        let options = BatchOptions {
+            format: FileFormat::Gp,
+            recursive: true,
+            allow_losses: false,
+        };
+        let asked = std::cell::Cell::new(0);
+        let cancelled = || {
+            asked.set(asked.get() + 1);
+            asked.get() > 5
+        };
+        let output = dir.join("out");
+        let summary = convert_all(&dir, &output, options, |_, _, _| {}, cancelled).unwrap();
+        assert!(summary.cancelled);
+        assert!(summary.total < 20, "searched on: {}", summary.total);
+        assert_eq!((summary.converted, summary.failed), (0, 0));
+        assert!(!output.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_dangling_output_link_is_occupied() {
