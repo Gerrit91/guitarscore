@@ -78,13 +78,31 @@ The one exception made by hand, in design mode: a line gets one bar more or fewe
 its section is counted again. It is kept as "line 2 of the solo has 5 bars", so edits in other
 sections do not touch it. It is orange in design mode, as everything changed by hand, and listed
 below its section in the arranger, where it can be taken away. It applies to the view it was made
-in, as moved marks do, because a track with multi-bar rests has other lines than all tracks
-together.
+in, because a track with multi-bar rests has other lines than all tracks together.
 
-### Tracks
+### Tracks and score views
 
-One set of rules for the song, used in every view. A track can override a section: a solo that is
-dense for the guitar is not for the bass.
+The same song is shown in several ways: one track alone, all tracks together, or a score view
+(the strings, the rhythm section). Today each track has its own line breaks, and everything with
+more than one track shares a second set, so breaks made for all tracks also cut the lines of a
+score view with two.
+
+Proposed, not decided:
+
+- One set of rules for the song, used in every view.
+- **An override belongs to a view**, not only to a track: "Guitar alone", "All tracks" or a score
+  view by its name. A solo that is dense for the guitar is not for the bass, and all tracks
+  together may need fewer bars per line than a part. The window has a choice at its top: *Song*,
+  or *the view shown now*; a row there without a value follows the song's.
+- A track deleted or moved, a view renamed or deleted: the override follows it, as score views
+  follow their tracks. A view whose tracks change keeps its overrides.
+- *Auto* fits the bars to the view's densest track. A multi-bar rest is one only where every
+  track shown rests, so its room is worked out per view.
+- One bar more or fewer on a line belongs to its view as well.
+- Tablature, notation or both make no difference to the rules or the lines set by hand.
+- **Screen views** have no paper: the vertical one fills the window and the horizontal one is a
+  single line, so both leave the rules aside, as they leave line breaks aside today.
+- Printing and PDF use the rules of the view that is printed.
 
 ### What goes
 
@@ -105,7 +123,8 @@ has no page breaks and no rules per section.
   guessed or changed until the arranger is used. It then replaces them, in one undo step.
 - **Saving.** We write both: the rules, for GuitarScore, and the lines they lead to in Guitar
   Pro's own fields. Guitar Pro should then show the same lines, for the full score and for every
-  track.
+  track. `ScoreSystemsLayout` gets the lines of the tracks Guitar Pro shows together (the eye in
+  its track list). Score views have no field there; their rules are ours alone.
 - **Where the rules are kept**: to be decided, in attributes as our page breaks are now or in our
   part of the notes as moved marks are. They have to survive a save in Guitar Pro if at all
   possible.
@@ -129,7 +148,7 @@ how it counts a multi-bar rest in `SystemsLayout`; and what it leaves of our rul
 3. [ ] The window with the live score, and a warning on crowded rows. First version to try.
 4. [ ] Guitar Pro's own fields written from the rules, and changes made there noticed.
 5. [ ] One bar more or fewer on a line, in design mode.
-6. [ ] Overrides per track.
+6. [ ] Overrides per view: a track alone, all tracks, a score view.
 7. [ ] The bars per line window and the break commands taken out of the menus.
 
 Squeezing a line below its natural width was built for *Prevent line break* and can be used again
