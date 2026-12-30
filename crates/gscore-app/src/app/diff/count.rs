@@ -1,13 +1,14 @@
 //! The GitHub-style "+N −M" counts of a diff: every line that explains a change counts,
 //! an added line +1, a removed line −1 and a changed line −1 and +1 (as GitHub counts a
 //! modified line). In an inserted bar every line is an addition, in a removed bar a
-//! removal. The lines are the ones the Changes panel lists.
+//! removal. Every changed beat and note
+//! counts, also where the Changes panel tells several in one line.
 
 use egui::{Color32, RichText};
 use gscore_model::diff::{BarPair, TrackDiff};
 use gscore_sound_state::diff::{BlockChange, BlockChangeKind, TrackSoundDiff};
 
-use super::bar::{LineKind, change_lines};
+use super::bar::{LineKind, change_kinds};
 use super::entries::{ChangeEntry, entries};
 use super::{BarStatus, DiffTab, pair_measures};
 
@@ -138,8 +139,8 @@ pub(super) fn bar(diff: &DiffTab, column: usize) -> LineCount {
             continue;
         }
         if let Some(bar) = diff.track_bar_diff(index, old, new) {
-            for line in change_lines(bar) {
-                count.add(in_bar(status, line.kind));
+            for kind in change_kinds(bar) {
+                count.add(in_bar(status, kind));
             }
         }
     }

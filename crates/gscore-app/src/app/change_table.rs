@@ -47,6 +47,66 @@ pub(in crate::app) fn header(ui: &mut egui::Ui, (kind, what, right): (&str, &str
     );
 }
 
+/// The fold arrow around `centre`: down when `open`, else to the right.
+pub(in crate::app) fn arrow(centre: egui::Pos2, open: bool, color: Color32) -> egui::Shape {
+    let points = if open {
+        [(-4.0, -2.0), (4.0, -2.0), (0.0, 3.0)]
+    } else {
+        [(-2.0, -4.0), (3.0, 0.0), (-2.0, 4.0)]
+    };
+    let points = points.map(|(x, y)| centre + vec2(x, y)).to_vec();
+    egui::Shape::convex_polygon(points, color, Stroke::NONE)
+}
+
+/// The title of a group of `count` rows, which a click opens and closes.
+pub(in crate::app) fn group(
+    ui: &mut egui::Ui,
+    title: &str,
+    count: usize,
+    open: bool,
+) -> egui::Response {
+    let tokens = style::tokens(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+    response.widget_info(|| {
+        let label = format!("{title} ({count})");
+        egui::WidgetInfo::selected(egui::Role::Button, true, open, label)
+    });
+    let painter = ui.painter_at(rect);
+    let fill = if response.hovered() {
+        tokens.control_hover
+    } else {
+        tokens.control
+    };
+    painter.rect_filled(rect.shrink2(vec2(0.0, 1.0)), 3.0, fill);
+    let y = rect.center().y;
+    painter.add(arrow(
+        pos2(rect.left() + INDENT / 2.0, y),
+        open,
+        tokens.text_weak,
+    ));
+    let drawn = painter.text(
+        pos2(rect.left() + INDENT, y),
+        Align2::LEFT_CENTER,
+        title,
+        FontId::proportional(13.0),
+        tokens.text,
+    );
+    painter.text(
+        pos2(drawn.right() + 6.0, y),
+        Align2::LEFT_CENTER,
+        count,
+        FontId::proportional(12.0),
+        tokens.text_weak,
+    );
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(if open {
+            "Close the group"
+        } else {
+            "Open the group"
+        })
+}
+
 /// One row: number `index` (odd rows striped), chosen or not, its `kind`, its `what`
 /// (shortened to fit) and the `right` words (right to left, the last first). `label` is
 /// what screen readers read. The caller handles its clicks.

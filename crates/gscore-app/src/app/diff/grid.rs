@@ -188,9 +188,9 @@ fn measures(pair: BarPair) -> (Option<usize>, Option<usize>) {
     pair_measures(pair)
 }
 
-/// The status of `row` in aligned bar `column`, or `None` when this side has no bar
+/// The status of `row` in the aligned bar `pair`, or `None` when this side has no bar
 /// (a gap).
-fn cell_status(diff: &DiffTab, row: &Row, column: usize, pair: BarPair) -> Option<BarStatus> {
+fn cell_status(diff: &DiffTab, row: &Row, pair: BarPair) -> Option<BarStatus> {
     let (old, new) = measures(pair);
     match row.side {
         Side::Old => old?,
@@ -206,9 +206,8 @@ fn cell_status(diff: &DiffTab, row: &Row, column: usize, pair: BarPair) -> Optio
             BarPair::Inserted { .. } => Some(BarStatus::Inserted),
             BarPair::Removed { .. } => Some(BarStatus::Removed),
             BarPair::Changed { .. } => {
-                if diff.track_bar_diff(row.track_diff, old, new).is_some()
-                    || diff.header_changed(column)
-                {
+                // A section or a tempo is every track's: the ruler's mark alone shows it.
+                if diff.track_bar_diff(row.track_diff, old, new).is_some() {
                     Some(BarStatus::Changed)
                 } else {
                     Some(BarStatus::Same)
@@ -406,7 +405,7 @@ pub(super) fn show(
                     pos2(left + 1.5, top + 1.5),
                     vec2((mw - 3.0).max(1.0), ROW_HEIGHT - 3.0),
                 );
-                match cell_status(diff, row, column, pair) {
+                match cell_status(diff, row, pair) {
                     Some(status) => {
                         let color = status_color(status, row.side, row.color, tokens.grid);
                         if cell_has_notes(row, column, old_song, new_song, diff) {
@@ -645,7 +644,7 @@ pub(super) fn show(
                 node.set_role(egui::Role::Button);
             });
             if response.on_hover_text(&row.detail).clicked() {
-                actions.push(DiffAction::SelectTrack(row.track_diff));
+                actions.push(DiffAction::ShowTrack(row.track_diff));
             }
         }
     });
