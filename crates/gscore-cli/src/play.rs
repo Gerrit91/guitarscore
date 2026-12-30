@@ -153,6 +153,50 @@ pub(crate) fn export_wav(
     Ok(out)
 }
 
+/// How stems are written, as in the app's window for them.
+#[derive(Debug, Clone, clap::Args)]
+pub(crate) struct StemOptions {
+    /// The stems' sample rate: 44100, 48000, 88200 or 96000
+    #[arg(long, value_name = "HZ", default_value_t = gscore_audio::WAV_SAMPLE_RATE, requires = "stems", conflicts_with = "output")]
+    sample_rate: u32,
+    /// The stems' bits per sample: 16, 24 or 32 (floating point)
+    #[arg(
+        long,
+        value_name = "BITS",
+        default_value_t = 16,
+        requires = "stems",
+        conflicts_with = "output"
+    )]
+    bit_depth: u16,
+    /// Write the stems with one channel; the tracks' pan is left out
+    #[arg(long, requires = "stems", conflicts_with = "output")]
+    mono: bool,
+    /// Leave the mixer's volume and pan out of the stems
+    #[arg(long, requires = "stems", conflicts_with = "output")]
+    no_mixer: bool,
+    /// What the stems are called, with {song}, {track} and {number}
+    #[arg(long, value_name = "PATTERN", default_value = gscore_audio::STEM_PATTERN, requires = "stems", conflicts_with = "output")]
+    names: String,
+}
+
+impl StemOptions {
+    fn format(&self) -> Result<gscore_audio::WavFormat, CliError> {
+        if !gscore_audio::SAMPLE_RATES.contains(&self.sample_rate) {
+            return Err(CliError::Usage(
+                "--sample-rate must be 44100, 48000, 88200 or 96000\n".to_owned(),
+            ));
+        }
+        let mut depths = gscore_audio::WavDepth::ALL.into_iter();
+        let depth = depths.find(|depth| depth.bits() == self.bit_depth);
+        let depth = depth
+            .ok_or_else(|| CliError::Usage("--bit-depth must be 16, 24 or 32\n".to_owned()))?;
+        Ok(gscore_audio::WavFormat {
+            depth,
+            mono: self.mono,
+        })
+    }
+}
+
 /// Writes one WAV per track of the song into `folder` (stems, for mixing elsewhere).
 pub(crate) fn export_stems(
     input: &Path,
@@ -160,7 +204,9 @@ pub(crate) fn export_stems(
     tracks: &[usize],
     soundfont: Option<PathBuf>,
     modelled: bool,
+    options: &StemOptions,
 ) -> Result<String, CliError> {
+    let format = options.format()?;
     let soundfont = soundfont.or_else(find_soundfont).ok_or_else(|| {
         CliError::Failed(
             "no SoundFont found; pass --soundfont <file.sf2> or set GSCORE_SOUNDFONT\n".to_owned(),
@@ -188,13 +234,26 @@ pub(crate) fn export_stems(
             .map(|track| track.name().to_owned())
             .collect::<Vec<_>>(),
     );
-    let chosen: Vec<(usize, &String)> = names
+    let (chosen, names): (Vec<usize>, Vec<String>) = names
         .iter()
         .enumerate()
         .filter(|(track, _)| tracks.is_empty() || tracks.contains(&track.saturating_add(1)))
-        .collect();
+        .map(|(track, name)| {
+            let name = gscore_audio::StemName {
+                song: &base,
+                track: name,
+                number: track.saturating_add(1),
+            };
+            (track, name.with(&options.names))
+        })
+        .unzip();
+    let names = gscore_audio::distinct_file_names(&names);
+    let (volume, pan) = (
+        options.no_mixer.then_some(127),
+        (options.no_mixer || options.mono).then_some(64),
+    );
     gscore_audio::side_by_side(chosen.len(), |index| {
-        let Some(&(track, name)) = chosen.get(index) else {
+        let (Some(&track), Some(name)) = (chosen.get(index), names.get(index)) else {
             return Ok(());
         };
         // One track alone, as the mix plays it (its fader, pan and sends).
@@ -208,12 +267,22 @@ pub(crate) fn export_stems(
         if modelled {
             sequence = sequence.with_modelled_guitars();
         }
-        let path = folder.join(format!("{base} - {name}.wav"));
+        let sequence = sequence.with_faders_at(volume, pan);
+        let path = folder.join(format!("{name}.wav"));
         let file = std::fs::File::create(&path)
             .map_err(|e| CliError::Failed(format!("cannot write {}: {e}", path.display())))?;
         let mut writer = std::io::BufWriter::new(file);
-        gscore_audio::write_wav(&mut writer, &sequence, &bank)
-            .map_err(|e| CliError::Failed(e.to_string()))?;
+        gscore_audio::write_wav_watched(
+            &mut writer,
+            &sequence,
+            &bank,
+            options.sample_rate,
+            &gscore_audio::RenderChoices::plain(&gscore_audio::BusChoices::default()),
+            gscore_audio::StemPart::Tracks,
+            format,
+            &mut |_| std::ops::ControlFlow::Continue(()),
+        )
+        .map_err(|e| CliError::Failed(e.to_string()))?;
         Ok(())
     })?;
     Ok(format!(

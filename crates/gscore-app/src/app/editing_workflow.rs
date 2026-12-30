@@ -525,7 +525,6 @@ fn command_windows_all_close_with_escape() {
                 | Window::ImportMusicXml
                 | Window::ImportTuxGuitar
                 | Window::Export(_)
-                | Window::Stems
                 | Window::Compare
                 | Window::LinkAudio
                 | Window::Updates

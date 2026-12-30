@@ -8,19 +8,23 @@ use gscore_model::{MASTER_UNITY, MasterMix, TrackIndex};
 
 use super::lane::{LaneKind, LaneOwner};
 use super::rows::TrackRow;
-use super::{GridAction, GridView, ROW_HEIGHT, RULER_HEIGHT, mixer};
+use super::{GridAction, GridView, NearSections, ROW_HEIGHT, RULER_HEIGHT, mixer};
 use crate::app::icons::{self, Icon};
 use crate::app::media::MediaState;
 use crate::app::style;
 
-/// The header cell: the "Tracks" title, track actions, and mute/solo for all tracks.
+/// The header cell: the track actions, and in the grid view (`near`) the jumps to the sections
+/// beside the bars in view, the sync strip, the video and the zoom. Returns where a jump
+/// scrolls the grid to.
 pub(super) fn header(
     ui: &mut egui::Ui,
     rows: &[TrackRow],
     view: GridView,
+    near: Option<NearSections>,
     keymap: &Keymap,
     actions: &mut Vec<GridAction>,
-) {
+) -> Option<f32> {
+    let mut jump = None;
     let (rect, _) = ui.allocate_exact_size(vec2(view.track_column, RULER_HEIGHT), Sense::hover());
     // The panel's title bar already says "Tracks".
     let shown = view.shown_track;
@@ -183,6 +187,14 @@ pub(super) fn header(
         let zoom_left = rect.right() - 8.0 - zoom_width;
         let video_left = zoom_left - 8.0 - 26.0;
         let strip_left = video_left - 6.0 - 26.0;
+        let jumps = Rect::from_min_size(
+            pos2(strip_left - 10.0 - 54.0, rect.top()),
+            vec2(54.0, rect.height()),
+        );
+        // A narrow track column has no room for them.
+        if let Some(near) = near.filter(|_| jumps.left() > button_at(5.0).right()) {
+            jump = section_jumps(&mut bar, jumps, near);
+        }
         bar.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(Rect::from_min_size(
@@ -317,6 +329,49 @@ pub(super) fn header(
             },
         );
     }
+    jump
+}
+
+/// The two buttons in `rect` that scroll the grid to the section before or after the bars in
+/// view; the cursor stays. Returns where to.
+fn section_jumps(ui: &mut egui::Ui, rect: Rect, near: NearSections) -> Option<f32> {
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let place = egui::UiBuilder::new().max_rect(rect).layout(layout);
+    let jumps = [
+        (
+            Icon::PreviousBar,
+            "Scroll to the previous section",
+            near.previous,
+            "The song's start is in view",
+        ),
+        (
+            Icon::NextBar,
+            "Scroll to the next section",
+            near.next,
+            "No further section to scroll to",
+        ),
+    ];
+    let mut jump = None;
+    ui.scope_builder(place, |ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for (icon, label, to, off) in jumps {
+            let off = if near.any {
+                off
+            } else {
+                "The song has no sections"
+            };
+            ui.add_enabled_ui(to.is_some(), |ui| {
+                let button = icons::toolbar_button(ui, icon, label, label);
+                if button
+                    .on_disabled_hover_text(format!("{label}\n{off}"))
+                    .clicked()
+                {
+                    jump = to;
+                }
+            });
+        }
+    });
+    jump
 }
 
 /// A small mute or solo toggle like a row's; true when clicked.

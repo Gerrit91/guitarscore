@@ -1604,26 +1604,27 @@ impl Tasks {
         })
     }
 
-    /// Writes one WAV per track and one per mixer bus of `song` into `folder`, named
-    /// `<base> - <track>.wav` and `<base> - <bus>.wav`, as `audio` says, in the background.
+    /// Writes the WAV files `plan` names for the song called `base` into `folder`, playing as
+    /// `audio` says, in the background.
     pub(crate) fn export_stems(
         &mut self,
         song: Song,
         base: String,
         folder: PathBuf,
+        plan: crate::stem_plan::StemPlan,
         audio: AudioExport,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = (song, base, folder, audio, ctx);
+            let _ = (song, base, folder, plan, audio, ctx);
             Err("exporting audio is not available in the browser build yet".to_owned())
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let title = format!("Exporting the stems of {base}");
             self.spawn_audio_export(title, ctx, move |progress| {
-                export_stems(&song, &base, &folder, &audio, progress)
+                export_stems(&song, &folder, &plan, &audio, progress)
             })
         }
     }
@@ -2291,14 +2292,14 @@ fn audio_exported(message: String, silent: Vec<String>) -> Event {
 #[cfg(not(target_arch = "wasm32"))]
 fn export_stems(
     song: &Song,
-    base: &str,
     folder: &std::path::Path,
+    plan: &crate::stem_plan::StemPlan,
     audio: &AudioExport,
     progress: &AudioProgress,
 ) -> Event {
     let written = AtomicUsize::new(0);
     let silent = Mutex::new(Vec::new());
-    let result = write_stems(song, base, folder, audio, progress, &written, &silent);
+    let result = write_stems(song, folder, plan, audio, progress, &written, &silent);
     let written = written.into_inner();
     match result {
         Ok(()) => {
@@ -2406,8 +2407,8 @@ impl RenderedSounds {
 #[cfg(not(target_arch = "wasm32"))]
 fn write_stems(
     song: &Song,
-    base: &str,
     folder: &std::path::Path,
+    plan: &crate::stem_plan::StemPlan,
     audio: &AudioExport,
     progress: &AudioProgress,
     written: &AtomicUsize,
@@ -2419,13 +2420,15 @@ fn write_stems(
         .or_else(gscore_audio::find_soundfont)
         .ok_or_else(|| "no SoundFont found; choose one in Settings › Audio I/O".to_owned())?;
     let bank = gscore_audio::SoundBank::open(&soundfont).map_err(|e| e.to_string())?;
-    let rate = audio.sample_rate.unwrap_or(gscore_audio::WAV_SAMPLE_RATE);
-    // Every track goes into its stem, as in the mix and the MIDI export.
+    let rate = plan.sample_rate;
+    let tracks = plan.tracks();
+    // A chosen track plays in its stem even if it is muted. The buses hear the chosen ones
+    // only, so that all the files together are the mix of these tracks.
     let mut song = crate::playback::with_heard_tempo(song).into_owned();
     for index in 0..song.track_count() {
         let track = gscore_model::TrackIndex::new(index);
         let _ = song
-            .set_track_mute(track, false)
+            .set_track_mute(track, !tracks.iter().any(|(chosen, _)| *chosen == index))
             .map_err(|e| e.to_string())?;
         let _ = song
             .set_track_solo(track, false)
@@ -2434,28 +2437,27 @@ fn write_stems(
     std::fs::create_dir_all(folder)
         .map_err(|e| format!("cannot make {}: {e}", folder.display()))?;
 
-    let whole = crate::playback::with_engines(
-        Sequence::new(&song, None).map_err(|e| e.to_string())?,
-        audio.modelled,
-        &audio.engines,
-    );
-    let names = gscore_audio::stem_names(
-        &song
-            .tracks()
-            .map(|track| track.name().to_owned())
-            .collect::<Vec<_>>(),
-    );
-    let [reverb, compressor, chorus] = gscore_audio::BUS_STEM_NAMES;
-    let buses: Vec<&str> = [
-        (reverb, audio.buses.reverb.is_some()),
-        (compressor, audio.buses.compressor.is_some()),
-        (chorus, audio.buses.chorus.is_some()),
-    ]
-    .into_iter()
-    .filter(|(_, used)| *used)
-    .map(|(name, _)| name)
-    .collect();
-    progress.start(buses.len().saturating_add(names.len()));
+    let sequence = |song: &Song, mono: bool| {
+        let (volume, pan) = plan.faders(mono);
+        Ok::<_, String>(
+            crate::playback::with_engines(
+                Sequence::new(song, None).map_err(|e| e.to_string())?,
+                audio.modelled,
+                &audio.engines,
+            )
+            .with_faders_at(volume, pan),
+        )
+    };
+    let whole = sequence(&song, false)?;
+    let used = [
+        audio.buses.reverb.is_some(),
+        audio.buses.compressor.is_some(),
+        audio.buses.chorus.is_some(),
+    ];
+    // A bus switched off since the export was set up has nothing to give.
+    let mut buses = plan.buses();
+    buses.retain(|(bus, _)| used.get(*bus).copied().unwrap_or(false));
+    progress.start(buses.len().saturating_add(tracks.len()));
     // Renders with plugins take turns: each starts its own copies of them, and several copies
     // of a sampled instrument at once could fill the memory.
     let plugins = Mutex::new(());
@@ -2472,20 +2474,21 @@ fn write_stems(
             }
         }
     };
-    let path = |name: &str| folder.join(format!("{base} - {name}.wav"));
+    let path = |name: &str| folder.join(format!("{name}.wav"));
     // The buses first: they hear every track, the longest of the renders. One pass over the
     // tracks does for all of them.
     let first = usize::from(!buses.is_empty());
-    gscore_audio::side_by_side(names.len().saturating_add(first), |job| {
-        let Some(track) = job.checked_sub(first) else {
+    gscore_audio::side_by_side(tracks.len().saturating_add(first), |job| {
+        let Some(place) = job.checked_sub(first) else {
             let sounds = audio.sounds(&whole);
             let _turn = turn(&sounds, &sounds.buses);
             let own: Vec<_> = buses
                 .iter()
-                .map(|name| stem_buses(&sounds.buses, Stem::Bus(name)))
+                .map(|(bus, _)| stem_buses(&sounds.buses, Stem::Bus(*bus)))
                 .collect();
             let choices: Vec<_> = own.iter().map(|own| sounds.choices(own)).collect();
-            let paths: Vec<PathBuf> = buses.iter().map(|name| path(name)).collect();
+            let paths: Vec<PathBuf> = buses.iter().map(|(_, file)| path(&file.name)).collect();
+            let formats: Vec<_> = buses.iter().map(|(_, file)| plan.format(file)).collect();
             write_whole_files(&paths, |writers| {
                 gscore_audio::write_wav_bus_stems(
                     writers,
@@ -2493,6 +2496,7 @@ fn write_stems(
                     &bank,
                     rate,
                     &choices,
+                    &formats,
                     &mut |step| {
                         // They are rendered together, so they are all as far.
                         for file in 0..buses.len() {
@@ -2509,7 +2513,7 @@ fn write_stems(
             written.fetch_add(buses.len(), Ordering::Relaxed);
             return Ok(());
         };
-        let Some(name) = names.get(track) else {
+        let Some(&(track, stem)) = tracks.get(place) else {
             return Ok(());
         };
         let mut track_song = song.clone();
@@ -2519,27 +2523,28 @@ fn write_stems(
                 let _ = track_song.set_track_mute(at, true);
             }
         }
-        let sequence = crate::playback::with_engines(
-            Sequence::new(&track_song, None).map_err(|e| e.to_string())?,
-            audio.modelled,
-            &audio.engines,
-        );
+        let sequence = sequence(&track_song, stem.mono)?;
         let sounds = audio.sounds(&sequence);
-        let own = stem_buses(&sounds.buses, Stem::Track);
+        let kind = if plan.wet {
+            Stem::WetTrack
+        } else {
+            Stem::Track
+        };
+        let own = stem_buses(&sounds.buses, kind);
         let _turn = turn(&sounds, &own);
-        let file = buses.len().saturating_add(track);
-        write_whole_files(&[path(name)], |writers| {
+        let file = buses.len().saturating_add(place);
+        write_whole_files(&[path(&stem.name)], |writers| {
             let Some(writer) = writers.first_mut() else {
                 return Ok(());
             };
-            gscore_audio::write_audio_file(
-                gscore_audio::AudioFileFormat::Wav,
-                writer,
+            gscore_audio::write_wav_watched(
+                *writer,
                 &sequence,
                 &bank,
                 rate,
                 &sounds.choices(&own),
                 gscore_audio::StemPart::Tracks,
+                plan.format(stem),
                 &mut |step| progress.step(file, step),
             )
             .map(|_info| ())
@@ -2553,37 +2558,39 @@ fn write_stems(
 
 /// One file of a stem export.
 #[cfg(not(target_arch = "wasm32"))]
-#[derive(Debug, Clone, Copy)]
-enum Stem<'a> {
-    /// The tracks' sends through one of the mixer's buses (by its stem's name), without the
-    /// dry tracks.
-    Bus(&'a str),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stem {
+    /// The tracks' sends through one of the mixer's buses (by its place in
+    /// [`gscore_audio::BUS_STEM_NAMES`]), without the dry tracks.
+    Bus(usize),
     /// One track's own sound through its chain, fader and pan, without the mixer's buses
     /// (the bus stems carry those) and without the master chain (the mix does).
     Track,
+    /// The same with what the track sends through the buses.
+    WetTrack,
 }
 
 /// What `stem` takes of the mixer's `buses`. The song's loudness gain goes into every stem,
 /// so that they add up to the mix; a track a plugin instrument plays is played by it in its
 /// stem too.
 #[cfg(not(target_arch = "wasm32"))]
-fn stem_buses(buses: &gscore_audio::BusChoices, stem: Stem<'_>) -> gscore_audio::BusChoices {
+fn stem_buses(buses: &gscore_audio::BusChoices, stem: Stem) -> gscore_audio::BusChoices {
     let mut own = gscore_audio::BusChoices {
         loudness_db: buses.loudness_db,
         instruments: buses.instruments.clone(),
         ..gscore_audio::BusChoices::default()
     };
-    if let Stem::Bus(name) = stem {
+    let through = |bus: usize| match stem {
+        Stem::Bus(own) => own == bus,
+        Stem::Track => false,
+        Stem::WetTrack => true,
+    };
+    if stem != Stem::Track {
         own.comp_sends = buses.comp_sends.clone();
-        let [reverb, compressor, _] = gscore_audio::BUS_STEM_NAMES;
-        if name == reverb {
-            own.reverb = buses.reverb.clone();
-        } else if name == compressor {
-            own.compressor = buses.compressor.clone();
-        } else {
-            own.chorus = buses.chorus.clone();
-        }
     }
+    own.reverb = buses.reverb.clone().filter(|_| through(0));
+    own.compressor = buses.compressor.clone().filter(|_| through(1));
+    own.chorus = buses.chorus.clone().filter(|_| through(2));
     own
 }
 
@@ -3058,10 +3065,10 @@ mod tests {
         // Stems: every file counts; cancelled, it says nothing was written.
         let stems = dir.join("stems");
         let done = AudioProgress::default();
-        let event = export_stems(&song, "song", &stems, &audio, &done);
+        let event = export_stems(&song, &stems, &stem_plan(&["song"]), &audio, &done);
         assert!(matches!(event, Event::AudioExported(_)), "{event:?}");
         assert!(done.fraction().is_some_and(|share| share > 0.9));
-        let event = export_stems(&song, "song", &stems, &audio, &cancelled);
+        let event = export_stems(&song, &stems, &stem_plan(&["song"]), &audio, &cancelled);
         assert!(
             matches!(&event, Event::ExportCancelled(text) if text.contains("no file")),
             "{event:?}"
@@ -3072,6 +3079,147 @@ mod tests {
             .filter(|entry| entry.path().extension().is_some_and(|e| e == "part"))
             .count();
         assert_eq!(temp_files, 0, "no temporary file was left behind");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A plan with a stereo 16-bit file for each of the first tracks, called `names`.
+    fn stem_plan(names: &[&str]) -> crate::stem_plan::StemPlan {
+        use crate::stem_plan::{StemFile, StemPlan, StemSource};
+        let files = names.iter().enumerate();
+        StemPlan {
+            files: files
+                .map(|(track, name)| StemFile {
+                    source: StemSource::Track(track),
+                    name: (*name).to_owned(),
+                    mono: false,
+                })
+                .collect(),
+            sample_rate: 44_100,
+            depth: gscore_audio::WavDepth::Int16,
+            wet: false,
+            mixer: true,
+        }
+    }
+
+    /// The channels of a 32-bit float WAV file.
+    fn float_channels(path: &std::path::Path) -> Vec<Vec<f32>> {
+        let bytes = std::fs::read(path).unwrap();
+        let count = usize::from(u16::from_le_bytes([bytes[22], bytes[23]]));
+        let data = bytes.windows(4).position(|w| w == b"data").unwrap() + 8;
+        let samples: Vec<f32> = bytes[data..]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|sample| f32::from_le_bytes(*sample))
+            .collect();
+        (0..count)
+            .map(|of| samples.iter().skip(of).step_by(count).copied().collect())
+            .collect()
+    }
+
+    /// Two tracks, the first quiet, panned hard left and sending into the reverb: what the
+    /// files hold as the plan's switches go through their settings.
+    #[test]
+    fn stems_hold_the_part_of_the_mix_their_plan_asks_for() {
+        use crate::stem_plan::{StemFile, StemSource};
+        use gscore_model::TrackIndex;
+        use gscore_model::testing::{TestNote, song_with_notes_on_tracks};
+        let dir = std::env::temp_dir().join(format!("gscore-stem-plan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let soundfont = dir.join("sine.sf2");
+        std::fs::write(&soundfont, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+        let mut song =
+            song_with_notes_on_tracks(2, &[(4, &[TestNote::new(1, 5)]), (4, &[])]).unwrap();
+        let first = TrackIndex::new(0);
+        let _ = song.set_track_volume(first, 64).unwrap();
+        let _ = song.set_track_pan(first, 0).unwrap();
+        let _ = song.set_track_reverb(first, 127).unwrap();
+        let _ = song.set_track_reverb(TrackIndex::new(1), 0).unwrap();
+        // Muted in the mixer, and chosen all the same.
+        let _ = song.set_track_mute(first, true).unwrap();
+        let mut audio = AudioExport {
+            soundfont: Some(soundfont),
+            ..AudioExport::default()
+        };
+        audio.buses.reverb = Some(gscore_audio::BusChoice {
+            spec: gscore_guitar::ChainSpec {
+                blocks: [
+                    Some(gscore_guitar::BlockKind::Reverb),
+                    None,
+                    None,
+                    None,
+                    None,
+                ],
+            },
+            knobs: gscore_audio::ChainKnobs::default(),
+            level: 127,
+            muted: false,
+        });
+        let mut plan = stem_plan(&["one", "two"]);
+        plan.depth = gscore_audio::WavDepth::Float32;
+        plan.sample_rate = 48_000;
+        plan.files.push(StemFile {
+            source: StemSource::Bus(0),
+            name: "room".to_owned(),
+            mono: false,
+        });
+        let render = |name: &str, plan: &crate::stem_plan::StemPlan| {
+            let folder = dir.join(name);
+            let event = export_stems(&song, &folder, plan, &audio, &AudioProgress::default());
+            assert!(matches!(event, Event::AudioExported(_)), "{event:?}");
+            folder
+        };
+        let peak = |samples: &[f32]| samples.iter().fold(0.0_f32, |most, s| most.max(s.abs()));
+        let sum =
+            |a: &[f32], b: &[f32]| -> Vec<f32> { a.iter().zip(b).map(|(a, b)| a + b).collect() };
+        let far = |a: &[f32], b: &[f32]| {
+            assert_eq!(a.len(), b.len());
+            a.iter()
+                .zip(b)
+                .fold(0.0_f32, |most, (a, b)| most.max((a - b).abs()))
+        };
+
+        // As in the mixer: quiet and at the left. The room has the first track only.
+        let dry = render("dry", &plan);
+        let one = float_channels(&dry.join("one.wav"));
+        let room = float_channels(&dry.join("room.wav"));
+        assert!(peak(&one[0]) > 0.0);
+        assert!(peak(&one[1]) < peak(&one[0]) / 100.0);
+        assert!(peak(&room[0]) > 0.0);
+
+        // Wet, its own room is in its file, and there is none beside it.
+        plan.wet = true;
+        let wet = render("wet", &plan);
+        assert!(!wet.join("room.wav").exists());
+        let both = float_channels(&wet.join("one.wav"));
+        assert!(far(&both[0], &sum(&one[0], &room[0])) < peak(&one[0]) / 50.0);
+        plan.wet = false;
+
+        // Mono comes from the middle: no quieter for having been at the side.
+        plan.files[0].mono = true;
+        let mono = render("mono", &plan);
+        let middle = float_channels(&mono.join("one.wav"));
+        assert_eq!(middle.len(), 1);
+        assert_eq!(float_channels(&mono.join("two.wav")).len(), 2);
+        assert!(peak(&middle[0]) > peak(&one[0]) * 0.6);
+        plan.files[0].mono = false;
+
+        // Without the mixer, both tracks are alike: at full level, in the middle.
+        plan.mixer = false;
+        let full = render("full", &plan);
+        let one_full = float_channels(&full.join("one.wav"));
+        let two_full = float_channels(&full.join("two.wav"));
+        // (64 is a hair to the right of the exact middle.)
+        assert!(far(&one_full[0], &one_full[1]) < peak(&one_full[0]) / 50.0);
+        assert!(far(&one_full[0], &two_full[0]) < peak(&two_full[0]) / 50.0);
+        assert!(peak(&one_full[0]) > peak(&one[0]) * 2.0);
+        plan.mixer = true;
+
+        // Without the first track, nobody is left who sends into the room.
+        plan.files.remove(0);
+        let rest = render("rest", &plan);
+        assert!(!rest.join("one.wav").exists());
+        assert!(peak(&float_channels(&rest.join("room.wav"))[0]) < peak(&room[0]) / 100.0);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3105,7 +3253,7 @@ mod tests {
         let progress = AudioProgress::default();
         let stems = dir.join("stems");
         let named = |event: &Event| matches!(event, Event::AudioExportedWithout(text) if text.contains("Big Bass"));
-        let event = export_stems(&song, "song", &stems, &audio, &progress);
+        let event = export_stems(&song, &stems, &stem_plan(&["song"]), &audio, &progress);
         assert!(named(&event), "{event:?}");
         assert_eq!(std::fs::read_dir(&stems).unwrap().count(), 1);
         let path = dir.join("song.wav");

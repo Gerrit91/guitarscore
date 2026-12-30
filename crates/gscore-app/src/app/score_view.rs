@@ -139,8 +139,6 @@ impl ScoreTracks {
 
 /// The width of the eye's menu.
 const MENU_WIDTH: f32 = 190.0;
-/// The room for a menu row's checkmark, before its text.
-const CHECK_ROOM: f32 = 22.0;
 
 impl super::GuitarScoreApp {
     /// Shows `choice` in the active tab. A view that leaves the cursor's track out takes
@@ -169,80 +167,20 @@ impl super::GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let song = tab.document.song();
-        let current = tab.score;
-        let mut entries = vec![
-            (ScoreTracks::Cursor, "One track".to_owned()),
-            (ScoreTracks::All, "All tracks".to_owned()),
-        ];
-        entries.extend(
-            song.score_views()
-                .into_iter()
-                .enumerate()
-                .map(|(index, view)| (ScoreTracks::View(index), view.name)),
-        );
-        let tip = format!("Score view: {}", current.label(song));
+        let tip = format!("Score view: {}", tab.score.label(tab.document.song()));
         let response =
             super::icons::toolbar_button(ui, super::icons::Icon::Eye, "Score view", &tip);
-        let mut chosen = None;
-        let mut edit = false;
-        let view = &mut self.view;
         egui::Popup::menu(&response)
-            // The switches stay open while ticked; a view chosen closes the menu.
+            // The switches leave the menu open; a view chosen closes it.
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
-                // As wide as its longest name; the rows fill whatever they are given.
-                let font = egui::TextStyle::Button.resolve(ui.style());
-                let longest = entries
-                    .iter()
-                    .map(|(_, name)| {
-                        let ink = egui::Color32::PLACEHOLDER;
-                        let text = ui.painter().layout_no_wrap(name.clone(), font.clone(), ink);
-                        text.size().x + CHECK_ROOM + 8.0
-                    })
-                    .fold(MENU_WIDTH, f32::max);
-                ui.set_width(longest);
-                for (choice, name) in &entries {
-                    if check_row(ui, name, *choice == current).clicked() {
-                        chosen = Some(*choice);
-                        ui.close();
-                    }
-                }
-                ui.separator();
-                if check_row(ui, "Hide empty staves", view.hide_empty_staves)
-                    .on_hover_text(
-                        "With all tracks: leave a track out of a line where it plays nothing \
-                         (each score view has its own choice)",
-                    )
-                    .clicked()
-                {
-                    view.hide_empty_staves = !view.hide_empty_staves;
-                }
-                if check_row(ui, "Multi-bar rests", view.multi_bar_rests)
-                    .on_hover_text(
-                        "Write a run of bars where every shown track rests as one bar with \
-                         the number of bars above it",
-                    )
-                    .clicked()
-                {
-                    view.multi_bar_rests = !view.multi_bar_rests;
-                }
-                ui.separator();
-                if check_row(ui, "Views and layouts…", false).clicked() {
-                    edit = true;
-                    ui.close();
-                }
+                ui.set_min_width(MENU_WIDTH);
+                self.score_view_menu(ui);
             });
-        if let Some(choice) = chosen {
-            self.choose_score_tracks(choice);
-        }
-        if edit {
-            self.open_score_views();
-        }
     }
 
-    /// The View menu's choice of tracks: the cursor's track, all tracks, or one of the
-    /// song's score views; and the dialog that builds the views.
+    /// The View menu's and the eye's choice of tracks: the cursor's track, all tracks, or one of
+    /// the song's score views; and the dialog that builds the views.
     pub(super) fn score_view_menu(&mut self, ui: &mut egui::Ui) {
         let hint = super::toolbar::key_hint(&self.keymap, ActionId::ToggleMultitrack);
         let Some(tab) = self.tabs.get(self.active) else {
@@ -288,6 +226,7 @@ impl super::GuitarScoreApp {
             self.choose_score_tracks(choice);
             ui.close();
         }
+        ui.separator();
         ui.checkbox(&mut self.view.hide_empty_staves, "Hide empty staves")
             .on_hover_text(
                 "With all tracks: leave a track out of a line where it plays nothing (the \
@@ -299,6 +238,7 @@ impl super::GuitarScoreApp {
                 "Write a run of bars where every shown track rests as one bar with the \
                  number of bars above it, as parts are printed",
             );
+        ui.separator();
         if ui
             .button("Views and layouts…")
             .on_hover_text(
@@ -477,44 +417,6 @@ fn beat_onset(
         at = at.checked_add(candidate.duration().ok()?).ok()?;
     }
     Some(at)
-}
-
-/// A menu row with a checkmark column: ticked when `checked`, the text after it.
-fn check_row(ui: &mut egui::Ui, text: &str, checked: bool) -> egui::Response {
-    let height = ui.spacing().interact_size.y;
-    let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width().max(MENU_WIDTH), height),
-        egui::Sense::click(),
-    );
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, checked, text));
-    let visuals = ui.style().interact(&response);
-    if response.hovered() || response.has_focus() {
-        ui.painter().rect_filled(rect, 3.0, visuals.weak_bg_fill);
-    }
-    let ink = visuals.text_color();
-    if checked {
-        let mark = egui::Rect::from_center_size(
-            egui::pos2(rect.left() + CHECK_ROOM / 2.0, rect.center().y),
-            egui::vec2(10.0, 9.0),
-        );
-        let stroke = egui::Stroke::new(1.8, ink);
-        ui.painter().add(egui::Shape::line(
-            vec![
-                egui::pos2(mark.left(), mark.center().y),
-                egui::pos2(mark.left() + mark.width() * 0.4, mark.bottom()),
-                egui::pos2(mark.right(), mark.top()),
-            ],
-            stroke,
-        ));
-    }
-    ui.painter().text(
-        egui::pos2(rect.left() + CHECK_ROOM, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        text,
-        egui::TextStyle::Button.resolve(ui.style()),
-        ink,
-    );
-    response
 }
 
 #[cfg(test)]

@@ -107,3 +107,39 @@ fn the_last_measure_plays_on_its_own() {
         Err(error) => panic!("{error}"),
     }
 }
+
+/// Runs `wav` on the one-track test song with a sine SoundFont.
+fn stems(dir: &std::path::Path, options: &[&str]) -> Result<String, gscore_cli::CliError> {
+    let soundfont = dir.join("sine.sf2");
+    std::fs::write(&soundfont, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    let mut args: Vec<OsString> = vec!["wav".into(), testdata("basic/note_lengths.gp").into()];
+    args.extend(["--soundfont".into(), soundfont.into_os_string()]);
+    args.extend(options.iter().map(Into::into));
+    gscore_cli::run_cli(args)
+}
+
+#[test]
+fn stems_are_written_as_asked() {
+    let dir = std::env::temp_dir().join(format!("gscore-stems-cli-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("out");
+    let folder = out.to_string_lossy().into_owned();
+    let format = ["--sample-rate", "48000", "--bit-depth", "24", "--mono"];
+    let mut options = vec!["--stems", &folder, "--names", "{number} stem"];
+    options.extend(format);
+    stems(&dir, &options).unwrap();
+    let wav = std::fs::read(out.join("01 stem.wav")).unwrap();
+    assert_eq!(wav[22..24], 1_u16.to_le_bytes(), "one channel");
+    assert_eq!(wav[24..28], 48_000_u32.to_le_bytes());
+    assert_eq!(wav[34..36], 24_u16.to_le_bytes());
+
+    // What no stem can be, and options that would do nothing, are refused.
+    for wrong in [["--bit-depth", "20"], ["--sample-rate", "12345"]] {
+        let options = [&["--stems", &folder][..], &wrong].concat();
+        assert!(stems(&dir, &options).is_err(), "{wrong:?}");
+    }
+    let whole = dir.join("whole.wav").to_string_lossy().into_owned();
+    assert!(stems(&dir, &["-o", &whole, "--mono"]).is_err());
+    assert!(!std::path::Path::new(&whole).exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}

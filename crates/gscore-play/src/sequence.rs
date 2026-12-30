@@ -194,6 +194,35 @@ impl Sequence {
         self
     }
 
+    /// This sequence with every track's volume and pan at `volume` and `pan` from start to
+    /// end, whatever the mixer, the master and their automation say (`None`: as they are).
+    /// Dynamics, fades and hairpins stay: they are written in the score.
+    pub fn with_faders_at(mut self, volume: Option<u8>, pan: Option<u8>) -> Self {
+        if volume.is_none() && pan.is_none() {
+            return self;
+        }
+        let performance = Arc::make_mut(&mut self.performance);
+        for track in &mut performance.tracks {
+            let set = |sound: &mut TrackSound| {
+                sound.volume = volume.unwrap_or(sound.volume);
+                sound.pan = pan.unwrap_or(sound.pan);
+            };
+            set(&mut track.sound);
+            track.lanes.iter_mut().for_each(|lane| set(&mut lane.sound));
+            let changes = track.sound_changes.iter_mut();
+            changes.for_each(|change| set(&mut change.sound));
+            if volume.is_some() && pan.is_some() {
+                track.mix_changes.clear();
+            }
+            for change in &mut track.mix_changes {
+                change.volume = volume.unwrap_or(change.volume);
+                change.pan = pan.unwrap_or(change.pan);
+            }
+        }
+        self.refresh_midi();
+        self
+    }
+
     /// Derives the MIDI events and track sounds again from the performance (after its
     /// lanes' engines changed). The SoundFont plays only the notes of its lanes.
     pub fn refresh_midi(&mut self) {

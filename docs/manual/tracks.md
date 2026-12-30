@@ -8,6 +8,8 @@
 | Rename, color, change properties | The pencil beside the track's name |
 | Note who plays it | **Played by** in the same window |
 | Go to a bar | Click it in the grid |
+| Scroll along the song | Wheel over the bar numbers and sections |
+| See the next section | The double arrows above the grid; the cursor stays |
 | Go to another track | `Ctrl+↑` `Ctrl+↓` |
 
 ## Tuning and capo

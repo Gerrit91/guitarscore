@@ -254,6 +254,62 @@ impl SavedTuning {
     }
 }
 
+/// How the stem export writes its files, as it was last set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StemSettings {
+    /// One of [`gscore_audio::SAMPLE_RATES`].
+    pub sample_rate: u32,
+    /// Bits per sample: 16, 24 or 32 (floating point).
+    pub bits: u16,
+    /// Whether the mixer's reverb, chorus and compressor are in the tracks' files instead of
+    /// in files of their own.
+    pub wet: bool,
+    /// Whether the mixer's volume and pan are in the files.
+    pub mixer: bool,
+    /// What the files are called (see [`gscore_audio::STEM_PATTERN_WORDS`]).
+    pub pattern: String,
+}
+
+impl Default for StemSettings {
+    fn default() -> Self {
+        StemSettings {
+            sample_rate: 48_000,
+            bits: gscore_audio::WavDepth::Int24.bits(),
+            wet: false,
+            mixer: true,
+            pattern: gscore_audio::STEM_PATTERN.to_owned(),
+        }
+    }
+}
+
+impl StemSettings {
+    /// The samples' depth.
+    pub fn depth(&self) -> gscore_audio::WavDepth {
+        let mut depths = gscore_audio::WavDepth::ALL.into_iter();
+        depths
+            .find(|depth| depth.bits() == self.bits)
+            .unwrap_or(gscore_audio::WavDepth::Int24)
+    }
+
+    /// The pattern in use: the usual one while the field is empty.
+    pub fn pattern(&self) -> &str {
+        if self.pattern.trim().is_empty() {
+            gscore_audio::STEM_PATTERN
+        } else {
+            &self.pattern
+        }
+    }
+
+    /// Puts values an edited file may have back into range.
+    fn sanitize(&mut self) {
+        if !gscore_audio::SAMPLE_RATES.contains(&self.sample_rate) {
+            self.sample_rate = StemSettings::default().sample_rate;
+        }
+        self.bits = self.depth().bits();
+    }
+}
+
 /// How a MIDI file was imported: opened again, it is proposed to the user, and a tab from
 /// last time comes back so.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -501,6 +557,8 @@ pub struct Settings {
     pub blink_on_beat: bool,
     /// Whether exported images (PNG) have no paper behind the notes.
     pub transparent_images: bool,
+    /// How stems are exported.
+    pub stems: StemSettings,
     /// Playback speed relative to the written tempo (0.25 to 1.5).
     pub playback_speed: f32,
     /// Whether the speed trainer raises the speed after every few loop passes.
@@ -676,6 +734,7 @@ impl Default for Settings {
             count_in_loops: false,
             blink_on_beat: true,
             transparent_images: false,
+            stems: StemSettings::default(),
             playback_speed: 1.0,
             speed_trainer_enabled: false,
             speed_trainer_every: 2,
@@ -935,6 +994,7 @@ impl Settings {
         {
             self.sample_rate = None;
         }
+        self.stems.sanitize();
         if !self.zoom.is_finite() {
             self.zoom = 1.0;
         }

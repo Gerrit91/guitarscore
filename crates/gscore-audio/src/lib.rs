@@ -62,7 +62,9 @@ mod soundfont;
 mod stem_names;
 #[cfg(not(target_arch = "wasm32"))]
 pub use side_by_side::side_by_side;
-pub use stem_names::{BUS_STEM_NAMES, stem_names};
+pub use stem_names::{
+    BUS_STEM_NAMES, STEM_PATTERN, STEM_PATTERN_WORDS, StemName, distinct_file_names, stem_names,
+};
 #[cfg(not(target_arch = "wasm32"))]
 mod output_device;
 #[cfg(not(target_arch = "wasm32"))]
@@ -147,7 +149,8 @@ pub use tuner_web::TunerPlayer;
 pub use wav::write_wav_bus_stems;
 pub use wav::{
     BusChoice, BusChoices, ChainChoice, InstrumentChoice, PartChoice, RenderStep, RoomChoice,
-    StemPart, WAV_SAMPLE_RATE, Watch, WavInfo, write_wav, write_wav_at, write_wav_with,
+    StemPart, WAV_SAMPLE_RATE, Watch, WavDepth, WavFormat, WavInfo, write_wav, write_wav_at,
+    write_wav_watched, write_wav_with,
 };
 
 /// The preset string model of `kind`, before the user turns any knob.

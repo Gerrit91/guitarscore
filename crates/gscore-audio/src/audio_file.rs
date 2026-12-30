@@ -143,6 +143,7 @@ pub fn write_audio_file(
             sample_rate,
             choices,
             part,
+            crate::WavFormat::default(),
             watch,
         );
     };

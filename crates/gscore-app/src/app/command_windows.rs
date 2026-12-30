@@ -284,7 +284,7 @@ impl Window {
                 return (format!("Export {}…", format.label()), "save as render file");
             }
             Window::SaveTemplate => ("Save as template…", "new song tracks sounds"),
-            Window::Stems => ("Export stems (WAV)…", "tracks audio"),
+            Window::Stems => ("Export stems (WAV)…", "tracks audio daw handover mono"),
             Window::Compare => ("Compare with…", "diff merge differences"),
             Window::LinkAudio => ("Link audio…", "recording sync backing track"),
             Window::LinkVideo => ("Link YouTube video…", "sync"),
@@ -827,7 +827,7 @@ impl GuitarScoreApp {
             Window::ShareLink => self.share_link_active(ctx),
             Window::Export(format) => self.ask_export(format, ctx),
             Window::SaveTemplate => self.ask_save_template(),
-            Window::Stems => self.ask_export_stems(ctx),
+            Window::Stems => self.open_stems_window(),
             #[cfg(not(target_arch = "wasm32"))]
             Window::Compare => self.pick_song_to_compare(ctx),
             #[cfg(target_arch = "wasm32")]

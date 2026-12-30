@@ -28,7 +28,9 @@ const PLAYING_ALPHA: f32 = 0.25;
 /// The measure ruler above the tracks: measure numbers with the repeats and alternative
 /// endings, and the sections below them (the master row shows a linked recording). It stays at the top while the tracks scroll under it, and follows
 /// the matrix sideways by `scroll_x`, and is as wide as the measures the matrix shows
-/// (`width`, when known), so it ends where the matrix's vertical scroll bar starts.
+/// (`width`, when known), so it ends where the matrix's vertical scroll bar starts. Returns how
+/// far a wheel over it moves the matrix sideways: it has nothing to scroll up and down, so a
+/// plain wheel does it as well.
 pub(super) fn ruler(
     ui: &mut egui::Ui,
     grid: &GridData,
@@ -36,7 +38,7 @@ pub(super) fn ruler(
     scroll_x: f32,
     width: Option<f32>,
     actions: &mut Vec<GridAction>,
-) {
+) -> f32 {
     let mw = MEASURE_WIDTH * view.zoom;
     // Never wider than the panel, and never as wide as the song: a ruler wider than the
     // window would widen the panel's contents, and the matrix below with them, past its
@@ -194,6 +196,17 @@ pub(super) fn ruler(
             });
         }
     }
+    if !response.contains_pointer() {
+        return 0.0;
+    }
+    let wheel = ui.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta));
+    // A trackpad moves both ways a little: the larger one is meant.
+    let sideways = if wheel.x.abs() >= wheel.y.abs() {
+        wheel.x
+    } else {
+        wheel.y
+    };
+    -sideways
 }
 
 /// The height of the ruler's measure numbers, above the sections' band.

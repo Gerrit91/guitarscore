@@ -177,6 +177,7 @@ fn a_bus_stem_carries_only_what_the_bus_returns() {
             16_000,
             &crate::RenderChoices::plain(buses),
             part,
+            WavFormat::default(),
             &mut |_| ControlFlow::Continue(()),
         )
         .unwrap();
@@ -395,4 +396,84 @@ fn a_bad_sample_rate_is_an_error() {
     let song = testing::song(&[GUITAR_6], 1).unwrap();
     let sequence = Sequence::new(&song, None).unwrap();
     assert!(write_wav_at(Vec::new(), &sequence, &bank, 0).is_err());
+}
+
+/// `frames` written as `format`, and the file's bytes.
+fn wav_of(format: WavFormat, frames: &[(f32, f32)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut file = WavFile::start(&mut out, frames.len() as u64, 48_000, format).unwrap();
+    for &(left, right) in frames {
+        file.put(left, right).unwrap();
+    }
+    file.finish().unwrap();
+    out
+}
+
+#[test]
+fn every_depth_and_channel_count_reads_back_as_it_was_written() {
+    let frames = [(0.5, -0.25), (1.0, 0.0), (-1.0, -1.0)];
+    for depth in WavDepth::ALL {
+        for mono in [false, true] {
+            let bytes = wav_of(WavFormat { depth, mono }, &frames);
+            let what = format!("{depth:?}, mono {mono}");
+            // The outer size counts what follows it, and every chunk ends on an even byte.
+            let size = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+            assert_eq!(size as usize, bytes.len() - 8, "{what}");
+            assert_eq!(bytes.len() % 2, 0, "{what}");
+            let number = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+            let float = depth == WavDepth::Float32;
+            assert_eq!(number(20), if float { 3 } else { 1 }, "{what}");
+            assert_eq!(number(22), if mono { 1 } else { 2 }, "{what}");
+            assert_eq!(number(34), depth.bits(), "{what}");
+            let data = bytes.windows(4).position(|w| w == b"data").unwrap() + 8;
+            let wide = usize::from(depth.bits() / 8);
+            let read = |index: usize| {
+                let at = data + index * wide;
+                let sample = &bytes[at..at + wide];
+                match depth {
+                    WavDepth::Int16 => {
+                        f32::from(i16::from_le_bytes(sample.try_into().unwrap())) / 32_767.0
+                    }
+                    WavDepth::Int24 => {
+                        let whole = i32::from_le_bytes([0, sample[0], sample[1], sample[2]]) >> 8;
+                        whole as f32 / 8_388_607.0
+                    }
+                    WavDepth::Float32 => f32::from_le_bytes(sample.try_into().unwrap()),
+                }
+            };
+            for (index, &(left, right)) in frames.iter().enumerate() {
+                let wanted = if mono {
+                    vec![(left + right) / 2.0]
+                } else {
+                    vec![left, right]
+                };
+                for (channel, wanted) in wanted.iter().enumerate() {
+                    let got = read(index * if mono { 1 } else { 2 } + channel);
+                    assert!((got - wanted).abs() < 1e-4, "{what}: {got} for {wanted}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_floating_point_keeps_what_is_above_full_level() {
+    let loud = [(1.5, f32::NAN)];
+    let bytes = wav_of(
+        WavFormat {
+            depth: WavDepth::Float32,
+            mono: false,
+        },
+        &loud,
+    );
+    assert_eq!(
+        bytes[bytes.len() - 8..bytes.len() - 4],
+        1.5_f32.to_le_bytes()
+    );
+    assert_eq!(bytes[bytes.len() - 4..], 0.0_f32.to_le_bytes());
+    let bytes = wav_of(WavFormat::default(), &loud);
+    assert_eq!(
+        bytes[bytes.len() - 4..bytes.len() - 2],
+        i16::MAX.to_le_bytes()
+    );
 }

@@ -14,10 +14,26 @@
 **Good to know**
 
 - MIDI files do not say which strings were used, so a window asks for instrument and tuning first.
-- **Stems (WAV)…** writes one audio file per track.
 - **Selected bars (PNG)** makes a picture of just those bars.
 - **Tools › Convert files…** converts a whole folder. *(Desktop)*
 - **File › Save as template…** keeps tracks and sounds for new songs. *(Desktop)*
+
+## Stems for another program
+
+**File › Export › Stems (WAV)…** writes one audio file per track, to mix the song in a DAW. All
+files start at the song's beginning, so they line up.
+
+![The window for the stems](../media/manual/stems.png)
+
+| Setting | Does |
+|---|---|
+| Tick | Which files are written |
+| File name | Follows the pattern below, or type a name of its own; the arrow beside it goes back |
+| Channels | Stereo or mono; mono leaves the pan out |
+| Shared effects | **Dry**: reverb, compressor and chorus in files of their own. **Wet**: each track has its share |
+| Mixer | Off: every track at full volume, in the middle |
+
+A track's own amp and effects are always in its file.
 
 ## Share a link
 
