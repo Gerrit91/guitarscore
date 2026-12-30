@@ -29,23 +29,27 @@ impl std::fmt::Debug for AboutWindow {
     }
 }
 
-/// The app icon as a texture, or `None` if the embedded PNG cannot be read.
-fn icon_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+/// An embedded PNG as the texture `name`, or `None` if it cannot be read.
+pub(super) fn png_texture(
+    ctx: &egui::Context,
+    name: &str,
+    bytes: &[u8],
+) -> Option<egui::TextureHandle> {
     #[cfg(not(target_arch = "wasm32"))]
-    let icon = Some(eframe::icon_data::from_png_bytes(crate::APP_ICON).ok()?);
+    let icon = Some(eframe::icon_data::from_png_bytes(bytes).ok()?);
     // eframe's PNG icon reader is native only: the browser reads it with png itself.
     #[cfg(target_arch = "wasm32")]
-    let icon = Some(decode_png(crate::APP_ICON)?);
+    let icon = Some(decode_png(bytes)?);
     let icon = icon?;
     let size = [
         usize::try_from(icon.width).ok()?,
         usize::try_from(icon.height).ok()?,
     ];
     let image = egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
-    Some(ctx.load_texture("app-icon", image, egui::TextureOptions::LINEAR))
+    Some(ctx.load_texture(name, image, egui::TextureOptions::LINEAR))
 }
 
-/// An 8-bit RGBA PNG (the app icon) as icon data; `None` for anything else.
+/// An 8-bit RGBA PNG as icon data; `None` for anything else.
 #[cfg(target_arch = "wasm32")]
 fn decode_png(bytes: &[u8]) -> Option<egui::IconData> {
     let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
@@ -81,7 +85,10 @@ impl GuitarScoreApp {
         let pos = about
             .pos
             .unwrap_or_else(|| style::centered_window_pos(ctx, ABOUT_SIZE));
-        let icon = about.icon.get_or_insert_with(|| icon_texture(ctx)).clone();
+        let icon = about
+            .icon
+            .get_or_insert_with(|| png_texture(ctx, "app-icon", crate::APP_ICON))
+            .clone();
         let soundfont = self.playback.soundfont_name();
         let mut close = false;
         egui::Window::new("About GuitarScore")

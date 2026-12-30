@@ -25,6 +25,25 @@ const TOP_GAP: f32 = 12.0;
 /// Room between the recent songs table's two columns.
 const TABLE_GAP: f32 = 18.0;
 
+/// The size of the logo above the content, in points: half its picture's, without the margin.
+const LOGO_SIZE: egui::Vec2 = egui::vec2(182.0, 58.0);
+/// The part of the logo's picture (376 by 128 pixels) inside its margin of 6 pixels, so the
+/// icon's edge lines up with the text below.
+const LOGO_PART: egui::Rect = egui::Rect {
+    min: egui::pos2(6.0 / 376.0, 6.0 / 128.0),
+    max: egui::pos2(370.0 / 376.0, 122.0 / 128.0),
+};
+
+/// The logo's texture; none if the embedded picture could not be read (the screen then
+/// starts with its heading).
+struct Logo(Option<egui::TextureHandle>);
+
+impl std::fmt::Debug for Logo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Logo").finish_non_exhaustive()
+    }
+}
+
 /// The empty workspace's state between frames.
 #[derive(Debug, Default)]
 pub(super) struct RecentFiles {
@@ -41,6 +60,8 @@ pub(super) struct RecentFiles {
     /// The height the content took last frame, to center it vertically; 0 before the first
     /// measurement.
     content_height: f32,
+    /// The logo, made when the screen first shows.
+    logo: Option<Logo>,
 }
 
 /// What the empty workspace asked the app to do this frame.
@@ -182,6 +203,21 @@ pub(super) fn show(
     actions
 }
 
+/// The logo at the top.
+fn logo(ui: &mut egui::Ui, state: &mut RecentFiles) {
+    let logo = state
+        .logo
+        .get_or_insert_with(|| Logo(super::about::png_texture(ui.ctx(), "logo", crate::LOGO)));
+    if let Some(texture) = &logo.0 {
+        ui.add(
+            egui::Image::new((texture.id(), LOGO_SIZE))
+                .uv(LOGO_PART)
+                .alt_text("GuitarScore logo"),
+        );
+        ui.add_space(24.0);
+    }
+}
+
 /// The empty workspace's content: the way to start, then the recent songs and the preview
 /// side by side.
 fn content(
@@ -193,6 +229,7 @@ fn content(
     actions: &mut RecentActions,
     music: MusicFontChoice,
 ) {
+    logo(ui, state);
     ui.heading("Open a song");
     ui.add_space(4.0);
     ui.label(

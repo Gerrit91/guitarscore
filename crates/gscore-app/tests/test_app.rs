@@ -3039,8 +3039,9 @@ fn the_empty_workspace_centers_its_content_vertically() {
         (tall_top - short_top - 100.0).abs() < 2.0,
         "{short_top} -> {tall_top}"
     );
-    // It does not sit at the top of the view.
-    assert!(short_top > 100.0, "{short_top}");
+    // It does not sit at the top of the view, and starts with the logo.
+    let logo = short.get_by_label("GuitarScore logo").rect();
+    assert!(logo.top() > 100.0 && logo.bottom() < short_top, "{logo:?}");
 }
 
 #[test]
