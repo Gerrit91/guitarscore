@@ -41,6 +41,7 @@ mod song_store;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod startup;
 mod state;
+mod stem_plan;
 mod tasks;
 #[cfg(test)]
 mod test_support;

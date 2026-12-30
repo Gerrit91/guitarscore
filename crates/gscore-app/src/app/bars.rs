@@ -244,8 +244,8 @@ impl GuitarScoreApp {
                             if ui
                             .button("Stems (WAV)…")
                             .on_hover_text(
-                                "One WAV per track (through its chain and fader) and one per mixer \
-                                 bus, into a folder, for mixing elsewhere",
+                                "A file per track, for mixing in another program: choose the \
+                                 tracks, their names and format",
                             )
                             .clicked()
                         {
@@ -259,7 +259,7 @@ impl GuitarScoreApp {
                         self.save_settings();
                     }
                     if stems {
-                        self.ask_export_stems(ui.ctx());
+                        self.open_stems_window();
                     }
                     if let Some(format) = export {
                         self.ask_export(format, ui.ctx());

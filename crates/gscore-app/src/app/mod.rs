@@ -135,6 +135,7 @@ mod spectrum;
 mod spectrum_plot;
 mod staff_pickers;
 mod staff_widgets;
+mod stems_window;
 mod string_kinds;
 mod string_sound;
 mod style;
@@ -353,6 +354,8 @@ pub struct GuitarScoreApp {
     palm_mutes: Option<palm_mutes::PalmMuteWindow>,
     /// The Bar lengths window, while it is open.
     bar_lengths: Option<bar_lengths::BarLengthsWindow>,
+    /// The stem export window, while it is open.
+    stems: Option<stems_window::StemsWindow>,
     /// The Fingering window, while it is open.
     refinger: Option<refinger::FingeringWindow>,
     /// A drum kit's room window, while it is open.
@@ -698,6 +701,7 @@ impl GuitarScoreApp {
             transpose: None,
             palm_mutes: None,
             bar_lengths: None,
+            stems: None,
             refinger: None,
             sound_chain: None,
             sound_automation: None,
@@ -1931,6 +1935,7 @@ impl GuitarScoreApp {
         self.show_print_dialog(&ctx);
         self.show_palm_mutes(&ctx);
         self.show_bar_lengths(&ctx);
+        self.show_stems_window(&ctx);
         self.show_fingering(&ctx);
         self.show_shape_editors(&ctx);
         self.show_staff_dialogs(&ctx);

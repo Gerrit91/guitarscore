@@ -122,6 +122,7 @@ impl GuitarScoreApp {
             || self.new_song_dialog.is_some()
             || self.save_template.is_some()
             || !self.midi_imports.is_empty()
+            || self.stems.is_some()
             || tab.is_some_and(|tab| tab.track_window.is_some())
             || tab.is_some_and(|tab| tab.lane_point.is_some())
             || tab.is_some_and(|tab| tab.song_text.is_some())

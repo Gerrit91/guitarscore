@@ -137,6 +137,9 @@ enum Command {
         /// elsewhere); `--output` is not used then
         #[arg(long, value_name = "DIR", conflicts_with = "output")]
         stems: Option<PathBuf>,
+        /// How the stems are written
+        #[command(flatten)]
+        format: play::StemOptions,
     },
     /// Find where a song's bars lie in a recording of it (the app's automatic sync)
     ///
@@ -758,8 +761,11 @@ where
             soundfont,
             modelled,
             stems,
+            format,
         } => match (stems, output) {
-            (Some(folder), _) => play::export_stems(&file, &folder, &tracks, soundfont, modelled),
+            (Some(folder), _) => {
+                play::export_stems(&file, &folder, &tracks, soundfont, modelled, &format)
+            }
             (None, Some(output)) => play::export_wav(&file, &output, &tracks, soundfont, modelled),
             (None, None) => Err(CliError::Usage(
                 "give --output <file.wav|.flac|.mp3|.ogg|.m4a> or --stems <DIR>\n".to_owned(),

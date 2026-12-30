@@ -138,23 +138,25 @@ pub(super) fn track_rows(
 }
 
 /// The track column's top line: the track actions and the mixer switch. It stays at the
-/// top while the track rows below scroll.
+/// top while the track rows below scroll. Returns where a jump to a section scrolls the grid to.
 pub(super) fn header(
     ui: &mut egui::Ui,
     rows: &[TrackRow],
     view: GridView,
+    near: super::NearSections,
     keymap: &Keymap,
     actions: &mut Vec<GridAction>,
-) {
-    ui.allocate_ui_with_layout(
+) -> Option<f32> {
+    let header = ui.allocate_ui_with_layout(
         vec2(view.track_column, RULER_HEIGHT),
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.spacing_mut().interact_size.y = 16.0;
-            bar::header(ui, rows, view, keymap, actions);
+            bar::header(ui, rows, view, Some(near), keymap, actions)
         },
     );
+    header.inner
 }
 
 /// The track column under it: color, instrument, name and mixer for every track, the

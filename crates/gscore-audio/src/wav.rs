@@ -1,5 +1,6 @@
 //! Writing a sequence as a WAV file: the song rendered offline with a SoundFont, without an
-//! audio device. Samples are written as 16-bit stereo PCM at 44.1 kHz.
+//! audio device. Samples are written as 16-bit stereo PCM at 44.1 kHz unless a [`WavFormat`]
+//! says otherwise (stems for a DAW).
 
 use std::io::Write;
 use std::ops::ControlFlow;
@@ -39,6 +40,52 @@ pub enum RenderStep {
 
 /// Is told each [`RenderStep`]; breaking ends the render with [`PlayError::Cancelled`].
 pub type Watch<'a> = &'a mut dyn FnMut(RenderStep) -> ControlFlow<()>;
+
+/// How a WAV file holds one sample.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WavDepth {
+    /// 16-bit whole numbers, as on a CD.
+    #[default]
+    Int16,
+    /// 24-bit whole numbers, the usual choice for mixing.
+    Int24,
+    /// 32-bit floating point: nothing is cut off above full level.
+    Float32,
+}
+
+impl WavDepth {
+    /// All of them, the smallest first.
+    pub const ALL: [WavDepth; 3] = [WavDepth::Int16, WavDepth::Int24, WavDepth::Float32];
+
+    /// Bits per sample.
+    pub fn bits(self) -> u16 {
+        match self {
+            WavDepth::Int16 => 16,
+            WavDepth::Int24 => 24,
+            WavDepth::Float32 => 32,
+        }
+    }
+}
+
+/// The samples of a WAV file: how deep they are, and one channel or two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WavFormat {
+    /// How one sample is held.
+    pub depth: WavDepth,
+    /// One channel, the average of left and right.
+    pub mono: bool,
+}
+
+impl WavFormat {
+    fn channels(self) -> u16 {
+        if self.mono { 1 } else { 2 }
+    }
+
+    /// Bytes of one frame (a sample of every channel).
+    fn frame_bytes(self) -> u16 {
+        self.channels().saturating_mul(self.depth.bits() / 8)
+    }
+}
 
 /// What `write_wav` wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,24 +216,29 @@ pub fn write_wav_with(
         sample_rate,
         choices,
         StemPart::Tracks,
+        WavFormat::default(),
         &mut |_| ControlFlow::Continue(()),
     )
 }
 
-/// [`write_wav_with`] for the whole mix or a stem (`part`), telling `watch` how far it is.
+/// [`write_wav_with`] for the whole mix or a stem (`part`) in `format`, telling `watch` how
+/// far it is.
 ///
 /// Not generic over the writer: generic code is compiled in the calling crate, which a
 /// debug build does not optimize, and this handles every sample of the song.
-pub(crate) fn write_wav_watched(
+#[allow(clippy::too_many_arguments)]
+pub fn write_wav_watched(
     writer: &mut dyn Write,
     sequence: &Sequence,
     bank: &SoundBank,
     sample_rate: u32,
     choices: &crate::loudness::RenderChoices<'_>,
     part: StemPart,
+    format: WavFormat,
     watch: Watch<'_>,
 ) -> Result<WavInfo, PlayError> {
-    let mut file = WavFile::start(writer, frames_for(sequence, sample_rate)?, sample_rate)?;
+    let frames = frames_for(sequence, sample_rate)?;
+    let mut file = WavFile::start(writer, frames, sample_rate, format)?;
     let written = render_part_with(
         sequence,
         bank,
@@ -205,7 +257,7 @@ pub(crate) fn write_wav_watched(
 }
 
 /// Writes several bus stems ([`StemPart::Buses`]) of `sequence` as WAV files, one to each of
-/// `writers` with the choices at its place. The choices differ only in their buses, so the
+/// `writers` with the choices and the format at its place. The choices differ only in their buses, so the
 /// tracks need computing only once for all of them (where the render can be spread over
 /// cores; otherwise the stems are rendered one after another). `watch` is told how far all
 /// of them are together.
@@ -216,8 +268,10 @@ pub fn write_wav_bus_stems(
     bank: &SoundBank,
     sample_rate: u32,
     choices: &[crate::loudness::RenderChoices<'_>],
+    formats: &[WavFormat],
     watch: Watch<'_>,
 ) -> Result<(), PlayError> {
+    let format = |file: usize| formats.get(file).copied().unwrap_or_default();
     let frames = frames_for(sequence, sample_rate)?;
     let cores = choices.first().and_then(|first| spread(sequence, first));
     let Some(cores) = cores else {
@@ -230,6 +284,7 @@ pub fn write_wav_bus_stems(
                 sample_rate,
                 choices,
                 StemPart::Buses,
+                format(index),
                 &mut |step| match step {
                     RenderStep::Rendering { done, total } => watch(RenderStep::Rendering {
                         done: total.saturating_mul(index as u64).saturating_add(done),
@@ -243,7 +298,8 @@ pub fn write_wav_bus_stems(
     };
     let mut files = writers
         .iter_mut()
-        .map(|writer| WavFile::start(*writer, frames, sample_rate))
+        .enumerate()
+        .map(|(file, writer)| WavFile::start(*writer, frames, sample_rate, format(file)))
         .collect::<Result<Vec<_>, _>>()?;
     render_spread(
         &std::sync::Arc::new(sequence.clone()),
@@ -262,25 +318,41 @@ pub fn write_wav_bus_stems(
 struct WavFile<'a> {
     writer: &'a mut dyn Write,
     bytes: Vec<u8>,
+    format: WavFormat,
+    /// Whether the samples end on an odd byte: a chunk is filled up to an even one.
+    odd: bool,
 }
 
 impl<'a> WavFile<'a> {
     /// Writes the header of a file of `frames` frames.
-    fn start(writer: &'a mut dyn Write, frames: u64, sample_rate: u32) -> Result<Self, PlayError> {
+    fn start(
+        writer: &'a mut dyn Write,
+        frames: u64,
+        sample_rate: u32,
+        format: WavFormat,
+    ) -> Result<Self, PlayError> {
+        // Room for the header before the samples, whose sizes are 32-bit numbers as well.
         let data_bytes = frames
-            .checked_mul(4)
+            .checked_mul(u64::from(format.frame_bytes()))
             .and_then(|bytes| u32::try_from(bytes).ok())
+            .filter(|&bytes| bytes <= u32::MAX - 64)
             .ok_or_else(|| PlayError::Device("the song is too long for a WAV file".to_owned()))?;
-        write_header(writer, sample_rate, data_bytes)?;
+        write_header(writer, sample_rate, data_bytes, format)?;
         Ok(WavFile {
             writer,
-            bytes: Vec::with_capacity(WRITE_BYTES.saturating_add(4)),
+            bytes: Vec::with_capacity(WRITE_BYTES.saturating_add(8)),
+            format,
+            odd: !data_bytes.is_multiple_of(2),
         })
     }
 
     fn put(&mut self, left: f32, right: f32) -> Result<(), PlayError> {
-        self.bytes.extend_from_slice(&sample(left).to_le_bytes());
-        self.bytes.extend_from_slice(&sample(right).to_le_bytes());
+        if self.format.mono {
+            self.sample((left + right) / 2.0);
+        } else {
+            self.sample(left);
+            self.sample(right);
+        }
         if self.bytes.len() >= WRITE_BYTES {
             self.writer.write_all(&self.bytes).map_err(cannot_write)?;
             self.bytes.clear();
@@ -288,7 +360,24 @@ impl<'a> WavFile<'a> {
         Ok(())
     }
 
-    fn finish(self) -> Result<(), PlayError> {
+    fn sample(&mut self, value: f32) {
+        match self.format.depth {
+            WavDepth::Int16 => self.bytes.extend_from_slice(&sample(value).to_le_bytes()),
+            WavDepth::Int24 => {
+                let [low, middle, high, _] = sample_24(value).to_le_bytes();
+                self.bytes.extend_from_slice(&[low, middle, high]);
+            }
+            WavDepth::Float32 => {
+                let value = if value.is_finite() { value } else { 0.0 };
+                self.bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+    }
+
+    fn finish(mut self) -> Result<(), PlayError> {
+        if self.odd {
+            self.bytes.push(0);
+        }
         self.writer
             .write_all(&self.bytes)
             .and_then(|()| self.writer.flush())
@@ -742,37 +831,48 @@ fn write_header(
     writer: &mut dyn Write,
     sample_rate: u32,
     data_bytes: u32,
+    format: WavFormat,
 ) -> Result<(), PlayError> {
-    writer.write_all(b"RIFF").map_err(cannot_write)?;
+    let frame = format.frame_bytes();
+    let float = format.depth == WavDepth::Float32;
+    let mut head = Vec::with_capacity(64);
+    head.extend_from_slice(b"WAVEfmt ");
+    // Anything but plain PCM has an extension (empty here) and says its length in frames.
+    head.extend_from_slice(&if float { 18_u32 } else { 16 }.to_le_bytes());
+    head.extend_from_slice(&if float { 3_u16 } else { 1 }.to_le_bytes());
+    head.extend_from_slice(&format.channels().to_le_bytes());
+    head.extend_from_slice(&sample_rate.to_le_bytes());
+    head.extend_from_slice(&sample_rate.saturating_mul(u32::from(frame)).to_le_bytes());
+    head.extend_from_slice(&frame.to_le_bytes());
+    head.extend_from_slice(&format.depth.bits().to_le_bytes());
+    if float {
+        head.extend_from_slice(&0_u16.to_le_bytes());
+        head.extend_from_slice(b"fact");
+        head.extend_from_slice(&4_u32.to_le_bytes());
+        let frames = data_bytes.checked_div(u32::from(frame)).unwrap_or(0);
+        head.extend_from_slice(&frames.to_le_bytes());
+    }
+    head.extend_from_slice(b"data");
+    head.extend_from_slice(&data_bytes.to_le_bytes());
+    // What follows the size: the rest of the header, the samples and their filling byte.
+    let size = u32::try_from(head.len())
+        .unwrap_or(0)
+        .saturating_add(data_bytes)
+        .saturating_add(data_bytes % 2);
     writer
-        .write_all(&(36_u32.saturating_add(data_bytes)).to_le_bytes())
-        .map_err(cannot_write)?;
-    writer.write_all(b"WAVEfmt ").map_err(cannot_write)?;
-    writer
-        .write_all(&16_u32.to_le_bytes())
-        .map_err(cannot_write)?;
-    writer
-        .write_all(&1_u16.to_le_bytes())
-        .map_err(cannot_write)?; // PCM
-    writer
-        .write_all(&2_u16.to_le_bytes())
-        .map_err(cannot_write)?; // stereo
-    writer
-        .write_all(&sample_rate.to_le_bytes())
-        .map_err(cannot_write)?;
-    writer
-        .write_all(&sample_rate.saturating_mul(4).to_le_bytes())
-        .map_err(cannot_write)?;
-    writer
-        .write_all(&4_u16.to_le_bytes())
-        .map_err(cannot_write)?; // bytes per frame
-    writer
-        .write_all(&16_u16.to_le_bytes())
-        .map_err(cannot_write)?; // bits per sample
-    writer.write_all(b"data").map_err(cannot_write)?;
-    writer
-        .write_all(&data_bytes.to_le_bytes())
+        .write_all(b"RIFF")
+        .and_then(|()| writer.write_all(&size.to_le_bytes()))
+        .and_then(|()| writer.write_all(&head))
         .map_err(cannot_write)
+}
+
+/// A clamped sample as 24-bit PCM in the lower three bytes; NaN and infinities are silence.
+fn sample_24(value: f32) -> i32 {
+    if value.is_finite() {
+        (f64::from(value.clamp(-1.0, 1.0)) * 8_388_607.0).round() as i32
+    } else {
+        0
+    }
 }
 
 /// A clamped sample as 16-bit PCM; NaN and infinities are silence.

@@ -764,6 +764,16 @@ fn the_view_choice_holds_the_views_and_the_score_switches() {
     click(&mut harness, "Score view");
     park_pointer(&mut harness);
     harness.snapshot("score_view_choice");
+    use egui::accesskit::Role;
+    // The tracks are one choice, the switches each their own.
+    for (role, label) in [
+        (Role::RadioButton, "One track"),
+        (Role::RadioButton, "All tracks"),
+        (Role::CheckBox, "Hide empty staves"),
+        (Role::CheckBox, "Multi-bar rests"),
+    ] {
+        assert!(harness.query_by_role_and_label(role, label).is_some());
+    }
     assert!(harness.state().view().multi_bar_rests, "on by default");
     click(&mut harness, "Multi-bar rests");
     assert!(!harness.state().view().multi_bar_rests);

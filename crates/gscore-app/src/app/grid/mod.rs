@@ -1176,6 +1176,42 @@ impl GridView<'_> {
     }
 }
 
+/// Where the grid scrolls to for the sections beside the bars in view.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct NearSections {
+    /// Whether the song has sections at all.
+    any: bool,
+    /// The one that starts before the first bar in view, or the song's start.
+    previous: Option<f32>,
+    /// The next one after the first bar in view, unless the song's end is in sight.
+    next: Option<f32>,
+}
+
+impl NearSections {
+    /// For the matrix scrolled sideways to `left`, `width` of it in view.
+    fn of(grid: &GridData, view: GridView, left: f32, width: f32) -> Self {
+        /// A section this near to the left edge is there.
+        const NEAR: f32 = 1.0;
+        let column = MEASURE_WIDTH * view.zoom;
+        let end = view.measure_count as f32 * column;
+        let sections = grid.sections.iter().take(view.measure_count).enumerate();
+        let starts: Vec<f32> = sections
+            .filter(|(_, section)| section.is_some())
+            .map(|(measure, _)| measure as f32 * column)
+            .collect();
+        let any = !starts.is_empty();
+        let before = starts.iter().copied().rfind(|start| *start < left - NEAR);
+        NearSections {
+            any,
+            previous: before.or((any && left > NEAR).then_some(0.0)),
+            next: starts
+                .into_iter()
+                .find(|start| *start > left + NEAR)
+                .filter(|_| left + width < end - NEAR),
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw(
     ui: &mut egui::Ui,
@@ -1196,7 +1232,7 @@ fn draw(
     actions: &mut Vec<GridAction>,
 ) {
     if view.mixer {
-        bar::header(ui, rows, view, keymap, actions);
+        bar::header(ui, rows, view, None, keymap, actions);
         strips::strips(
             ui,
             media,
@@ -1221,10 +1257,16 @@ fn draw(
         .ctx()
         .data(|data| data.get_temp::<(egui::Vec2, f32)>(scroll_id));
     let offset = last.map(|(offset, _)| offset).unwrap_or_default();
-    ui.horizontal_top(|ui| {
-        rows::header(ui, rows, view, keymap, actions);
+    let top = ui.horizontal_top(|ui| {
         let width = last.map(|(_, width)| width);
-        matrix::ruler(ui, grid, view, offset.x, width, actions);
+        let near = NearSections::of(grid, view, offset.x, width.unwrap_or_default());
+        let jump = rows::header(ui, rows, view, near, keymap, actions);
+        let wheel = matrix::ruler(ui, grid, view, offset.x, width, actions);
+        // Not past the end: the area would draw one frame there before it went back.
+        let song = view.measure_count as f32 * MEASURE_WIDTH * view.zoom;
+        let most = (song - width.unwrap_or(song)).max(0.0);
+        jump.or_else(|| (wheel != 0.0).then_some(offset.x + wheel))
+            .map(|left| left.clamp(0.0, most))
     });
     let scrolled = ui.horizontal_top(|ui| {
         body(
@@ -1240,6 +1282,7 @@ fn draw(
             view,
             levels,
             offset,
+            top.inner,
             mixer_state,
             actions,
         )
@@ -1259,7 +1302,8 @@ fn draw(
 /// The matrix scrolls both ways in one area, so both its scroll bars stay at the panel's
 /// edges, in sight with any number of tracks, and they are always drawn (solid, not egui's
 /// floating bars that appear only under the pointer). The track column has no bar of its
-/// own: it follows the matrix up and down, and a wheel over it scrolls both.
+/// own: it follows the matrix up and down, and a wheel over it scrolls both. `sideways` is where the
+/// ruler or a jump to a section scrolls the matrix to.
 #[allow(clippy::too_many_arguments)]
 fn body(
     ui: &mut egui::Ui,
@@ -1274,6 +1318,7 @@ fn body(
     view: GridView,
     levels: &[f32],
     offset: egui::Vec2,
+    sideways: Option<f32>,
     mixer_state: &mut MixerState,
     actions: &mut Vec<GridAction>,
 ) -> (egui::Vec2, f32) {
@@ -1313,6 +1358,9 @@ fn body(
     let mut area = egui::ScrollArea::both()
         .id_salt("song_grid")
         .vertical_scroll_offset(column.state.clamped_offset().y);
+    if let Some(left) = sideways {
+        area = area.horizontal_scroll_offset(left);
+    }
     // A section chosen in the Song tab: its first bar comes into sight, a bar from the
     // left edge, unless it is in sight already.
     if let Some(measure) = view.reveal {

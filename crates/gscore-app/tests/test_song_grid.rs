@@ -1377,3 +1377,101 @@ fn points_are_typed_in_a_table() {
     harness.run();
     assert!(harness.query_by_label("Add a point").is_none());
 }
+
+/// Names the bars `at` as sections of their own.
+fn name_sections(harness: &mut Harness<'static, GuitarScoreApp>, at: &[usize]) {
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for &measure in at {
+        editor
+            .execute_command(Command::SetSection {
+                measure: MeasureIndex::new(measure),
+                title: format!("Part {measure}"),
+                color: gscore_model::Section::DEFAULT_COLOR,
+            })
+            .unwrap();
+    }
+    harness.run();
+}
+
+/// The first bar in view, by how far the matrix is scrolled sideways.
+fn first_bar(harness: &Harness<'static, GuitarScoreApp>) -> f32 {
+    let ruler = harness.get_by_label("Measure ruler").rect();
+    (ruler.left() - song_grid(harness).left()) / 24.0
+}
+
+#[test]
+fn a_wheel_over_the_bars_and_sections_scrolls_the_grid_sideways() {
+    let mut harness = wide_song(14);
+    name_sections(&mut harness, &[0, 10]);
+    let top = song_grid(&harness).top();
+    let ruler = harness.get_by_label("Measure ruler").rect();
+    // Over the bar numbers and over the sections below them, with a plain wheel.
+    for (y, bars) in [(5.0, 4.0), (21.0, 8.0)] {
+        wheel(&mut harness, ruler.left_top() + egui::vec2(60.0, y), 96.0);
+        assert!(
+            (first_bar(&harness) - bars).abs() < 0.1,
+            "{}",
+            first_bar(&harness)
+        );
+    }
+    assert_eq!(
+        song_grid(&harness).top(),
+        top,
+        "the tracks stay where they are"
+    );
+    // It stops at both ends.
+    wheel(&mut harness, ruler.center(), 100_000.0);
+    harness.run();
+    let end = first_bar(&harness);
+    assert!(song_grid(&harness).right() >= ruler.right() - 1.0);
+    wheel(&mut harness, ruler.center(), 500.0);
+    assert!((first_bar(&harness) - end).abs() < 0.1);
+    wheel(&mut harness, ruler.center(), -100_000.0);
+    assert!(first_bar(&harness).abs() < 0.1);
+    // Over the tracks the wheel goes up and down, as before.
+    let over = song_grid(&harness).left_top() + egui::vec2(40.0, 40.0);
+    wheel(&mut harness, over, 48.0);
+    assert!(first_bar(&harness).abs() < 0.1);
+    assert!(song_grid(&harness).top() < top - 20.0);
+}
+
+#[test]
+fn the_grid_jumps_from_section_to_section_and_the_cursor_stays() {
+    use egui_kittest::kittest::NodeT;
+    let mut harness = wide_song(1);
+    let (back, on) = (
+        "Scroll to the previous section",
+        "Scroll to the next section",
+    );
+    let off = |harness: &Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).accesskit_node().is_disabled()
+    };
+    assert!(off(&harness, back) && off(&harness, on), "no sections yet");
+    name_sections(&mut harness, &[2, 7, 12]);
+    let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().editor().cursor()
+    };
+    let before = cursor(&harness);
+    assert!(off(&harness, back), "the song's start is in view");
+    for bar in [2.0, 7.0, 12.0] {
+        harness.get_by_label(on).click();
+        harness.run();
+        assert!(
+            (first_bar(&harness) - bar).abs() < 0.1,
+            "{}",
+            first_bar(&harness)
+        );
+    }
+    assert!(off(&harness, on), "there is no fourth");
+    // Before the first section, the song's start.
+    for bar in [7.0, 2.0, 0.0] {
+        harness.get_by_label(back).click();
+        harness.run();
+        assert!(
+            (first_bar(&harness) - bar).abs() < 0.1,
+            "{}",
+            first_bar(&harness)
+        );
+    }
+    assert_eq!(cursor(&harness), before);
+}

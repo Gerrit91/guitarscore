@@ -198,6 +198,54 @@ mod tests {
     use crate::tempo::PPQ;
 
     #[test]
+    fn fixed_faders_replace_the_mixers_values_and_their_automation() {
+        let mut song = gscore_model::testing::song(&[&[64], &[59]], 4).unwrap();
+        let track = TrackIndex::new(0);
+        let _ = song.set_track_volume(track, 50).unwrap();
+        let _ = song.set_track_pan(track, 10).unwrap();
+        for (target, value) in [(MixTarget::Volume, 20), (MixTarget::Pan, 120)] {
+            let point = MixPoint {
+                position: 0.0,
+                target,
+                value,
+                gradual: false,
+            };
+            let _ = song
+                .set_mix_point(track, MeasureIndex::new(1), point)
+                .unwrap();
+        }
+        let sequence = Sequence::new(&song, None).unwrap();
+        let second = sequence.measures[1].start;
+        let at = |sequence: &Sequence, tick| {
+            let sound = sequence.performance.tracks[0].sound_at(tick);
+            (sound.volume, sound.pan)
+        };
+        assert_eq!(
+            [at(&sequence, 0), at(&sequence, second)],
+            [(50, 10), (20, 120)]
+        );
+        let middle = sequence.clone().with_faders_at(None, Some(64));
+        assert_eq!([at(&middle, 0), at(&middle, second)], [(50, 64), (20, 64)]);
+        let full = sequence.clone().with_faders_at(Some(127), Some(64));
+        assert_eq!([at(&full, 0), at(&full, second)], [(127, 64); 2]);
+        // The messages the synthesizer gets say the same.
+        let volumes: Vec<u8> = full
+            .events
+            .iter()
+            .filter_map(|event| match event.event {
+                crate::MidiEvent::Control {
+                    controller: crate::controller::VOLUME,
+                    value,
+                    ..
+                } => Some(value),
+                _ => None,
+            })
+            .collect();
+        assert!(!volumes.is_empty() && volumes.iter().all(|&volume| volume == 127));
+        assert_eq!(sequence.clone().with_faders_at(None, None), sequence);
+    }
+
+    #[test]
     fn the_sliders_follow_the_points_of_the_bar_played_also_after_a_jump_back() {
         let mut song = gscore_model::testing::song(&[&[64], &[59], &[55]], 4).unwrap();
         let track = TrackIndex::new(0);

@@ -13533,3 +13533,14 @@ means when the tab is edited later.
   scrolled under a pointer that stands still are silent until it moves. No loudspeakers for fingers.
 - While such a tone is heard the pointer is a loudspeaker, too. The app draws it over everything and
   hides the system's, as no system has such a pointer.
+
+## 2026-12-30 — A window for the stems; the grid scrolls by its sections
+
+- Export › Stems (WAV)… opens a window (`app/stems_window.rs`, `stem_plan.rs`): which tracks, file
+  names by a pattern or typed, stereo or mono, sample rate, 16/24 bit or 32 bit float, dry or wet
+  shared effects, with or without the mixer's volume and pan. The settings are kept. Files of
+  shared effects hold only the ticked tracks' share. `wav --stems` has the same options but wet.
+- A wheel over the grid's bar numbers and sections scrolls it sideways. Two buttons above the track
+  list scroll to the previous and next section; the cursor stays.
+- The eye's menu is the View menu's own part: radio circles for the tracks, check boxes for the
+  switches.

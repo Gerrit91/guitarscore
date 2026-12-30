@@ -51,8 +51,12 @@ D |--0-------------------------||
 | `render song.gp -o song.pdf` | The score as `.pdf`, `.svg` or `.png`; `--all-tracks` for the full score |
 | `wav song.gp -o song.mp3` | Audio, as `.wav`, `.flac`, `.mp3`, `.ogg` or `.m4a` |
 | `wav song.gp --stems DIR` | One audio file per track |
+| `wav song.gp --stems DIR --sample-rate 48000 --bit-depth 24` | The same, for a DAW |
 | `midi song.gp -o song.mid` | MIDI |
 | `musicxml song.gp -o song.musicxml` | MusicXML, for other notation programs |
+
+- Stems also take `--mono`, `--no-mixer` (without the mixer's volume and pan) and
+  `--names "{number} {track}"`.
 
 ## Edit
 
