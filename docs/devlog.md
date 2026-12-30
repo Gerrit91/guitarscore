@@ -13567,3 +13567,9 @@ means when the tab is edited later.
 
 - The empty workspace starts with the logo (`packaging/guitarscore-logo-dark.png`, rendered from the
   SVG; the interface is always dark). About's PNG reader is shared (`about::png_texture`).
+
+## 2026-12-30 — GitHub's alerts in the update window
+
+- `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]` quotes in the release notes have a
+  colored bar, a sign and a title (`updates/notes/alerts.rs`). Older versions show the marker as text.
+  Open: a plain quote right after an alert is drawn as part of it (craft-markdown joins them).
