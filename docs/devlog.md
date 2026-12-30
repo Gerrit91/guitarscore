@@ -13562,3 +13562,8 @@ means when the tab is edited later.
 - The track panel's color menu has the picker in it. Behind the "Custom" button it was a second
   popup, which closed the menu and itself.
 - The count-in's bars are radio circles.
+
+## 2026-12-30 — Logo on the start screen
+
+- The empty workspace starts with the logo (`packaging/guitarscore-logo-dark.png`, rendered from the
+  SVG; the interface is always dark). About's PNG reader is shared (`about::png_texture`).

@@ -94,6 +94,10 @@ pub use tasks::Tasks;
 /// and the picture in Help › About.
 pub const APP_ICON: &[u8] = include_bytes!("../../../packaging/guitarscore.png");
 
+/// The logo (the icon beside the name) on the start screen:
+/// `packaging/guitarscore-logo-dark.svg` rendered with `rsvg-convert -h 128`.
+pub(crate) const LOGO: &[u8] = include_bytes!("../../../packaging/guitarscore-logo-dark.png");
+
 // The snapshot test and example render the app offscreen and save PNGs; this marks the
 // test-only dependencies for the library test target's unused-dependency check.
 #[cfg(test)]
