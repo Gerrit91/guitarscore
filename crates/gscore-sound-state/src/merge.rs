@@ -1,8 +1,8 @@
 //! Three-way merge of GuitarScore's own sound block: per track the track's sound in
 //! blocks (the strings, each place of the effect chain, the chain's output level, and the
 //! rest of the track's sound settings; the tone as one unit when a side has none of its
-//! own or the string kinds differ), the mixer buses as one unit, the master chain as one
-//! unit, and the views/media payloads. Conflicts keep mine unless [`Choice::Theirs`] is
+//! own or the string kinds differ), each mixer bus, each place of the master chain and its
+//! output level, and the views/media payloads. Conflicts keep mine unless [`Choice::Theirs`] is
 //! chosen for that conflict.
 
 use crate::lines::LinesState;
@@ -11,9 +11,9 @@ use gscore_model::{Choice, ConflictKind, MergeConflict, Song, TrackOrigin};
 use gscore_model::FieldChange;
 use gscore_model::diff::{split_tempo_switch, with_tempo_switch};
 
-use crate::chain_settings::{BlockChoice, BlockSetting};
+use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting};
 use crate::describe::{Unit, block_label, block_summary, string_sound_changes, with_unit};
-use crate::diff::{compare_block, compare_track_fields};
+use crate::diff::{MixerBus, compare_block, compare_buses, compare_track_fields};
 use crate::moved::merge_moved;
 use crate::settings::PresetTone;
 use crate::state::{
@@ -21,19 +21,29 @@ use crate::state::{
     is_state_line, with_state_applied,
 };
 
-/// Where a conflict about one place of a track's effect chain says its place: the
-/// location ends in "chain place N" (one-based).
+/// Where a conflict about one place of a track's or the master's effect chain says its
+/// place: the location ends in "chain place N" (one-based).
 const CHAIN_PLACE: &str = "chain place ";
 
 /// The one-based chain place a sound conflict is about, if it is about one (its location
 /// may name the block after the number).
 pub fn chain_place(conflict: &MergeConflict) -> Option<usize> {
-    if conflict.kind != ConflictKind::SoundTrack {
+    if !matches!(
+        conflict.kind,
+        ConflictKind::SoundTrack | ConflictKind::Master
+    ) {
         return None;
     }
     let (_, place) = conflict.location.rsplit_once(CHAIN_PLACE)?;
     let digits: String = place.chars().take_while(char::is_ascii_digit).collect();
     digits.parse().ok()
+}
+
+/// The mixer bus a conflict is about, if it is about one.
+pub fn bus_of(conflict: &MergeConflict) -> Option<MixerBus> {
+    let named = |bus: &MixerBus| bus.label() == conflict.location;
+    let mut buses = MixerBus::ALL.into_iter();
+    buses.find(|bus| conflict.kind == ConflictKind::Buses && named(bus))
 }
 
 /// Whether a sound conflict is about a track's settings outside its chain and strings.
@@ -189,42 +199,96 @@ fn merge_tone(
             track,
         }
     });
-    let mut chain = mine.chain.clone();
-    for (place, slot) in chain.blocks.iter_mut().enumerate() {
-        let (Some(base_block), Some(mine_block), Some(theirs_block)) = (
-            base.chain.blocks.get(place),
-            mine.chain.blocks.get(place),
-            theirs.chain.blocks.get(place),
-        ) else {
-            continue;
-        };
-        *slot = resolver.pick(base_block, mine_block, theirs_block, || ConflictInfo {
-            kind: ConflictKind::SoundTrack,
-            location: at(&format!("{CHAIN_PLACE}{}", place.saturating_add(1))),
-            detail: block_detail(mine_block, theirs_block),
-            track,
-        });
-    }
-    chain.output_db = resolver.pick(
-        &base.chain.output_db,
-        &mine.chain.output_db,
-        &theirs.chain.output_db,
-        || ConflictInfo {
-            kind: ConflictKind::SoundTrack,
-            location: at("output level"),
-            detail: format!(
-                "mine: {}; theirs: {}",
-                with_unit(mine.chain.output_db, Unit::Db),
-                with_unit(theirs.chain.output_db, Unit::Db)
-            ),
-            track,
-        },
-    );
+    let chains = (&base.chain, &mine.chain, &theirs.chain);
+    let chain = merge_chain(resolver, chains, ConflictKind::SoundTrack, at, track);
     PresetTone {
         program,
         kind: mine.kind.clone(),
         sound,
         chain,
+    }
+}
+
+/// Merges an effect chain: each place and the output level by themselves.
+fn merge_chain(
+    resolver: &mut Resolver<'_>,
+    (base, mine, theirs): (&ChainSetting, &ChainSetting, &ChainSetting),
+    kind: ConflictKind,
+    at: &dyn Fn(&str) -> String,
+    track: Option<usize>,
+) -> ChainSetting {
+    let mut chain = mine.clone();
+    for (place, slot) in chain.blocks.iter_mut().enumerate() {
+        let (Some(base_block), Some(mine_block), Some(theirs_block)) = (
+            base.blocks.get(place),
+            mine.blocks.get(place),
+            theirs.blocks.get(place),
+        ) else {
+            continue;
+        };
+        *slot = resolver.pick(base_block, mine_block, theirs_block, || ConflictInfo {
+            kind,
+            location: at(&format!("{CHAIN_PLACE}{}", place.saturating_add(1))),
+            detail: block_detail(mine_block, theirs_block),
+            track,
+        });
+    }
+    let output = |chain: &ChainSetting| with_unit(chain.output_db, Unit::Db);
+    chain.output_db = resolver.pick(&base.output_db, &mine.output_db, &theirs.output_db, || {
+        ConflictInfo {
+            kind,
+            location: at("output level"),
+            detail: format!("mine: {}; theirs: {}", output(mine), output(theirs)),
+            track,
+        }
+    });
+    chain
+}
+
+/// Merges the mixer buses, each by itself, and the master chain place by place.
+fn merge_buses(
+    resolver: &mut Resolver<'_>,
+    (base, mine, theirs): (&Buses, &Buses, &Buses),
+) -> Buses {
+    let differing = compare_buses(mine, theirs);
+    let info = |bus: MixerBus| {
+        let change = differing.iter().find(|change| change.bus == bus);
+        ConflictInfo {
+            kind: ConflictKind::Buses,
+            location: bus.label().to_owned(),
+            detail: values_detail(change.map_or(&[], |change| change.fields.as_slice())),
+            track: None,
+        }
+    };
+    let reverb = resolver.pick(&base.reverb, &mine.reverb, &theirs.reverb, || {
+        info(MixerBus::Reverb)
+    });
+    let compressor = resolver.pick(
+        &base.compressor,
+        &mine.compressor,
+        &theirs.compressor,
+        || info(MixerBus::Compressor),
+    );
+    let chorus = resolver.pick(&base.chorus, &mine.chorus, &theirs.chorus, || {
+        info(MixerBus::Chorus)
+    });
+    // A song without a master chain has an empty one.
+    let chain = |buses: &Buses| buses.master.clone().unwrap_or_default();
+    let merged = merge_chain(
+        resolver,
+        (&chain(base), &chain(mine), &chain(theirs)),
+        ConflictKind::Master,
+        &|what| format!("Master {what}"),
+        None,
+    );
+    let same = [mine, theirs]
+        .into_iter()
+        .find(|side| chain(side) == merged);
+    Buses {
+        reverb,
+        compressor,
+        chorus,
+        master: same.map_or(Some(merged), |side| side.master.clone()),
     }
 }
 
@@ -431,33 +495,10 @@ fn sound_merge_with(
         });
     }
 
-    let buses_without_master = |buses: &Buses| Buses {
-        reverb: buses.reverb.clone(),
-        compressor: buses.compressor.clone(),
-        chorus: buses.chorus.clone(),
-        master: None,
-    };
-    let base_buses = buses_without_master(&base_state.buses);
-    let mine_buses = buses_without_master(&mine_state.buses);
-    let theirs_buses = buses_without_master(&theirs_state.buses);
-    let buses = resolver.pick(&base_buses, &mine_buses, &theirs_buses, || ConflictInfo {
-        kind: ConflictKind::Buses,
-        location: "Mixer buses".to_owned(),
-        detail: "mine and theirs changed the reverb/compressor/chorus buses differently".to_owned(),
-        track: None,
-    });
-    let master = resolver.pick(
-        &base_state.buses.master,
-        &mine_state.buses.master,
-        &theirs_state.buses.master,
-        || ConflictInfo {
-            kind: ConflictKind::Master,
-            location: "Master chain".to_owned(),
-            detail: "mine and theirs changed the master effect chain differently".to_owned(),
-            track: None,
-        },
+    let merged_buses = merge_buses(
+        &mut resolver,
+        (&base_state.buses, &mine_state.buses, &theirs_state.buses),
     );
-    let merged_buses = Buses { master, ..buses };
     // By the merged song's tracks: a track one side added above moves its numbers, which is
     // no change to the view.
     let views_of = |state: &SongState, song: &Song, side: fn(&TrackOrigin) -> Option<usize>| {
@@ -737,23 +778,38 @@ mod tests {
             change("output level", "Track 1: output level", |s| {
                 tone(s).chain.output_db = -6.0;
             }),
-            change("reverb bus", "Mixer buses", |s| {
+            change("reverb bus", "Reverb bus", |s| {
                 s.buses.reverb = Some(ReverbBus {
                     level: 50,
                     ..ReverbBus::default()
                 });
             }),
-            change("compressor bus", "Mixer buses", |s| {
+            change("compressor bus", "Compressor bus", |s| {
                 let bus = crate::settings::CompressorBus::default();
                 s.buses.compressor = Some(crate::settings::CompressorBus { level: 51, ..bus });
             }),
-            change("chorus bus", "Mixer buses", |s| {
+            change("chorus bus", "Chorus bus", |s| {
                 let bus = crate::settings::ChorusBus::default();
                 s.buses.chorus = Some(crate::settings::ChorusBus { muted: true, ..bus });
             }),
-            change("master chain", "Master chain", |s| {
-                let mut chain = ChainSetting::default();
+            change("a reverb bus's knob", "Reverb bus", |s| {
+                let mut bus = s.buses.reverb.take().unwrap_or_default();
+                bus.block.decay = 2.5;
+                s.buses.reverb = Some(bus);
+            }),
+            change("a master effect", "Master chain place 1", |s| {
+                let mut chain = s.buses.master.take().unwrap_or_default();
                 chain.blocks[0] = BlockSetting::of(BlockChoice::Compressor);
+                s.buses.master = Some(chain);
+            }),
+            change("another master effect", "Master chain place 4", |s| {
+                let mut chain = s.buses.master.take().unwrap_or_default();
+                chain.blocks[3] = BlockSetting::of(BlockChoice::Eq);
+                s.buses.master = Some(chain);
+            }),
+            change("master output", "Master output level", |s| {
+                let mut chain = s.buses.master.take().unwrap_or_default();
+                chain.output_db = -3.0;
                 s.buses.master = Some(chain);
             }),
             change("linked recording", "Linked media", |s| {
@@ -996,7 +1052,7 @@ mod tests {
     }
 
     #[test]
-    fn unchanged_sides_apply_the_other_side_and_buses_merge_as_one_unit() {
+    fn unchanged_sides_apply_the_other_side_and_a_bus_is_one_question() {
         let base = song_with(vec![], Buses::default());
         let mine = song_with(
             vec![track_sound(TrackSound {
@@ -1042,7 +1098,9 @@ mod tests {
         );
         let merged_bus = sound_merge(&mine_bus, &base_bus, &mine_bus, &theirs_bus, &[], &[]);
         assert_eq!(merged_bus.conflicts.len(), 1);
-        assert_eq!(merged_bus.conflicts[0].kind, ConflictKind::Buses);
+        let conflict = &merged_bus.conflicts[0];
+        assert_eq!(bus_of(conflict), Some(MixerBus::Reverb));
+        assert_eq!(conflict.detail, "mine: level 100; theirs: level 110");
         assert_eq!(
             merged_bus
                 .state

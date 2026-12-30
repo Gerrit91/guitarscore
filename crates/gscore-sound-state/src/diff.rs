@@ -66,13 +66,63 @@ pub struct TrackSoundDiff {
     pub blocks: Vec<BlockChange>,
 }
 
+/// What a bus follows when the song says nothing about it.
+pub const PROGRAM_DEFAULT: &str = "program default";
+
+/// One of the song's mixer buses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MixerBus {
+    Reverb,
+    Compressor,
+    Chorus,
+}
+
+impl MixerBus {
+    /// Every bus, in the mixer's order.
+    pub const ALL: [MixerBus; 3] = [MixerBus::Reverb, MixerBus::Compressor, MixerBus::Chorus];
+
+    /// What the diff and the merge call it.
+    pub fn label(self) -> &'static str {
+        match self {
+            MixerBus::Reverb => "Reverb bus",
+            MixerBus::Compressor => "Compressor bus",
+            MixerBus::Chorus => "Chorus bus",
+        }
+    }
+
+    /// Its level (0-127), whether it is muted and its effect, if the song has its own.
+    pub fn of(self, buses: &Buses) -> Option<(u8, bool, &BlockSetting)> {
+        match self {
+            MixerBus::Reverb => {
+                let bus = buses.reverb.as_ref()?;
+                Some((bus.level, bus.muted, &bus.block))
+            }
+            MixerBus::Compressor => {
+                let bus = buses.compressor.as_ref()?;
+                Some((bus.level, bus.muted, &bus.block))
+            }
+            MixerBus::Chorus => {
+                let bus = buses.chorus.as_ref()?;
+                Some((bus.level, bus.muted, &bus.block))
+            }
+        }
+    }
+}
+
+/// One mixer bus's differences.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BusChange {
+    pub bus: MixerBus,
+    pub fields: Vec<FieldChange>,
+}
+
 /// All sound-block differences between two songs.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SoundDiff {
     /// Per paired track.
     pub tracks: Vec<TrackSoundDiff>,
-    /// Song-wide mixer buses (reverb, compressor, chorus).
-    pub buses: Vec<FieldChange>,
+    /// The song's mixer buses that differ.
+    pub buses: Vec<BusChange>,
     /// The master chain's block changes.
     pub master: Vec<BlockChange>,
 }
@@ -651,100 +701,48 @@ fn bus_block_changes(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn push_bus_changes(
-    old: Option<(u8, bool, &BlockSetting)>,
-    new: Option<(u8, bool, &BlockSetting)>,
-    summary_what: &'static str,
-    level_what: &'static str,
-    muted_what: &'static str,
-    block_what: &'static str,
-    out: &mut Vec<FieldChange>,
-) {
-    match (old, new) {
-        (None, None) => {}
-        (None, Some((level, muted, block))) => out.push(FieldChange {
-            what: summary_what,
-            before: "program default".to_owned(),
-            after: format!(
-                "level {}, muted {}, {}",
-                level,
-                flag(muted),
-                block_summary(block)
-            ),
-        }),
-        (Some((level, muted, block)), None) => out.push(FieldChange {
-            what: summary_what,
-            before: format!(
-                "level {}, muted {}, {}",
-                level,
-                flag(muted),
-                block_summary(block)
-            ),
-            after: "program default".to_owned(),
-        }),
-        (Some((old_level, old_muted, old_block)), Some((new_level, new_muted, new_block))) => {
+/// What changed of one bus: its level, whether it is muted and its effect, or the whole bus
+/// where only one song has settings of its own for it.
+fn compare_bus(bus: MixerBus, old: &Buses, new: &Buses) -> Vec<FieldChange> {
+    let whole = |side: Option<(u8, bool, &BlockSetting)>| {
+        side.map_or_else(
+            || PROGRAM_DEFAULT.to_owned(),
+            |(level, muted, block)| {
+                let muted = flag(muted);
+                format!("level {level}, muted {muted}, {}", block_summary(block))
+            },
+        )
+    };
+    let field = |what, before, after| FieldChange {
+        what,
+        before,
+        after,
+    };
+    match (bus.of(old), bus.of(new)) {
+        (None, None) => Vec::new(),
+        (Some((old_level, old_muted, old)), Some((new_level, new_muted, new))) => {
+            let mut fields = Vec::new();
             if old_level != new_level {
-                out.push(FieldChange {
-                    what: level_what,
-                    before: old_level.to_string(),
-                    after: new_level.to_string(),
-                });
+                fields.push(field("level", old_level.to_string(), new_level.to_string()));
             }
             if old_muted != new_muted {
-                out.push(FieldChange {
-                    what: muted_what,
-                    before: flag(old_muted),
-                    after: flag(new_muted),
-                });
+                fields.push(field("muted", flag(old_muted), flag(new_muted)));
             }
-            out.extend(bus_block_changes(old_block, new_block, block_what));
+            fields.extend(bus_block_changes(old, new, "effect"));
+            fields
         }
+        (old, new) => vec![field("settings", whole(old), whole(new))],
     }
 }
 
-fn compare_buses(old: &Buses, new: &Buses) -> Vec<FieldChange> {
-    let mut fields = Vec::new();
-    push_bus_changes(
-        old.reverb
-            .as_ref()
-            .map(|bus| (bus.level, bus.muted, &bus.block)),
-        new.reverb
-            .as_ref()
-            .map(|bus| (bus.level, bus.muted, &bus.block)),
-        "reverb",
-        "reverb level",
-        "reverb muted",
-        "reverb block",
-        &mut fields,
-    );
-    push_bus_changes(
-        old.compressor
-            .as_ref()
-            .map(|bus| (bus.level, bus.muted, &bus.block)),
-        new.compressor
-            .as_ref()
-            .map(|bus| (bus.level, bus.muted, &bus.block)),
-        "compressor",
-        "compressor level",
-        "compressor muted",
-        "compressor block",
-        &mut fields,
-    );
-    push_bus_changes(
-        old.chorus
-            .as_ref()
-            .map(|bus| (bus.level, bus.muted, &bus.block)),
-        new.chorus
-            .as_ref()
-            .map(|bus| (bus.level, bus.muted, &bus.block)),
-        "chorus",
-        "chorus level",
-        "chorus muted",
-        "chorus block",
-        &mut fields,
-    );
-    fields
+/// The buses that differ, each with what does.
+pub(crate) fn compare_buses(old: &Buses, new: &Buses) -> Vec<BusChange> {
+    let changes = MixerBus::ALL.map(|bus| BusChange {
+        bus,
+        fields: compare_bus(bus, old, new),
+    });
+    let changed = changes.into_iter().filter(|bus| !bus.fields.is_empty());
+    changed.collect()
 }
 
 fn compare_master(old: Option<&ChainSetting>, new: Option<&ChainSetting>) -> Vec<BlockChange> {
@@ -1218,9 +1216,10 @@ mod tests {
             &pair(),
         );
         assert_eq!(diff.buses.len(), 1);
-        assert_eq!(diff.buses[0].what, "reverb level");
-        assert_eq!(diff.buses[0].before, "100");
-        assert_eq!(diff.buses[0].after, "110");
+        assert_eq!(diff.buses[0].bus, MixerBus::Reverb);
+        let field = &diff.buses[0].fields[0];
+        assert_eq!((field.what, field.before.as_str()), ("level", "100"));
+        assert_eq!(field.after, "110");
 
         let mut master = ChainSetting::default();
         if let Some(first) = master.blocks.first_mut() {

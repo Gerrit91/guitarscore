@@ -238,7 +238,11 @@ pub(super) fn columns(diff: &DiffTab, new_song: &Song, entry: ChangeEntry) -> (S
                 });
             ("Sound".to_owned(), text)
         }
-        ChangeEntry::Buses => ("Sound".to_owned(), "Mixer buses".to_owned()),
+        ChangeEntry::Buses => {
+            let buses = diff.sound_diff.buses.iter();
+            let names: Vec<&str> = buses.map(|change| change.bus.label()).collect();
+            ("Sound".to_owned(), names.join(", "))
+        }
         ChangeEntry::Master => ("Sound".to_owned(), "Master chain".to_owned()),
     }
 }

@@ -237,7 +237,11 @@ pub(super) fn entry(diff: &DiffTab, entry: ChangeEntry) -> LineCount {
                 return sound_track(changed);
             }
         }
-        ChangeEntry::Buses => count.add_n(LineKind::Changed, diff.sound_diff.buses.len()),
+        ChangeEntry::Buses => {
+            for bus in &diff.sound_diff.buses {
+                count.add_n(LineKind::Changed, bus.fields.len());
+            }
+        }
         ChangeEntry::Master => {
             for change in &diff.sound_diff.master {
                 count.merge(block(change));

@@ -427,7 +427,8 @@ merges per track in blocks: the strings (with the preset), each place of the eff
 chain, the chain's output level, and the track's other sound settings (engine, MIDI
 route, transposition, ...) each by themselves, so one side's delay and the other side's
 reverb combine. When a side has no tone of its own or the string kinds differ, the tone
-is one unit. The mixer buses, the master chain and linked media/views merge as units.
+is one unit. Each mixer bus (reverb, compressor, chorus) is one question, the master chain one
+per place and one for its output level, as a track's chain. Linked media and views merge as units.
 
 ```sh
 gscore-cli merge BASE MINE THEIRS [-o OUT] [--path PATH]
