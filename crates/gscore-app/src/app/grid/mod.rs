@@ -550,11 +550,13 @@ impl GuitarScoreApp {
                 // spans), in that track.
                 selection: tab.loop_measures(),
                 show_selection: self.playback.state() != gscore_play::PlayState::Playing,
-                selection_color: crate::canvas::color(
+                selection_color: super::voices::selection_color(
                     self.view
                         .theme
                         .palette(self.applied_theme.is_some_and(|(_, dark)| dark))
                         .selection,
+                    tab.document.editor().selection(),
+                    super::voices::seen_apart(tab),
                 ),
                 shown_track: tab.track,
                 master_row: row_count(&rows, media.as_ref()),

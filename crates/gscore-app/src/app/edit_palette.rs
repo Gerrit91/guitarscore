@@ -690,15 +690,13 @@ impl GuitarScoreApp {
         if let Some(at) = heard {
             self.preview_beat(at);
         }
-        if let Some(tab) = self.tabs.get_mut(self.active) {
-            if let Some(duration) = duration {
-                tab.document.editor_mut().set_entry_value(duration);
-            }
-            if let Some(voice) = pending_voice {
-                tab.document
-                    .editor_mut()
-                    .choose_voice(VoiceIndex::new(voice));
-            }
+        if let Some(duration) = duration
+            && let Some(tab) = self.tabs.get_mut(self.active)
+        {
+            tab.document.editor_mut().set_entry_value(duration);
+        }
+        if let Some(voice) = pending_voice {
+            self.click_voice(VoiceIndex::new(voice));
         }
     }
 
@@ -1544,7 +1542,8 @@ pub(super) fn voice_row(
                 ""
             };
             format!(
-                "Write in voice {number}{}. Move notes there{}{kept}",
+                "Write in voice {number}{}; click again to select its first bar in this track. \
+                 Move notes there{}{kept}",
                 action(VoiceAction::Choose(index)),
                 action(VoiceAction::Move(index)),
             )

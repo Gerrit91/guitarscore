@@ -73,6 +73,7 @@ A track can hold four independent lines, such as a bass under a melody.
 | Write in another voice | `Ctrl+Alt+1` to `4` |
 | Move notes to a voice | `Alt+1` to `4` |
 | Edit all voices together | `Ctrl+M` |
+| Find where a voice is used | Click its number under **Notation**, then click it again: the cursor goes to its first note in the track and its beats in that bar are selected |
 | Hear one voice alone | The headphones under **Notation** |
 
 ## Fingering

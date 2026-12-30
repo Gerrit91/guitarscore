@@ -29,13 +29,14 @@ pub(super) fn colors(voice: VoiceIndex) -> (Color32, Color32) {
     (crate::canvas::color(fill), text)
 }
 
-/// Whether a voice after the first one has beats somewhere in `track`.
+/// Whether a voice after the first one has beats somewhere in `track`. A voice can be there
+/// without any: its notes were moved away, or the file writes two voices for every bar.
 fn uses_voices(song: &Song, track: TrackIndex) -> bool {
     song.track(track).is_some_and(|track| {
         track.all_staves().any(|staff| {
             let bars = staff.view().measures();
             bars.into_iter()
-                .any(|bar| bar.voices().any(|voice| voice.index().get() > 0))
+                .any(|bar| bar.voices().skip(1).any(|voice| !voice.is_empty()))
         })
     })
 }
@@ -45,9 +46,32 @@ fn has_voice(song: &Song, track: TrackIndex, voice: VoiceIndex) -> bool {
     song.track(track).is_some_and(|track| {
         track.all_staves().any(|staff| {
             let bars = staff.view().measures();
-            bars.into_iter().any(|bar| bar.voice(voice).is_some())
+            bars.into_iter()
+                .any(|bar| bar.voice(voice).is_some_and(|voice| !voice.is_empty()))
         })
     })
+}
+
+/// The first note of `track` in `voice`, the highest string of its beat; `None` when the
+/// voice has none.
+fn first_note(song: &Song, track: TrackIndex, voice: VoiceIndex) -> Option<Cursor> {
+    let staves = song.track(track)?.all_staves();
+    let firsts = staves.filter_map(|staff| {
+        staff.view().measures().into_iter().find_map(|bar| {
+            bar.voice(voice)?.beats().find_map(|beat| {
+                let strings = beat.notes().filter_map(|note| note.string().ok());
+                Some(Cursor {
+                    track,
+                    staff: staff.index(),
+                    measure: bar.index(),
+                    voice,
+                    beat: beat.index(),
+                    string: strings.map(|string| string.get()).min()?,
+                })
+            })
+        })
+    });
+    firsts.min_by_key(|cursor| (cursor.measure, cursor.staff))
 }
 
 /// Which tracks were looked at for more than one voice, at which revision, and the answer.
@@ -76,6 +100,20 @@ pub(super) fn told_apart(tab: &mut Tab, tracks: &[usize]) -> bool {
         };
     }
     seen.several == Some(true)
+}
+
+/// What [`told_apart`] last answered for the page, for what is drawn beside it.
+pub(super) fn seen_apart(tab: &Tab) -> bool {
+    tab.voices.several == Some(true) || tab.document.editor().cursor().voice.get() > 0
+}
+
+/// The color `selection` is marked in: selected beats are of one voice and take its color
+/// where the voices are told apart (`apart`), everything else `usual`.
+pub(super) fn selection_color(usual: Rgb, selection: Option<Selection>, apart: bool) -> Color32 {
+    match selection {
+        Some(Selection::Beats { voice, .. }) if apart => colors(voice).0,
+        _ => crate::canvas::color(usual),
+    }
 }
 
 /// `theme` with the cursor in the color of `voice`, and the other voices gray unless every
@@ -151,6 +189,46 @@ pub(super) fn hit(
 }
 
 impl super::GuitarScoreApp {
+    /// A click on a voice's button: the cursor goes to that voice, or when it is in it
+    /// already, to the voice's first note in the track, scrolled into view. The voice's beats
+    /// of that bar are selected then.
+    pub(super) fn click_voice(&mut self, voice: VoiceIndex) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let editor = tab.document.editor_mut();
+        let cursor = editor.cursor();
+        if cursor.voice != voice {
+            editor.choose_voice(voice);
+            return;
+        }
+        let Some(first) = first_note(editor.song(), cursor.track, voice) else {
+            let number = voice.get().saturating_add(1);
+            self.notice = Some(format!("Voice {number} has no notes in this track"));
+            return;
+        };
+        self.place_cursor_at(first.track.get(), first.measure.get());
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            let editor = tab.document.editor_mut();
+            editor.set_cursor(first);
+            let bar = editor.song().measure_at(first.position());
+            let beats = bar.and_then(|bar| Some(bar.voice(voice)?.beats().len()));
+            let spot = |beat| gscore_edit::BeatSpot {
+                measure: first.measure,
+                beat: gscore_model::BeatIndex::new(beat),
+            };
+            editor.set_selection(Some(Selection::Beats {
+                track: first.track,
+                staff: first.staff,
+                voice,
+                anchor: spot(0),
+                focus: spot(beats.unwrap_or(1).saturating_sub(1)),
+            }));
+            // Scrolled to even when the cursor was there already.
+            tab.shown_cursor = None;
+        }
+    }
+
     /// A voice chosen while the song plays counts for the places remembered from its start
     /// too: the note the palette shows, and where Stop goes back to.
     pub(super) fn keep_chosen_voice(&mut self) {
@@ -384,6 +462,83 @@ mod tests {
             harness.state().document().unwrap().editor().selection(),
             Some(Selection::Beats { .. })
         ));
+    }
+
+    #[test]
+    fn a_voice_whose_notes_were_all_moved_away_is_not_in_use() {
+        let mut harness = app();
+        let bass = place(&mut harness, 0, 0, 6);
+        click(&mut harness, bass);
+        let tracks = [0];
+        let apart = |harness: &mut App| told_apart(&mut harness.state_mut().tabs[0], &tracks);
+        assert!(!apart(&mut harness));
+        edit(
+            &mut harness,
+            "move_to_voice track=1 from=1 to=1 strings=6 to_voice=2",
+        );
+        assert!(apart(&mut harness));
+        edit(
+            &mut harness,
+            "move_to_voice track=1 from=1 to=1 from_voice=2 to_voice=1",
+        );
+        let song = harness.state().document().unwrap().song();
+        assert!(!has_voice(song, TrackIndex::new(0), VoiceIndex::new(1)));
+        assert_eq!(cursor(&harness).voice.get(), 0);
+        assert!(!apart(&mut harness), "the cursor has its usual color again");
+    }
+
+    #[test]
+    fn a_second_click_on_a_voice_goes_to_its_first_note() {
+        let mut harness = app();
+        for line in [
+            "insert_measure measure=2",
+            "insert_measure measure=3",
+            "set_fret track=1 measure=2 beat=1 string=4 fret=7",
+            "set_fret track=1 measure=2 beat=1 string=3 fret=7",
+            "move_to_voice track=1 from=2 to=2 strings=4 to_voice=2",
+        ] {
+            edit(&mut harness, line);
+        }
+        let at = |harness: &App| {
+            let at = cursor(harness);
+            (at.measure.get(), at.voice.get(), at.beat.get(), at.string)
+        };
+        let start = Cursor {
+            measure: gscore_model::MeasureIndex::new(2),
+            ..Cursor::start(TrackIndex::new(0))
+        };
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor.set_cursor(start);
+        harness.run();
+        press(&mut harness, "Voice 2");
+        assert_eq!((at(&harness).0, at(&harness).1), (2, 1), "only the voice");
+        press(&mut harness, "Voice 2");
+        assert_eq!(at(&harness), (1, 1, 0, 4));
+        let selection = |harness: &App| harness.state().document().unwrap().editor().selection();
+        let selected = selection(&harness).unwrap();
+        let song = harness.state().document().unwrap().song();
+        let positions = selected.positions(song);
+        assert!(!positions.is_empty());
+        assert!(
+            positions
+                .iter()
+                .all(|at| (at.measure.get(), at.voice.get()) == (1, 1))
+        );
+        let blue = Rgb(1, 2, 3);
+        let own = colors(VoiceIndex::new(1)).0;
+        assert_eq!(selection_color(blue, Some(selected), true), own);
+        assert_eq!(
+            selection_color(blue, Some(selected), false),
+            crate::canvas::color(blue)
+        );
+        harness.snapshot("voices_second_click");
+        // A voice without notes: the cursor stays, and a notice says why.
+        press(&mut harness, "Voice 3");
+        let before = at(&harness);
+        press(&mut harness, "Voice 3");
+        assert_eq!(at(&harness), before);
+        let notice = harness.state().notice().unwrap_or_default().to_owned();
+        assert_eq!(notice, "Voice 3 has no notes in this track");
     }
 
     #[test]
