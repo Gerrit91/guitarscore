@@ -1,9 +1,11 @@
 //! A release's notes, Markdown as written on GitHub, drawn in the update window: read by
 //! craft-markdown into craft-flow's model, then headings, (nested, numbered) lists, block
-//! quotes, code, emphasis, strikethrough, inline code and links drawn with egui. Links
+//! quotes, GitHub's alerts (`alerts`), code, emphasis, strikethrough, inline code and links drawn with egui. Links
 //! open only when they are `https://`; a bare `https://` address in the text is a link too,
 //! as GitHub shows it (its generated notes name pull requests and the changelog so); tables
 //! and pictures show their text.
+
+mod alerts;
 
 use craft_flow::{FBlock, Fmt, Inline, Kind, Para};
 use egui::{FontFamily, RichText};
@@ -24,7 +26,18 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str) {
     // One counter per list level, so numbered items count on and a deeper level restarts.
     let mut counters = [0_u32; 9];
     let mut first = true;
-    for block in flow.blocks.iter().take(MAX_BLOCKS) {
+    let mut blocks = flow.blocks.iter().take(MAX_BLOCKS).peekable();
+    while let Some(block) = blocks.next() {
+        if let Some((alert, para)) = alerts::start(block) {
+            alerts::show(ui, alert, |ui| {
+                alert_para(ui, &para, &mut counters);
+                while let Some(FBlock::Para(para)) = blocks.next_if(|own| alerts::goes_on(own)) {
+                    alert_para(ui, para, &mut counters);
+                }
+            });
+            first = false;
+            continue;
+        }
         match block {
             FBlock::Para(para) => {
                 para_block(ui, para, &mut counters, first);
@@ -39,6 +52,16 @@ pub(super) fn show(ui: &mut egui::Ui, text: &str) {
                 }
             }
         }
+    }
+}
+
+/// A paragraph or list item of an alert: upright, unlike a quote's.
+fn alert_para(ui: &mut egui::Ui, para: &Para, counters: &mut [u32; 9]) {
+    if para.list.is_some() {
+        para_block(ui, para, counters, false);
+    } else if !para.text().is_empty() {
+        *counters = [0; 9];
+        inlines(ui, &para.inlines, false);
     }
 }
 

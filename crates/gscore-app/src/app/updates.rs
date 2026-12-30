@@ -837,6 +837,41 @@ mod tests {
         assert!(app.updates.relaunch.is_none());
     }
     #[test]
+    fn github_alerts_in_the_notes_match_their_snapshot() {
+        use egui_kittest::kittest::Queryable as _;
+
+        let _gpu = crate::test_support::lock_gpu();
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(480.0, 540.0))
+            .wgpu()
+            .build_ui(|ui| {
+                if ui.ctx().cumulative_pass_nr() == 0 {
+                    // The bold face is there from the next frame on.
+                    crate::fonts::install(ui.ctx());
+                    super::super::style::install(ui.ctx());
+                    ui.ctx().request_repaint();
+                    return;
+                }
+                notes::show(
+                    ui,
+                    "## What's new\n- Colors for all tracks\n\n\
+                     > [!NOTE]\n> The **first** start takes longer.\n\n\
+                     > [!TIP]\n> Press `F1` for the shortcuts.\n\n\
+                     > [!IMPORTANT]\n> Songs are saved in a new format:\n>\n\
+                     > - older versions cannot open them\n> - Guitar Pro can\n\n\
+                     > [!WARNING]\n> Back up your songs before you update to this version, \
+                     because the first save changes the file for good.\n\n\
+                     > [!CAUTION]\n> See https://github.com/x/y/issues/1 first.\n\n\
+                     Text after it.\n\n> An ordinary quote.",
+                );
+            });
+        harness.run();
+        harness.get_by_label("Warning");
+        assert!(harness.query_by_label_contains("[!").is_none());
+        harness.snapshot("release_note_alerts");
+    }
+
+    #[test]
     fn release_notes_are_drawn_from_their_markdown() {
         use egui_kittest::kittest::Queryable as _;
 
