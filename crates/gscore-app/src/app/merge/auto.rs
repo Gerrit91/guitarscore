@@ -120,8 +120,15 @@ fn covered(change: &AutoChange, conflicts: &[MergeConflict]) -> bool {
                 }
         });
     }
-    if matches!(place.kind, ConflictKind::Buses | ConflictKind::Master) {
-        return conflicts.iter().any(|conflict| conflict.kind == place.kind);
+    if place.kind == ConflictKind::Master {
+        return conflicts.iter().any(|conflict| {
+            conflict.kind == place.kind && chain_place(conflict) == chain_place(place)
+        });
+    }
+    if place.kind == ConflictKind::Buses {
+        return conflicts
+            .iter()
+            .any(|conflict| conflict.kind == place.kind && conflict.location == place.location);
     }
     // A bar header change merged by itself is only covered by a conflict about a bar
     // header, not by a beat conflict in the same bar.
@@ -516,23 +523,25 @@ fn sound_changes(mine: bool, diff: &SoundDiff, origins: &Origins<'_>) -> Vec<Aut
             ));
         }
     }
-    if !diff.buses.is_empty() {
+    // Drawn with their values (see `sound_view::bus_change`), not told.
+    for bus in &diff.buses {
         changes.push(change(
             "Buses",
             ConflictKind::Buses,
-            "mixer buses".to_owned(),
-            fields_detail(&diff.buses),
+            bus.bus.label().to_owned(),
+            String::new(),
             (None, None),
         ));
     }
     for block in &diff.master {
-        let place = block
-            .slot
-            .map_or_else(String::new, |slot| format!(" place {slot}"));
+        let place = block.slot.map_or_else(
+            || "Master output level".to_owned(),
+            |slot| format!("Master chain place {slot} ({})", block.label),
+        );
         changes.push(change(
             "Master",
             ConflictKind::Master,
-            format!("master chain{place} ({})", block.label),
+            place,
             fields_detail(&block.changes),
             (None, None),
         ));

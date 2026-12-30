@@ -527,6 +527,8 @@ pub(super) fn show(
                         super::sound_view::boards(ui, merge, &conflict, Some(index))
                     } else if super::sound_view::has_settings(&conflict) {
                         super::sound_view::settings(ui, merge, &conflict, index)
+                    } else if gscore_sound_state::bus_of(&conflict).is_some() {
+                        super::sound_view::mixer_bus(ui, merge, &conflict, index)
                     } else if let Some(sides) = &conflict.values {
                         value_columns(ui, merge, &conflict, sides, taken, Some(index))
                     } else {
@@ -593,6 +595,7 @@ fn auto_section(
     }
     let _ = super::sound_view::boards(ui, merge, &change.place, None);
     super::sound_view::kit_change(ui, merge, change);
+    super::sound_view::bus_change(ui, merge, change);
     ui.add_space(6.0);
     if change.place.bar.is_some() {
         match look.fonts {

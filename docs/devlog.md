@@ -13613,3 +13613,12 @@ means when the tab is edited later.
   - Lost: a track's line layout when the other side renamed the track.
 - The clef has a small 8 below where the notes sound exactly an octave lower than written
   (`TrackView::sounds_an_octave_lower`): guitars and basses, in concert tone too.
+
+## 2026-12-30 — Mixer buses and the master chain in diff and merge
+
+- The merge asks bus by bus and, of the master chain, place by place (`merge.rs` `merge_buses`,
+  `merge_chain`), so two people's changes of different buses or places are both kept. It asked
+  about all buses, and about the whole master chain, without saying what differed.
+- Buses are drawn with level, mute and knobs side by side (`diff/detail.rs` `show_mixer_bus`), the
+  master as its board. The text diff names the bus: a changed "Size" could be any bus's.
+- The side taken is outlined for buses and drum kits too (`Sides::taken`).

@@ -29,9 +29,13 @@ pub(crate) fn push_sound(out: &mut String, diff: &SoundDiff, paint: &Paint) -> b
             out.push_str(&format!("  {line}\n"));
         }
     }
-    if !diff.buses.is_empty() {
-        let changes: Vec<String> = diff.buses.iter().map(|f| field(f, paint)).collect();
-        out.push_str(&format!("  Buses: {}\n", changes.join("; ")));
+    for change in &diff.buses {
+        let changes: Vec<String> = change.fields.iter().map(|f| field(f, paint)).collect();
+        out.push_str(&format!(
+            "  {}: {}\n",
+            change.bus.label(),
+            changes.join("; ")
+        ));
     }
     if !diff.master.is_empty() {
         let changes: Vec<String> = diff
@@ -198,7 +202,7 @@ fn one_track(diff: &SoundDiff, paint: &Paint) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gscore_sound_state::TrackSoundDiff;
+    use gscore_sound_state::{BusChange, MixerBus, TrackSoundDiff};
 
     fn off() -> Paint {
         Paint::new(false)
@@ -316,10 +320,13 @@ mod tests {
     fn buses_and_master_are_listed() {
         let diff = SoundDiff {
             tracks: vec![],
-            buses: vec![FieldChange {
-                what: "reverb size",
-                before: "2.0".to_owned(),
-                after: "3.0".to_owned(),
+            buses: vec![BusChange {
+                bus: MixerBus::Reverb,
+                fields: vec![FieldChange {
+                    what: "Size",
+                    before: "2.0".to_owned(),
+                    after: "3.0".to_owned(),
+                }],
             }],
             master: vec![BlockChange {
                 slot: None,
@@ -336,7 +343,7 @@ mod tests {
         assert!(push_sound(&mut out, &diff, &off()));
         assert_eq!(
             out,
-            "Sound:\n  Buses: reverb size: 2.0 → 3.0\n  Master: Compressor threshold -18 dB → -20 dB\n"
+            "Sound:\n  Reverb bus: Size: 2.0 → 3.0\n  Master: Compressor threshold -18 dB → -20 dB\n"
         );
     }
 }

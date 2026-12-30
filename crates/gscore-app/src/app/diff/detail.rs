@@ -1,6 +1,7 @@
 //! The centre of a diff tab when a non-bar entry of the Changes panel is chosen: the
-//! change old and new. Song info, layout summaries, tracks and the mixer buses are tables
-//! (what, old, new; differing values red and green). A track's sound and the master chain
+//! change old and new. Song info, layout summaries and tracks are tables (what, old, new;
+//! differing values red and green), the mixer buses too, with their effects' knobs. A
+//! track's sound and the master chain
 //! show the Sound chain board old and new, the changed blocks outlined, and under them
 //! each changed block's knobs old and new with the turned knobs marked red (old) and
 //! green (new). Everything here is read-only.
@@ -12,10 +13,11 @@ use gscore_guitar::BLOCKS;
 use gscore_model::diff::{BarPair, Summary, TrackDiff};
 use gscore_model::{MeasureIndex, Song, TrackIndex};
 use gscore_sound_state::diff::{
-    BlockChange, BlockChangeKind, compare_block, compare_chain, compare_settings, drum_part,
+    BlockChange, BlockChangeKind, MixerBus, PROGRAM_DEFAULT, compare_block, compare_chain,
+    compare_settings, drum_part,
 };
 use gscore_sound_state::labels::drum_part_field;
-use gscore_sound_state::state::TrackSound;
+use gscore_sound_state::state::{Buses, TrackSound};
 use gscore_sound_state::{SongState, TrackSoundDiff};
 
 use super::entries::{self, ChangeEntry, track_name};
@@ -40,6 +42,8 @@ pub(in crate::app) struct Sides<'a> {
     pub(in crate::app) words: [&'static str; 2],
     pub(in crate::app) labels: [&'a str; 2],
     pub(in crate::app) colors: [Color32; 2],
+    /// The side a merge takes, outlined.
+    pub(in crate::app) taken: Option<usize>,
 }
 
 impl<'a> Sides<'a> {
@@ -49,6 +53,7 @@ impl<'a> Sides<'a> {
             words: ["Old", "New"],
             labels: [&diff.labels.0, &diff.labels.1],
             colors: [REMOVED, ADDED],
+            taken: None,
         }
     }
 
@@ -142,13 +147,19 @@ pub(super) fn show(
                     }
                     ChangeEntry::Sound(index) => show_sound(ui, diff, new_song, index),
                     ChangeEntry::Buses => {
-                        let rows = diff
-                            .sound_diff
-                            .buses
-                            .iter()
-                            .map(|field| Row::new(field.what, &field.before, &field.after))
-                            .collect();
-                        table(ui, "diff_detail_buses", &Sides::of(diff), rows);
+                        let (old, new) = diff.sound_states(new_song);
+                        let buses = [old, new]
+                            .map(|state| state.map_or_else(Buses::default, |s| s.buses.clone()));
+                        for change in &diff.sound_diff.buses {
+                            ui.label(RichText::new(change.bus.label()).size(15.0).strong());
+                            ui.add_space(4.0);
+                            show_mixer_bus(
+                                ui,
+                                &Sides::of(diff),
+                                change.bus,
+                                [&buses[0], &buses[1]],
+                            );
+                        }
                     }
                     ChangeEntry::Master => {
                         let (old, new) = diff.sound_states(new_song);
@@ -768,7 +779,7 @@ pub(in crate::app) fn show_kit(
         side_by_side::show(
             ui,
             sides.colors,
-            None,
+            sides.taken,
             |ui, side| {
                 ui.label(RichText::new(sides.title(side)).weak());
             },
@@ -799,6 +810,55 @@ pub(in crate::app) fn show_kit(
                 }
             });
         ui.add_space(8.0);
+    }
+}
+
+/// A mixer bus old and new: its level and mute as a table where they differ, and its
+/// effect's knobs. A side without settings of its own says so.
+pub(in crate::app) fn show_mixer_bus(
+    ui: &mut egui::Ui,
+    sides: &Sides<'_>,
+    bus: MixerBus,
+    buses: [&Buses; 2],
+) {
+    let own = buses.map(|buses| bus.of(buses));
+    let level = |side: Option<(u8, bool, &BlockSetting)>| {
+        side.map_or_else(
+            || PROGRAM_DEFAULT.to_owned(),
+            |(level, ..)| db_text(level, 127),
+        )
+    };
+    let muted = |side: Option<(u8, bool, &BlockSetting)>| match side {
+        None => PROGRAM_DEFAULT,
+        Some((_, true, _)) => "on",
+        Some((_, false, _)) => "off",
+    };
+    let mut rows = vec![
+        Row::new("Level", level(own[0]), level(own[1])),
+        Row::new("Mute", muted(own[0]), muted(own[1])),
+    ];
+    rows.retain(|row| row.before != row.after);
+    if !rows.is_empty() {
+        table(ui, ("mixer_bus", bus.label()), sides, rows);
+        ui.add_space(6.0);
+    }
+    let blocks = own.map(|side| side.map(|(_, _, block)| block.clone()));
+    let change = match &blocks {
+        [Some(old), Some(new)] => compare_block(None, old, new),
+        // Only one song has the bus: its effect is new, or gone.
+        [None, Some(new)] => compare_block(None, &BlockSetting::of(BlockChoice::Empty), new),
+        [Some(old), None] => compare_block(None, old, &BlockSetting::of(BlockChoice::Empty)),
+        [None, None] => None,
+    };
+    if let Some(change) = change {
+        let missing = [0, 1].map(|side: usize| match own.get(side) {
+            Some(None) => "Follows the program's own setting.",
+            _ => "No effect.",
+        });
+        let blocks = blocks.map(|block| block.filter(|b| b.choice != BlockChoice::Empty));
+        ui.push_id(("mixer_bus_effect", bus.label()), |ui| {
+            show_block_or(ui, sides, &change.label, &change, blocks, missing);
+        });
     }
 }
 
@@ -897,7 +957,7 @@ fn strings_compare(
         side_by_side::show(
             ui,
             sides.colors,
-            None,
+            sides.taken,
             |ui, side| {
                 ui.label(RichText::new(sides.title(side)).weak());
             },
@@ -1005,7 +1065,7 @@ fn chain_compare(
     side_by_side::show(
         ui,
         sides.colors,
-        None,
+        sides.taken,
         |ui, side| {
             ui.label(RichText::new(sides.title(side)).strong());
         },
@@ -1089,7 +1149,26 @@ fn show_block(
     sides: &Sides<'_>,
     name: &str,
     block: &BlockChange,
-    [old, new]: [Option<BlockSetting>; 2],
+    settings: [Option<BlockSetting>; 2],
+) {
+    show_block_or(
+        ui,
+        sides,
+        name,
+        block,
+        settings,
+        ["No block in this place."; 2],
+    );
+}
+
+/// [`show_block`], with what a side without the block says in its place.
+fn show_block_or(
+    ui: &mut egui::Ui,
+    sides: &Sides<'_>,
+    name: &str,
+    block: &BlockChange,
+    settings: [Option<BlockSetting>; 2],
+    missing: [&str; 2],
 ) {
     let verb = match block.kind {
         BlockChangeKind::Added => "added",
@@ -1109,17 +1188,16 @@ fn show_block(
     // Whether the knobs show the change: then a table of the same values says it twice.
     let mut shown_in_knobs = false;
     let _ = take_marked_knob_drawn(ui);
-    let settings = [old, new];
     side_by_side::show(
         ui,
         sides.colors,
-        None,
+        sides.taken,
         |ui, at| {
             ui.label(RichText::new(sides.title(at)).weak());
         },
         |ui, at| {
             let Some(mut setting) = settings.get(at).cloned().flatten() else {
-                side_by_side::note(ui, "No block in this place.");
+                side_by_side::note(ui, missing.get(at).copied().unwrap_or_default());
                 return;
             };
             let (side, color) = sides.side(at);
@@ -1189,6 +1267,7 @@ mod tests {
                         words: ["Old", "New"],
                         labels: ["a", "b"],
                         colors: [REMOVED, ADDED],
+                        taken: None,
                     };
                     let rows = vec![Row::new("Output", "0.0 dB", "2.0 dB")];
                     table(ui, "test_sides_table", &sides, rows);

@@ -1455,3 +1455,145 @@ fn a_volume_change_within_the_song_is_in_the_changes_panel() {
     }
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// `song` with these mixer buses and this master chain.
+fn with_buses(song: &Song, buses: Buses) -> Song {
+    let state = SongState::new(Vec::new(), buses, Vec::new(), None).unwrap();
+    song.clone().with_notes(encode(Vec::new(), Some(&state)))
+}
+
+fn reverb_bus(level: u8, decay: f32) -> Option<gscore_sound_state::settings::ReverbBus> {
+    let mut bus = gscore_sound_state::settings::ReverbBus::default();
+    (bus.level, bus.block.decay) = (level, decay);
+    Some(bus)
+}
+
+/// A master chain of a compressor with this input level and, with `eq`, an equalizer after it.
+fn master_chain(input_db: f32, eq: bool) -> Option<ChainSetting> {
+    let mut chain = ChainSetting::default();
+    chain.blocks[0] = BlockSetting::of(BlockChoice::Compressor);
+    chain.blocks[0].input_db = input_db;
+    if eq {
+        chain.blocks[1] = BlockSetting::of(BlockChoice::Eq);
+    }
+    Some(chain)
+}
+
+#[test]
+fn mixer_buses_show_their_levels_and_knobs_old_and_new() {
+    let _gpu = common::lock_gpu();
+    let dir = temp_dir("diff-buses");
+    let (old_path, new_path) = (dir.join("old.gp"), dir.join("new.gp"));
+    let song = load(&testdata("basic/ornaments.gp"));
+    let old = Buses {
+        reverb: reverb_bus(127, 5.0),
+        ..Buses::default()
+    };
+    let new = Buses {
+        reverb: reverb_bus(90, 2.0),
+        chorus: Some(gscore_sound_state::settings::ChorusBus::default()),
+        ..Buses::default()
+    };
+    write_song(&old_path, &with_buses(&song, old));
+    write_song(&new_path, &with_buses(&song, new));
+    let labels = Some(("before".to_owned(), "after".to_owned()));
+    let mut harness = diff_harness(old_path, new_path, labels, false, true, Keymap::default());
+    harness.set_size(egui::vec2(1200.0, 1100.0));
+    harness.run();
+    // The row says which buses.
+    harness
+        .get_by_label_contains("Sound Reverb bus, Chorus bus")
+        .click();
+    harness.run();
+    let count = |text: &str| harness.query_all_by_label_contains(text).count();
+    assert!(count("Level") >= 1);
+    assert_eq!(count("Follows the program's own setting."), 1);
+    assert_eq!(count("Compressor bus"), 0, "it did not change");
+    harness.snapshot("diff_buses");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_merge_asks_bus_by_bus_and_place_by_place_of_the_master_chain() {
+    let _gpu = common::lock_gpu();
+    let dir = temp_dir("merge-buses");
+    let song = load(&testdata("basic/ornaments.gp"));
+    let [original, old_path, new_path] =
+        ["original.gp", "theirs.gp", "mine.gp"].map(|name| dir.join(name));
+    let buses = |level, decay, input_db, eq, chorus: bool| Buses {
+        reverb: reverb_bus(level, decay),
+        chorus: chorus.then(gscore_sound_state::settings::ChorusBus::default),
+        master: master_chain(input_db, eq),
+        ..Buses::default()
+    };
+    write_song(
+        &original,
+        &with_buses(&song, buses(127, 5.0, 0.0, false, false)),
+    );
+    // Mine adds the chorus, theirs the equalizer: both are kept without a question.
+    write_song(
+        &new_path,
+        &with_buses(&song, buses(90, 5.0, 4.0, false, true)),
+    );
+    write_song(
+        &old_path,
+        &with_buses(&song, buses(127, 2.0, 9.0, true, false)),
+    );
+    let mut harness = diff_harness(old_path, new_path, None, false, true, Keymap::default());
+    harness.set_size(egui::vec2(1200.0, 1200.0));
+    let ctx = harness.ctx.clone();
+    harness.state_mut().merge_diff(Some(original), &ctx);
+    wait_until_idle(&mut harness);
+    let info = harness.state().merge_info().expect("a merge tab opened");
+    let asked: Vec<&str> = (info.conflicts.iter())
+        .map(|conflict| conflict.location.as_str())
+        .collect();
+    assert_eq!(asked, ["Reverb bus", "Master chain place 1"]);
+    assert_eq!(info.auto.len(), 2, "{:?}", info.auto);
+    harness.run();
+    harness.snapshot("merge_bus");
+    harness
+        .get_by_label_contains("Theirs for conflict 0")
+        .click();
+    harness.run();
+    let row = |harness: &Harness<'static, GuitarScoreApp>, text: &str| {
+        let rows = harness.query_all_by_label_contains(text);
+        rows.count()
+    };
+    assert!(row(&harness, "Master chain place 1") >= 1);
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run();
+    assert_eq!(harness.state().merge_info().unwrap().chosen, 1);
+    harness.get_by_label_contains("Mine for conflict 1").click();
+    harness.run();
+    harness.snapshot("merge_master");
+    // Theirs' reverb, mine's compressor, and what each side added.
+    let merged = SongState::of_song(harness.state().document().unwrap().song());
+    let merged = merged.unwrap().unwrap().buses;
+    assert_eq!(
+        merged.reverb.map(|bus| (bus.level, bus.block.decay)),
+        Some((127, 2.0))
+    );
+    assert!(merged.chorus.is_some());
+    let master = merged.master.unwrap();
+    assert_eq!(master.blocks[0].input_db, 4.0);
+    assert_eq!(master.blocks[1].choice, BlockChoice::Eq);
+    // What merged by itself is drawn from the original on.
+    for (chosen, name) in [(2, "merge_auto_first"), (3, "merge_auto_second")] {
+        harness.key_press(egui::Key::ArrowDown);
+        harness.run();
+        assert_eq!(
+            harness.state().merge_info().unwrap().chosen,
+            chosen,
+            "{name}"
+        );
+        if harness
+            .query_all_by_label_contains("Original")
+            .next()
+            .is_some()
+        {
+            harness.snapshot("merge_auto_bus");
+        }
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
