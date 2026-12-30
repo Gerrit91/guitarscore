@@ -9,7 +9,7 @@ use std::sync::Arc;
 use egui::{Color32, RichText, ScrollArea, Stroke};
 use gscore_layout::{Fonts, Layout, MusicFontChoice, Theme};
 use gscore_model::diff::{
-    BarDiff, BarPair, BeatChange, FieldChange, HeaderChange, NoteChange, TrackDiff,
+    BarDiff, BarPair, BeatChange, FieldChange, HeaderChange, NoteChange, SongDiff, TrackDiff,
 };
 use gscore_model::{InstrumentSymbol, Song, TrackIndex, TrackStaves};
 
@@ -288,7 +288,7 @@ fn side_highlights(
                 });
             }
         }
-        if bar.rhythm_changed {
+        if bar.rhythm_changed || bar.clef.is_some() {
             out.push(PreviewHighlight {
                 measure: local,
                 kind: mod_kind,
@@ -430,6 +430,37 @@ fn side_highlights(
     }
     out.sort_by_key(|highlight| track_rank(highlight.target));
     out
+}
+
+/// What `diff` changed in bar `bar` of its old or new side, framed in the preview's bar
+/// `local`: the signs of the bar and the beats and notes of that side's track `track`, as the
+/// diff frames them (red what the new side dropped, green what it added).
+pub(in crate::app) fn change_frames(
+    diff: &SongDiff,
+    old_side: bool,
+    track: Option<usize>,
+    bar: usize,
+    local: usize,
+    staves: TrackStaves,
+) -> Vec<Frame> {
+    let whole = if old_side {
+        (BarPair::Removed { old: bar }, REMOVED)
+    } else {
+        (BarPair::Inserted { new: bar }, ADDED)
+    };
+    if diff.bars.iter().any(|pair| *pair == whole.0) {
+        return vec![Frame::wash(local, HighlightTarget::Bar, whole.1)];
+    }
+    let track = diff.tracks.iter().find(|entry| match entry {
+        TrackDiff::Matched { old, new, .. } => Some(if old_side { *old } else { *new }) == track,
+        _ => false,
+    });
+    side_highlights(track, old_side, bar, bar, staves)
+        .into_iter()
+        .chain(sound_highlights(track, old_side, bar, bar))
+        .chain(sign_highlights(&diff.headers, old_side, bar, bar))
+        .map(|highlight| Frame::wash(local, highlight.target, highlight.kind.color()))
+        .collect()
 }
 
 /// The highlight of something one side has: `in_other` tells whether the other side has it
@@ -898,6 +929,12 @@ fn single_changes(bar: &BarDiff) -> Vec<Change> {
                 ),
             ),
         });
+    }
+    if let Some((old, new)) = bar.clef {
+        out.push(whole(
+            LineKind::Changed,
+            format!("Clef: {} \u{2192} {}", old.label(), new.label()),
+        ));
     }
     for voice in &bar.voices {
         for change in &voice.beats {
@@ -1440,6 +1477,7 @@ mod tests {
                 voices: vec![VoiceDiff { voice, beats }],
                 rhythm_changed: false,
                 simile: None,
+                clef: None,
             };
             let texts: Vec<String> = change_lines(&bar).into_iter().map(|l| l.text).collect();
             (texts, change_kinds(&bar).count())

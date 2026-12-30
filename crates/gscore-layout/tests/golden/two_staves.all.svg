@@ -45,7 +45,7 @@
 <line x1="8" y1="41.81" x2="36.25" y2="41.81" stroke="#707070" stroke-width="0.13"/>
 <line x1="8" y1="42.81" x2="36.25" y2="42.81" stroke="#707070" stroke-width="0.13"/>
 <line x1="8" y1="43.81" x2="36.25" y2="43.81" stroke="#707070" stroke-width="0.13"/>
-<text x="8.6" y="42.81" font-family="Bravura" font-size="4" fill="#101010" data-glyph="gClef">&#xE050;</text>
+<text x="8.6" y="42.81" font-family="Bravura" font-size="4" fill="#101010" data-glyph="gClef8vb">&#xE052;</text>
 <text x="13.43" y="40.81" font-family="Bravura" font-size="4" fill="#101010" data-glyph="timeSig4">&#xE084;</text>
 <text x="13.43" y="42.81" font-family="Bravura" font-size="4" fill="#101010" data-glyph="timeSig4">&#xE084;</text>
 <text x="17.71" y="41.81" font-family="Bravura" font-size="4" fill="#101010" data-glyph="restQuarter">&#xE4E5;</text>

@@ -67,7 +67,7 @@ fn a_drum_kit_is_written_on_a_percussion_staff() {
     let has = |g: Glyph| glyphs.iter().any(|(glyph, _, _)| *glyph == g);
     assert!(has(Glyph::PercussionClef));
     assert!(
-        !has(Glyph::TabClef6) && !has(Glyph::GClef),
+        !has(Glyph::TabClef6) && !has(Glyph::GClef) && !has(Glyph::GClef8vb),
         "no tab and no pitched clef"
     );
     // Three hi-hats with cross heads, a bass drum and a snare with normal heads.
@@ -156,7 +156,7 @@ fn switching_a_track_to_drums_lays_it_out_again() {
     let guitar = cache
         .layout(&song, TrackIndex::new(0), &options, &fonts)
         .unwrap();
-    assert!(glyphs(&guitar.ops).iter().any(|g| g.0 == Glyph::GClef));
+    assert!(glyphs(&guitar.ops).iter().any(|g| g.0 == Glyph::GClef8vb));
     let _ = song.set_track_drums(TrackIndex::new(0), true).unwrap();
     let drums = cache
         .layout(&song, TrackIndex::new(0), &options, &fonts)

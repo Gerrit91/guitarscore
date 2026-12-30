@@ -400,21 +400,35 @@ pub(crate) fn draw_slur_arc(
     ))
 }
 
+/// The glyph of `clef` on this staff, and the staff position it sits on.
+fn glyph_of(clef: Clef, ctx: &Context<'_>) -> (Glyph, i32) {
+    let octave_lower = ctx
+        .notation
+        .is_some_and(|notation| notation.track.sounds_an_octave_lower());
+    clef.glyph(octave_lower)
+}
+
 /// Room a clef change takes at a measure start: the clef and the gap after it.
 pub(crate) fn clef_change_width(clef: Clef, ctx: &Context<'_>) -> f32 {
-    let (glyph, _) = clef.glyph();
+    let (glyph, _) = glyph_of(clef, ctx);
     CLEF_GAPS.0 + ctx.fonts.music.advance(glyph) + CLEF_GAPS.1
 }
 
 /// How far a clef stands out over the staff's top line.
 pub(crate) fn clef_reach(clef: Clef, ctx: &Context<'_>) -> f32 {
-    let (glyph, position) = clef.glyph();
+    let (glyph, position) = glyph_of(clef, ctx);
     (ctx.fonts.music.bbox(glyph).y_max - y_of(0.0, position)).max(0.0)
 }
 
 /// Draws a clef change at a measure start whose left edge is `x`.
-pub(crate) fn draw_clef_change(x: f32, top: f32, clef: Clef, ops: &mut Vec<DrawOp>) {
-    let (glyph, position) = clef.glyph();
+pub(crate) fn draw_clef_change(
+    x: f32,
+    top: f32,
+    clef: Clef,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
+    let (glyph, position) = glyph_of(clef, ctx);
     ops.push(DrawOp::Glyph {
         glyph,
         at: Point::new(x + CLEF_GAPS.0, y_of(top, position)),
@@ -426,14 +440,14 @@ pub(crate) fn draw_clef_change(x: f32, top: f32, clef: Clef, ops: &mut Vec<DrawO
 /// Room from a system start to where its first measure draws a key signature: the clef
 /// (the measure keeps the gap before the signature itself).
 pub(crate) fn key_start_width(clef: Clef, ctx: &Context<'_>) -> f32 {
-    let (glyph, _) = clef.glyph();
+    let (glyph, _) = glyph_of(clef, ctx);
     CLEF_GAPS.0 + ctx.fonts.music.advance(glyph)
 }
 
 /// The room the clef takes at the start of a system; with a key signature that starts the
 /// system, the signature follows after [`KEY_GAPS`].
 pub(crate) fn prefix_width(clef: Clef, key: i8, on_tab: bool, ctx: &Context<'_>) -> f32 {
-    let (glyph, _) = clef.glyph();
+    let (glyph, _) = glyph_of(clef, ctx);
     let clef_width = CLEF_GAPS.0 + ctx.fonts.music.advance(glyph);
     match KeySigLayout::plain(clef, key, on_tab, ctx) {
         Some(key_signature) => clef_width + KEY_GAPS.0 + key_signature.width + KEY_GAPS.1,
@@ -452,7 +466,7 @@ pub(crate) fn draw_staff_start(
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
-    let (glyph, position) = clef.glyph();
+    let (glyph, position) = glyph_of(clef, ctx);
     let clef_width = CLEF_GAPS.0 + ctx.fonts.music.advance(glyph);
     ops.push(DrawOp::Glyph {
         glyph,

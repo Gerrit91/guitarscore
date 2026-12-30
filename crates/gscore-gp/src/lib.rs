@@ -29,6 +29,7 @@ pub use io::gpif::fingerprint::{gpif_fingerprint, xml_fingerprint};
 pub use io::gpif_check::guitar_pro_problems;
 pub use io::gpif_share::{Sharing, share_identical};
 pub use io::gpx::writer_mark::written_by_guitarscore;
+pub use io::without_mixer as channel_strip_without_mixer;
 pub use io::{
     MAX_MIDI_STRINGS, MidiChoices, MidiFile, MidiFit, MidiGrid, MidiInstrument, MidiTrack,
     MidiTrackChoice, MusicXmlFile, is_musicxml,

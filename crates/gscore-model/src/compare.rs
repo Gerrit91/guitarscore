@@ -567,7 +567,7 @@ impl fmt::Debug for TempoLine {
 }
 
 /// The clef `measure` of `track` is drawn in; a bar that names none has its strings' own.
-fn shown_clef(track: &TrackView<'_>, measure: &MeasureView<'_>) -> Option<crate::Clef> {
+pub(crate) fn shown_clef(track: &TrackView<'_>, measure: &MeasureView<'_>) -> Option<crate::Clef> {
     if track.is_percussion() {
         return None;
     }

@@ -135,6 +135,12 @@ pub(crate) fn compare_song(before: &Song, after: &Song, bars: &BarAlignment) -> 
         tempo_text(before, MeasureIndex::new(0), before.tempo()),
         tempo_text(after, MeasureIndex::new(0), after.tempo()),
     );
+    describe::push(
+        &mut out,
+        "all voices in full color",
+        describe::yes_no(before.multi_voice()),
+        describe::yes_no(after.multi_voice()),
+    );
     let old_mix = before.master_mix();
     let new_mix = after.master_mix();
     if old_mix != new_mix {

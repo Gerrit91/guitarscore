@@ -146,8 +146,12 @@ pub(super) fn show(
                     .iter()
                     .enumerate()
                     .filter(|(_, conflict)| {
+                        // A bar's header is every track's: the ruler alone marks it.
                         conflict.bar == Some(column)
-                            && conflict.track.is_none_or(|track| track == row)
+                            && match conflict.track {
+                                Some(track) => track == row,
+                                None => conflict.kind != gscore_model::ConflictKind::BarHeader,
+                            }
                     })
                     .collect();
                 if let Some((_, conflict)) = bar_conflicts.first() {
@@ -328,15 +332,15 @@ pub(super) fn show(
                 node.set_role(egui::Role::Button);
             });
             if response.clone().on_hover_text(&label).clicked() {
-                actions.push(MergeAction::SelectBar(column));
-                if let Some(pointer) = response.interact_pointer_pos()
-                    && pointer.y >= rows_top
-                {
-                    let row = ((pointer.y - rows_top) / ROW_HEIGHT) as usize;
-                    if row < tracks {
-                        actions.push(MergeAction::SelectTrack(row));
-                    }
-                }
+                let row = response
+                    .interact_pointer_pos()
+                    .filter(|pointer| pointer.y >= rows_top)
+                    .map(|pointer| ((pointer.y - rows_top) / ROW_HEIGHT) as usize)
+                    .filter(|&row| row < tracks);
+                actions.push(match row {
+                    Some(track) => MergeAction::SelectCell { bar: column, track },
+                    None => MergeAction::SelectBar(column),
+                });
             }
         }
         for row in 0..tracks {
@@ -357,7 +361,7 @@ pub(super) fn show(
                 node.set_role(egui::Role::Button);
             });
             if response.clicked() {
-                actions.push(MergeAction::SelectTrack(row));
+                actions.push(MergeAction::ShowTrack(row));
             }
         }
     });

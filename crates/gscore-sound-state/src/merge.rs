@@ -36,6 +36,11 @@ pub fn chain_place(conflict: &MergeConflict) -> Option<usize> {
     digits.parse().ok()
 }
 
+/// Whether a sound conflict is about a track's settings outside its chain and strings.
+pub fn is_settings(conflict: &MergeConflict) -> bool {
+    conflict.kind == ConflictKind::SoundTrack && conflict.location.ends_with(": sound settings")
+}
+
 /// Whether a sound conflict is about a track's strings.
 pub fn is_strings(conflict: &MergeConflict) -> bool {
     conflict.kind == ConflictKind::SoundTrack && conflict.location.ends_with(": strings")
@@ -383,20 +388,42 @@ fn sound_merge_with(
     let mut tracks = Vec::new();
     for (index, origin) in origins.iter().enumerate() {
         let three_way = origin.base.is_some() && origin.mine.is_some() && origin.theirs.is_some();
-        let sound = if three_way {
+        let mut sound = if three_way {
             let base_sound = track_sound(&base_state, origin.base);
             let mine_sound = track_sound(&mine_state, origin.mine);
             let theirs_sound = track_sound(&theirs_state, origin.theirs);
-            merge_track_sound(
-                &mut resolver,
-                index,
-                (&base_sound, &mine_sound, &theirs_sound),
-            )
+            let mut sides = [
+                (base, origin.base, base_sound),
+                (mine, origin.mine, mine_sound),
+                (theirs, origin.theirs, theirs_sound),
+            ];
+            // How far a track sounds from what is written is on the track too, where the
+            // music's merge has decided it: no second question here.
+            let transposed = |song: &Song, track: Option<usize>| {
+                let track = song.track(gscore_model::TrackIndex::new(track?))?;
+                Some(track.transposition())
+            };
+            let on_track = (sides.iter())
+                .all(|(song, track, sound)| transposed(song, *track) == Some(sound.transpose));
+            if on_track && let Some(merged) = transposed(merged_song, Some(index)) {
+                for (_, _, sound) in &mut sides {
+                    sound.transpose = merged;
+                }
+            }
+            let [(_, _, base), (_, _, mine), (_, _, theirs)] = &sides;
+            merge_track_sound(&mut resolver, index, (base, mine, theirs))
         } else if origin.mine.is_some() {
             track_sound(&mine_state, origin.mine)
         } else {
             track_sound(&theirs_state, origin.theirs)
         };
+        // A track made a drum kit on one side is not transposed as the other side has it.
+        let drums = merged_song
+            .track(gscore_model::TrackIndex::new(index))
+            .is_some_and(|track| track.is_percussion());
+        if drums {
+            sound.transpose = 0;
+        }
         tracks.push(TrackState {
             track: index,
             identity: TrackIdentity::of(merged_song, index),
@@ -458,6 +485,16 @@ fn sound_merge_with(
         detail: "mine and theirs changed the linked recording/video differently".to_owned(),
         track: None,
     });
+    // Each side in words, so the choice shows which recording or video it is about.
+    if let Some(conflict) = resolver.conflicts.last_mut()
+        && conflict.location == "Linked media"
+    {
+        let [mine, theirs] = [mine, theirs].map(|song| with_state_applied(song.clone()));
+        let (mine, theirs) = gscore_model::linked_media_changes(&mine, &theirs);
+        if !mine.is_empty() {
+            conflict.values = Some((mine, theirs));
+        }
+    }
     let tempo_off = resolver.pick(&base_off, &mine_off, &theirs_off, || ConflictInfo {
         kind: ConflictKind::SoundBlock,
         location: "Tempo changes on or off".to_owned(),
@@ -470,16 +507,39 @@ fn sound_merge_with(
         .find(|side| split_tempo_switch(side.as_deref()) == (media.clone(), tempo_off))
         .cloned()
         .unwrap_or_else(|| with_tempo_switch(media.as_deref(), tempo_off));
-    let moved = merge_moved(
-        merged_song,
-        origins,
-        (&base_state.moved, &mine_state.moved, &theirs_state.moved),
-        two_way,
-    );
+    let moved = |first| {
+        let sides = (
+            base_state.moved.as_slice(),
+            mine_state.moved.as_slice(),
+            theirs_state.moved.as_slice(),
+        );
+        merge_moved(merged_song, origins, sides, two_way, first)
+    };
+    // Both sides' moved marks are kept; the same mark at two places is a question.
+    let (mine_first, theirs_first) = (moved(Choice::Mine), moved(Choice::Theirs));
+    let moved = if mine_first == theirs_first {
+        mine_first
+    } else {
+        let [mine, theirs] = [mine, theirs].map(|song| with_state_applied(song.clone()));
+        let (mine, theirs) = gscore_model::diff::moved_marks_text(&mine, &theirs);
+        let choice = resolver.decide(ConflictInfo {
+            kind: ConflictKind::SoundBlock,
+            location: "Marks moved by hand".to_owned(),
+            detail: "mine and theirs moved marks to different places".to_owned(),
+            track: None,
+        });
+        if let Some(conflict) = resolver.conflicts.last_mut() {
+            conflict.values = Some((mine.replace("; ", "\n"), theirs.replace("; ", "\n")));
+        }
+        match choice {
+            Choice::Mine => mine_first,
+            Choice::Theirs => theirs_first,
+        }
+    };
     let lines_of = |state: &SongState, song: &Song, side: fn(&TrackOrigin) -> Option<usize>| {
         let merged = |track| origins.iter().position(|own| side(own) == Some(track));
         let lines = state.lines.as_ref();
-        lines.map(|lines| lines.on_tracks_of(song, merged))
+        lines.map(|lines| lines.on_tracks_of(song, merged_song, merged))
     };
     let sides = [
         lines_of(&base_state, base, |origin| origin.base),
@@ -612,6 +672,201 @@ mod tests {
         }]
     }
 
+    /// A change of one thing the sound block keeps. Changes with the same `asked` belong
+    /// to one question.
+    struct Change {
+        name: &'static str,
+        asked: &'static str,
+        make: fn(&mut SongState),
+    }
+
+    fn sound(state: &mut SongState) -> &mut TrackSound {
+        &mut state.tracks[0].sound
+    }
+
+    fn tone(state: &mut SongState) -> &mut PresetTone {
+        sound(state).tone.as_mut().unwrap()
+    }
+
+    fn changes() -> Vec<Change> {
+        const SETTINGS: &str = "Track 1: sound settings";
+        // Kept on the track too, so asked with the music.
+        const TRANSPOSE: &str = "Track 1: transpose";
+        let change = |name, asked, make| Change { name, asked, make };
+        vec![
+            change("engine", SETTINGS, |s| {
+                sound(s).engine = Some(crate::state::SoundEngine::SoundFont);
+            }),
+            change("compressor send", SETTINGS, |s| sound(s).comp_send = 40),
+            change("transpose", TRANSPOSE, |s| sound(s).transpose = -12),
+            change("input trim", SETTINGS, |s| sound(s).trim_db = Some(-4.0)),
+            change("drum kit", SETTINGS, |s| {
+                sound(s).drum_kit = Some("MuldjordKit".to_owned());
+            }),
+            change("drum feel", SETTINGS, |s| sound(s).humanize.timing = 9),
+            change("drum room", SETTINGS, |s| {
+                sound(s).drum_room = Some(BlockSetting::of(BlockChoice::Reverb));
+            }),
+            change("drum room send", SETTINGS, |s| sound(s).drum_room_send = 33),
+            change("a drum part's level", SETTINGS, |s| {
+                sound(s).drum_parts = parts(r#"{"part":"kick","level":90}"#);
+            }),
+            change("a drum part's pan", SETTINGS, |s| {
+                sound(s).drum_parts = parts(r#"{"part":"toms","pan":20}"#);
+            }),
+            change("a drum part's room", SETTINGS, |s| {
+                sound(s).drum_parts = parts(r#"{"part":"snare","room":34}"#);
+            }),
+            change("a muted drum part", SETTINGS, |s| {
+                sound(s).drum_parts = parts(r#"{"part":"cymbals","muted":true}"#);
+            }),
+            change("a drum part's effects", SETTINGS, |s| {
+                let mut kit = parts(r#"{"part":"kick"}"#);
+                kit[0].chain.blocks[0] = BlockSetting::of(BlockChoice::Compressor);
+                sound(s).drum_parts = kit;
+            }),
+            change("strings", "Track 1: strings", |s| {
+                tone(s).sound.sustain = 3.5
+            }),
+            change("a knob", "Track 1: chain place 1", |s| {
+                tone(s).chain.blocks[0].drive = 0.9;
+            }),
+            change("an added block", "Track 1: chain place 3", |s| {
+                tone(s).chain.blocks[2] = BlockSetting::of(BlockChoice::Delay);
+            }),
+            change("output level", "Track 1: output level", |s| {
+                tone(s).chain.output_db = -6.0;
+            }),
+            change("reverb bus", "Mixer buses", |s| {
+                s.buses.reverb = Some(ReverbBus {
+                    level: 50,
+                    ..ReverbBus::default()
+                });
+            }),
+            change("compressor bus", "Mixer buses", |s| {
+                let bus = crate::settings::CompressorBus::default();
+                s.buses.compressor = Some(crate::settings::CompressorBus { level: 51, ..bus });
+            }),
+            change("chorus bus", "Mixer buses", |s| {
+                let bus = crate::settings::ChorusBus::default();
+                s.buses.chorus = Some(crate::settings::ChorusBus { muted: true, ..bus });
+            }),
+            change("master chain", "Master chain", |s| {
+                let mut chain = ChainSetting::default();
+                chain.blocks[0] = BlockSetting::of(BlockChoice::Compressor);
+                s.buses.master = Some(chain);
+            }),
+            change("linked recording", "Linked media", |s| {
+                s.media = Some(r#"{"source":"take.ogg","volume":0.5}"#.to_owned());
+            }),
+        ]
+    }
+
+    fn parts(part: &str) -> Vec<crate::state::DrumPartSound> {
+        vec![serde_json::from_str(part).unwrap()]
+    }
+
+    /// A song of one guitar with an amp, after `made`.
+    fn sounding(made: &[&Change]) -> Song {
+        let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).unwrap();
+        let mut chain = ChainSetting::default();
+        chain.blocks[0] = BlockSetting::of(BlockChoice::Amp);
+        let own = PresetTone {
+            program: 27,
+            kind: "steel".to_owned(),
+            sound: StringSound::from(default_string_model(StringKind::Steel)),
+            chain,
+        };
+        let mut entry = track_sound(TrackSound {
+            tone: Some(own),
+            ..TrackSound::default()
+        });
+        entry.identity = TrackIdentity::of(&song, 0);
+        let mut state = SongState::new(vec![entry], Buses::default(), Vec::new(), None).unwrap();
+        for change in made {
+            (change.make)(&mut state);
+        }
+        with_state_applied(song.with_notes(encode(Vec::new(), Some(&state))))
+    }
+
+    fn kept(song: &Song) -> SongState {
+        SongState::of_song(song).unwrap().unwrap()
+    }
+
+    #[test]
+    fn every_sound_setting_is_shown_asked_about_and_taken_whole_from_either_side() {
+        let mut wrong = Vec::new();
+        let plain = sounding(&[]);
+        for change in changes() {
+            let changed = sounding(&[&change]);
+            let name = change.name;
+            let shown = crate::sound_diff(
+                &plain,
+                &changed,
+                &[gscore_model::TrackPairing {
+                    old: Some(0),
+                    new: Some(0),
+                }],
+            );
+            if shown == crate::SoundDiff::default()
+                && gscore_model::diff(&plain, &changed).is_empty()
+            {
+                wrong.push(format!("{name}: the diff does not show it"));
+            }
+            for (mine, theirs) in [(&plain, &changed), (&changed, &plain)] {
+                for (choice, side) in [(Choice::Mine, mine), (Choice::Theirs, theirs)] {
+                    let choices = MergeChoices {
+                        score: &[choice; 9],
+                        sound: &[choice; 9],
+                    };
+                    let merged = merge_all_two(mine, theirs, choices);
+                    let asked: Vec<&str> = (merged.score.conflicts.iter())
+                        .chain(&merged.sound.conflicts)
+                        .map(|conflict| conflict.location.as_str())
+                        .collect();
+                    if asked != [change.asked] {
+                        wrong.push(format!("{name}: asked {asked:?}"));
+                    }
+                    if kept(&merged.song) != kept(side) {
+                        wrong.push(format!("{name}: {choice:?} is not that side's sound"));
+                    }
+                }
+                // With the original there is one answer.
+                let merged = merge_all(&plain, mine, theirs, MergeChoices::default());
+                if !merged.sound.conflicts.is_empty() || kept(&merged.song) != kept(&changed) {
+                    wrong.push(format!("{name}: not merged by itself"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn two_peoples_changes_of_different_sound_settings_are_both_kept() {
+        let mut wrong = Vec::new();
+        let plain = sounding(&[]);
+        let all = changes();
+        for mine in &all {
+            for theirs in &all {
+                if mine.name == theirs.name {
+                    continue;
+                }
+                let case = format!("mine {}, theirs {}", mine.name, theirs.name);
+                let sides = (sounding(&[mine]), sounding(&[theirs]));
+                let merged = merge_all(&plain, &sides.0, &sides.1, MergeChoices::default());
+                let asked = merged.score.conflicts.len() + merged.sound.conflicts.len();
+                if mine.asked == theirs.asked {
+                    if asked != 1 {
+                        wrong.push(format!("{case}: {asked} questions about one thing"));
+                    }
+                } else if asked != 0 || kept(&merged.song) != kept(&sounding(&[mine, theirs])) {
+                    wrong.push(format!("{case}: not both kept, {asked} questions"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     #[test]
     fn the_tempo_switch_merges_beside_linked_media() {
         let with_media = |media: Option<&str>| {
@@ -627,6 +882,20 @@ mod tests {
             r#"{"rows":true,"enabled":true,"volume":1.0,"tempo_off":true,"points":[]}"#,
         ));
         let linked = with_media(Some(r#"{"source":"take.ogg","volume":1.0}"#));
+        let other = with_media(Some(
+            r#"{"source":"live.ogg","volume":1.0,"colors":{"audio":255}}"#,
+        ));
+        let asked = merge_all_two(&linked, &other, MergeChoices::default())
+            .sound
+            .conflicts;
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        let (mine, theirs) = asked[0].values.clone().unwrap();
+        assert!(
+            mine.contains("take.ogg") && theirs.contains("live.ogg"),
+            "{mine} | {theirs}"
+        );
+        assert!(!mine.contains("volume"), "only what differs: {mine}");
+        assert!(theirs.contains("audio color: #0000ff"), "{theirs}");
         for (mine, theirs) in [(&off, &linked), (&linked, &off)] {
             let merged = sound_merge(&base, &base, mine, theirs, &origin(), &[]);
             assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
@@ -676,6 +945,26 @@ mod tests {
             .sound
             .clone();
         assert_eq!(sound.transpose, 2);
+    }
+
+    /// One side transposed the track, the other made it a drum kit, which has no
+    /// transposition: none is written that a save would drop.
+    #[test]
+    fn a_track_made_a_drum_kit_is_not_transposed() {
+        let base = Song::new_score().unwrap();
+        let at = gscore_model::TrackIndex::new(0);
+        let (mut kit, mut higher) = (base.clone(), base.clone());
+        let _ = kit.set_track_drums(at, true).unwrap();
+        let _ = higher.transpose_track_to(at, 2).unwrap();
+        for (mine, theirs) in [(&kit, &higher), (&higher, &kit)] {
+            let merged = merge_all(&base, mine, theirs, MergeChoices::default());
+            let track = merged.song.track(at).unwrap();
+            assert!(track.is_percussion());
+            assert_eq!(track.transposition(), 0);
+            let state = merged.sound.state.as_ref();
+            let sound = state.and_then(|state| state.track(0));
+            assert_eq!(sound.map_or(0, |track| track.sound.transpose), 0);
+        }
     }
 
     #[test]

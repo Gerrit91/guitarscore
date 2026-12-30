@@ -303,10 +303,11 @@ impl LinesState {
     }
 
     /// The same with each track's rules on the track of `song` they belong to, by its number
-    /// after `renumber`. A track that is not there takes its rules with it.
+    /// in `into` after `renumber`. A track that is not there takes its rules with it.
     pub(crate) fn on_tracks_of(
         &self,
         song: &Song,
+        into: &Song,
         renumber: impl Fn(usize) -> Option<usize>,
     ) -> LinesState {
         let there: Vec<TrackIdentity> = (0..song.track_count())
@@ -323,8 +324,10 @@ impl LinesState {
         let mut found = match_tracks(&entries, &there).into_iter();
         let views = self.views.iter().filter_map(|own| {
             let mut own = own.clone();
-            if let LinesOf::Track { track, .. } = &mut own.view {
+            if let LinesOf::Track { track, identity } = &mut own.view {
                 *track = found.next().flatten().and_then(&renumber)?;
+                // The track can have another name there.
+                *identity = TrackIdentity::of(into, *track);
             }
             Some(own)
         });
@@ -392,7 +395,7 @@ impl LinesState {
             apply(song, LineScope::Song, rules, &self.sections);
         }
         let names = song.score_views();
-        for own in self.on_tracks_of(song, Some).views {
+        for own in self.on_tracks_of(song, song, Some).views {
             let scope = match &own.view {
                 LinesOf::All => continue,
                 LinesOf::Track { track, .. } => LineScope::Track(TrackIndex::new(*track)),

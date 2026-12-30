@@ -1,12 +1,13 @@
 //! The merge view's conflicts table (right panel): one row per conflict with its kind,
 //! where it is and the side taken, styled like the diff's Changes table.
 
-use egui::{Color32, RichText, ScrollArea, Sense, Stroke, vec2};
+use egui::{Color32, RichText, ScrollArea, Sense, vec2};
 use gscore_model::{Choice, ConflictKind, MergeConflict, Song, TrackIndex};
 
 use super::{MergeAction, MergeTab};
 use crate::app::diff::bar::LineKind;
 use crate::app::diff::count::{MINUS, PLUS};
+use crate::app::diff::entries::ChangeGroup;
 use crate::app::{change_table, style};
 
 /// Draws the conflicts table.
@@ -38,7 +39,7 @@ fn conflicts_rows(
     } else {
         "Conflicts"
     };
-    ui.label(RichText::new(format!("{what} ({})", merge.conflicts.len())).strong());
+    ui.label(RichText::new(format!("{what} ({})", merge.conflict_row_count())).strong());
     ui.add_space(4.0);
     if merge.conflicts.is_empty() {
         ui.label(RichText::new("Nothing to decide: ready to save.").weak());
@@ -48,14 +49,19 @@ fn conflicts_rows(
         change_table::header(ui, ("Kind", "Where", "Taken"));
         ui.spacing_mut().item_spacing.y = 0.0;
         let tokens = style::tokens(ui);
-        for (index, conflict) in merge.conflicts.iter().enumerate() {
-            let kind = kind_label(conflict);
-            let place = place(song, conflict);
+        grouped_rows(ui, merge, false, actions, |ui, index, actions| {
+            let Some(conflict) = merge.conflicts.get(index) else {
+                return;
+            };
+            let members = merge.members(index);
+            let kind = row_kind(conflict, members.len());
+            let place = row_place(merge, song, index);
             let (taken, color) = if merge.own_covers(conflict) {
                 ("Own", tokens.accent)
             } else {
-                match merge.taken(index) {
+                match merge.row_taken(index) {
                     Some(choice) => (choice_label(choice), tokens.text_weak),
+                    None if merge.is_row_decided(index) => ("Mixed", tokens.text_weak),
                     None => ("Open", OPEN),
                 }
             };
@@ -69,7 +75,7 @@ fn conflicts_rows(
             // table's left indent.
             let open = merge.is_unfolded(index);
             let describe = if merge.two_way {
-                "how theirs differs"
+                "what differs"
             } else {
                 "what each side changed"
             };
@@ -93,24 +99,7 @@ fn conflicts_rows(
             } else {
                 tokens.text_weak
             };
-            let points = if open {
-                vec![
-                    centre + vec2(-4.0, -2.0),
-                    centre + vec2(4.0, -2.0),
-                    centre + vec2(0.0, 3.0),
-                ]
-            } else {
-                vec![
-                    centre + vec2(-2.0, -4.0),
-                    centre + vec2(3.0, 0.0),
-                    centre + vec2(-2.0, 4.0),
-                ]
-            };
-            painter.add(egui::Shape::convex_polygon(
-                points,
-                arrow_color,
-                Stroke::NONE,
-            ));
+            painter.add(change_table::arrow(centre, open, arrow_color));
             let mut fold_clicked = false;
             if arrow.clicked() {
                 fold_clicked = true;
@@ -131,8 +120,60 @@ fn conflicts_rows(
             if open {
                 side_changes(ui, merge, conflict);
             }
-        }
+        });
     });
+}
+
+/// Draws the rows of the conflicts, or (`own`) of the changes merged by themselves, with
+/// `row`, group by group under titles that open and close them.
+fn grouped_rows(
+    ui: &mut egui::Ui,
+    merge: &MergeTab,
+    own: bool,
+    actions: &mut Vec<MergeAction>,
+    mut row: impl FnMut(&mut egui::Ui, usize, &mut Vec<MergeAction>),
+) {
+    for group in ChangeGroup::ALL {
+        let rows = merge.group_rows(own, group);
+        if rows.is_empty() {
+            continue;
+        }
+        let open = !merge.closed.contains(&(own, group));
+        let title = ui.push_id(("merge_group", own, group.label()), |ui| {
+            change_table::group(ui, group.label(), rows.len(), open)
+        });
+        if title.inner.clicked() {
+            actions.push(MergeAction::FoldGroup {
+                own,
+                group,
+                open: !open,
+            });
+        }
+        if open {
+            for index in rows {
+                row(ui, index, actions);
+            }
+        }
+    }
+}
+
+/// The group a conflict or change is listed in, as in the diff's Changes panel.
+pub(super) fn group(place: &MergeConflict) -> ChangeGroup {
+    if is_layout_conflict(place) {
+        return ChangeGroup::Layout;
+    }
+    match place.kind {
+        ConflictKind::SongField => ChangeGroup::Song,
+        ConflictKind::BarHeader
+        | ConflictKind::BarRhythm
+        | ConflictKind::Beat
+        | ConflictKind::BarStructure => ChangeGroup::Bars,
+        ConflictKind::TrackStructure | ConflictKind::TrackField => ChangeGroup::Tracks,
+        ConflictKind::SoundTrack
+        | ConflictKind::SoundBlock
+        | ConflictKind::Buses
+        | ConflictKind::Master => ChangeGroup::Sound,
+    }
 }
 
 /// The lines of `own` not matched by a line of `other` (one-for-one, in order): what one
@@ -158,16 +199,19 @@ fn changed_lines<'a>(own: &'a str, other: &str) -> Vec<&'a str> {
 fn push_value_rows(
     ui: &mut egui::Ui,
     row: &mut usize,
+    what: &str,
     (mine, theirs): &(String, String),
-    color: Color32,
+    colors: (Color32, Color32),
 ) {
-    for (side, own, other) in [
-        (Choice::Mine, mine.as_str(), theirs.as_str()),
-        (Choice::Theirs, theirs.as_str(), mine.as_str()),
+    for (side, own, other, color) in [
+        (Choice::Mine, mine.as_str(), theirs.as_str(), colors.0),
+        (Choice::Theirs, theirs.as_str(), mine.as_str(), colors.1),
     ] {
         for line in changed_lines(own, other) {
+            let line = crate::app::value_marks::mark(what, line)
+                .map_or_else(|| line.to_owned(), |(_, words)| words);
             let label = format!("{} {line}", choice_label(side));
-            change_table::detail_row(ui, *row, choice_label(side), line, color, &label);
+            change_table::detail_row(ui, *row, choice_label(side), &line, color, &label);
             *row = row.saturating_add(1);
         }
     }
@@ -180,7 +224,8 @@ fn side_changes(ui: &mut egui::Ui, merge: &MergeTab, conflict: &MergeConflict) {
     ui.spacing_mut().item_spacing.y = 0.0;
     let tokens = style::tokens(ui);
     let sides: &[Choice] = if merge.two_way {
-        &[Choice::Theirs]
+        // The lines tell what mine has instead of theirs.
+        &[Choice::Mine]
     } else {
         &[Choice::Mine, Choice::Theirs]
     };
@@ -199,8 +244,13 @@ fn side_changes(ui: &mut egui::Ui, merge: &MergeTab, conflict: &MergeConflict) {
                     LineKind::Removed => MINUS,
                     LineKind::Changed => tokens.text,
                 };
-                let label = format!("{} {}", choice_label(side), line.text);
-                change_table::detail_row(ui, row, choice_label(side), &line.text, color, &label);
+                let name = match line.kind {
+                    LineKind::Changed if merge.two_way => "Changed",
+                    LineKind::Removed if merge.two_way => choice_label(Choice::Theirs),
+                    _ => choice_label(side),
+                };
+                let label = format!("{name} {}", line.text);
+                change_table::detail_row(ui, row, name, &line.text, color, &label);
                 row = row.saturating_add(1);
             }
             continue;
@@ -212,7 +262,15 @@ fn side_changes(ui: &mut egui::Ui, merge: &MergeTab, conflict: &MergeConflict) {
         match value {
             Some(_) => {
                 if !values_shown && let Some(values) = conflict.values.as_ref() {
-                    push_value_rows(ui, &mut row, values, tokens.text);
+                    let colors = match merge.two_way {
+                        true => (PLUS, MINUS),
+                        false => (tokens.text, tokens.text),
+                    };
+                    let what = conflict
+                        .location
+                        .rsplit_once(": ")
+                        .map_or("", |(_, what)| what);
+                    push_value_rows(ui, &mut row, what, values, colors);
                 }
                 values_shown = true;
             }
@@ -266,8 +324,10 @@ fn auto_rows(ui: &mut egui::Ui, merge: &MergeTab, song: &Song, actions: &mut Vec
     ui.spacing_mut().item_spacing.y = 0.0;
     let tokens = style::tokens(ui);
     let first = merge.conflicts.len();
-    for (offset, change) in merge.auto.iter().enumerate() {
-        let row = first.saturating_add(offset);
+    grouped_rows(ui, merge, true, actions, |ui, row, actions| {
+        let Some(change) = row.checked_sub(first).and_then(|at| merge.auto.get(at)) else {
+            return;
+        };
         let place = place(song, &change.place);
         let from = change.from.label();
         let right = [(from.to_owned(), tokens.text_weak)];
@@ -282,7 +342,7 @@ fn auto_rows(ui: &mut egui::Ui, merge: &MergeTab, song: &Song, actions: &mut Vec
             response.scroll_to_me(None);
             merge.reveal_row.set(false);
         }
-    }
+    });
 }
 
 /// The colour of a conflict still to decide.
@@ -375,6 +435,70 @@ pub(super) fn place(song: &Song, conflict: &MergeConflict) -> String {
     parts.join(" \u{00b7} ")
 }
 
+/// The kind of a table row: "Beats" for several of a bar.
+pub(super) fn row_kind(conflict: &MergeConflict, members: usize) -> &'static str {
+    if members > 1 {
+        "Beats"
+    } else {
+        kind_label(conflict)
+    }
+}
+
+/// Where the table row of conflict `index` is, a bar's beats in one: "Bar 5 · Clean Guitar ·
+/// beats 1-4, 7".
+pub(super) fn row_place(merge: &MergeTab, song: &Song, index: usize) -> String {
+    let Some(conflict) = merge.conflicts.get(index) else {
+        return String::new();
+    };
+    let members = merge.members(index);
+    let (Some(bar), Some(track), true) = (conflict.bar, conflict.track, members.len() > 1) else {
+        return place(song, conflict);
+    };
+    let mut voices: std::collections::BTreeMap<usize, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for member in members.iter().filter_map(|&at| merge.conflicts.get(at)) {
+        if let Some(beat) = member.beat {
+            let voice = voices.entry(member.voice.unwrap_or(0)).or_default();
+            voice.push(beat.saturating_add(1));
+        }
+    }
+    let mut parts = vec![
+        format!("Bar {}", bar.saturating_add(1)),
+        track_label(song, track),
+    ];
+    for (voice, beats) in voices {
+        let word = if beats.len() == 1 { "beat" } else { "beats" };
+        let beats = number_runs(beats);
+        parts.push(if voice == 0 {
+            format!("{word} {beats}")
+        } else {
+            format!("voice {}, {word} {beats}", voice.saturating_add(1))
+        });
+    }
+    parts.join(" \u{00b7} ")
+}
+
+/// Numbers with their runs shortened: "1-4, 7".
+fn number_runs(mut numbers: Vec<usize>) -> String {
+    numbers.sort_unstable();
+    numbers.dedup();
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for number in numbers {
+        match runs.last_mut() {
+            Some((_, end)) if end.saturating_add(1) == number => *end = number,
+            _ => runs.push((number, number)),
+        }
+    }
+    let runs = runs.iter().map(|(start, end)| {
+        if start == end {
+            start.to_string()
+        } else {
+            format!("{start}-{end}")
+        }
+    });
+    runs.collect::<Vec<_>>().join(", ")
+}
+
 /// A track's name, or "Track N" for one without.
 fn track_label(song: &Song, track: usize) -> String {
     song.track(TrackIndex::new(track))
@@ -394,7 +518,13 @@ fn capitalized(text: &str) -> String {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use super::changed_lines;
+    use super::{changed_lines, number_runs};
+
+    #[test]
+    fn beat_numbers_are_told_in_runs() {
+        assert_eq!(number_runs(vec![7, 1, 2, 3]), "1-3, 7");
+        assert_eq!(number_runs(vec![4]), "4");
+    }
 
     #[test]
     fn value_rows_list_only_the_lines_that_differ() {

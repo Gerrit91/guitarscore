@@ -1,13 +1,20 @@
 //! A sound conflict about a track's effect chain or strings, shown as the Sound chain
 //! window draws it: mine's and theirs' board, read-only, with the place in question
-//! outlined (in the accent colour on the side taken).
+//! outlined, each in its color (the side taken in the accent's outline).
 
 use egui::RichText;
-use gscore_model::{Choice, MergeConflict};
+use gscore_model::{Choice, ConflictKind, MergeConflict};
+use gscore_sound_state::merge::is_settings;
+use gscore_sound_state::state::TrackSound;
 use gscore_sound_state::{SongState, chain_place, is_strings};
 
 use super::MergeTab;
-use crate::app::diff::detail::{marked_block_knobs, marked_strings_tabs, read_only_board};
+use super::auto::{AutoChange, Source};
+use crate::app::diff::count::{MINUS, PLUS};
+use crate::app::diff::detail::{
+    Sides, marked_block_knobs, marked_strings_tabs, read_only_board, settings_compare, show_kit,
+};
+use crate::app::side_by_side;
 use crate::app::style;
 use crate::chain_settings::BlockChoice;
 use crate::settings::kind_from_id;
@@ -84,26 +91,22 @@ pub(super) fn boards(
     let outlined: Vec<usize> = vec![place.unwrap_or(0)];
     let turned = turned_knobs(merge, place, (origin.mine, origin.theirs));
     let taken = merge.taken(merge.chosen);
-    let tokens = style::tokens(ui);
     ui.add_space(10.0);
-    for (heard, label, state, number, song) in [
-        (
-            Choice::Mine,
-            merge.labels.0.as_str(),
-            mine_state.as_ref(),
-            origin.mine,
-            merge.side_song(true),
-        ),
-        (
-            Choice::Theirs,
-            merge.labels.1.as_str(),
-            theirs_state.as_ref(),
-            origin.theirs,
-            merge.side_song(false),
-        ),
-    ] {
-        let name = super::conflicts::choice_label(heard);
-        ui.horizontal(|ui| {
+    let choices = [Choice::Mine, Choice::Theirs];
+    let colors = side_colors(merge);
+    side_by_side::show(
+        ui,
+        colors,
+        choices.iter().position(|side| taken == Some(*side)),
+        |ui, side| {
+            let mine = side == 0;
+            let heard = if mine { Choice::Mine } else { Choice::Theirs };
+            let label = if mine {
+                &merge.labels.0
+            } else {
+                &merge.labels.1
+            };
+            let name = super::conflicts::choice_label(heard);
             let title = RichText::new(format!("{name} \u{2014} {label}")).strong();
             match index {
                 Some(index) => {
@@ -122,59 +125,148 @@ pub(super) fn boards(
                     ui.label(title);
                 }
             }
-            if let Some((mine, theirs)) = values {
-                let value = if heard == Choice::Mine { mine } else { theirs };
-                ui.add_space(8.0);
-                ui.label(RichText::new(value).weak());
+            if let Some((mine_value, theirs_value)) = values {
+                let value = if mine { mine_value } else { theirs_value };
+                ui.add(egui::Label::new(RichText::new(value).weak()).truncate())
+                    .on_hover_text(value);
             }
-        });
-        ui.add_space(2.0);
-        let tone = number
-            .and_then(|number| state?.track(number))
-            .and_then(|entry| entry.sound.tone.as_ref());
-        let Some(tone) = tone else {
-            ui.label(RichText::new("The built-in tone: no chain of its own.").weak());
-            ui.add_space(8.0);
-            continue;
-        };
-        // The side taken in the accent colour.
-        let color = if taken == Some(heard) {
-            tokens.accent
-        } else {
-            tokens.text_weak
-        };
-        let track_name = number
-            .and_then(|number| song.track(gscore_model::TrackIndex::new(number)))
-            .map(|track| track.name().to_owned())
-            .unwrap_or_default();
-        ui.push_id(("merge_board", merge.chosen, name), |ui| {
-            read_only_board(ui, &tone.chain, (&track_name, name), &outlined, color);
-        });
-        ui.add_space(4.0);
-        let salt = (merge.chosen, name);
-        match place {
-            Some(place) => {
-                let block = place
-                    .checked_sub(1)
-                    .and_then(|index| tone.chain.blocks.get(index))
-                    .filter(|block| block.choice != BlockChoice::Empty);
-                match block {
-                    Some(block) => marked_block_knobs(ui, salt, block.clone(), &turned, color),
-                    None => {
-                        ui.label(RichText::new("No block in this place.").weak());
+        },
+        |ui, side| {
+            let mine = side == 0;
+            let (state, number) = if mine {
+                (mine_state.as_ref(), origin.mine)
+            } else {
+                (theirs_state.as_ref(), origin.theirs)
+            };
+            let name = if mine { "Mine" } else { "Theirs" };
+            let color = colors.get(side).copied().unwrap_or(PLUS);
+            let tone = number
+                .and_then(|number| state?.track(number))
+                .and_then(|entry| entry.sound.tone.as_ref());
+            let Some(tone) = tone else {
+                side_by_side::note(ui, "The built-in tone: no chain of its own.");
+                return;
+            };
+            let track_name = number
+                .and_then(|number| {
+                    let song = merge.side_song(mine);
+                    song.track(gscore_model::TrackIndex::new(number))
+                })
+                .map(|track| track.name().to_owned())
+                .unwrap_or_default();
+            ui.push_id(("merge_board", merge.chosen, name), |ui| {
+                read_only_board(ui, &tone.chain, (&track_name, name), &outlined, color);
+            });
+            ui.add_space(4.0);
+            let salt = (merge.chosen, name);
+            match place {
+                Some(place) => {
+                    let block = place
+                        .checked_sub(1)
+                        .and_then(|index| tone.chain.blocks.get(index))
+                        .filter(|block| block.choice != BlockChoice::Empty);
+                    match block {
+                        Some(block) => marked_block_knobs(ui, salt, block.clone(), &turned, color),
+                        None => {
+                            side_by_side::note(ui, "No block in this place.");
+                        }
                     }
                 }
+                None => {
+                    let sound = match kind_from_id(&tone.kind) {
+                        Some(kind) => tone.sound.for_kind(kind),
+                        None => tone.sound,
+                    };
+                    ui.label(format!("Strings: {}", tone.kind));
+                    marked_strings_tabs(ui, salt, sound, &turned, color);
+                }
             }
-            None => {
-                let sound = match kind_from_id(&tone.kind) {
-                    Some(kind) => tone.sound.for_kind(kind),
-                    None => tone.sound,
-                };
-                ui.label(format!("Strings: {}", tone.kind));
-                marked_strings_tabs(ui, salt, sound, &turned, color);
+        },
+    );
+    ui.add_space(8.0);
+    clicked
+}
+
+/// Mine's and theirs' color: with two versions mine is what is new (green) and theirs what
+/// was (red); with an original both changed it.
+pub(super) fn side_colors(merge: &MergeTab) -> [egui::Color32; 2] {
+    [PLUS, if merge.two_way { MINUS } else { PLUS }]
+}
+
+/// The sound of track `number` in `state`, or an empty one.
+fn sound_of(state: Option<&SongState>, number: Option<usize>) -> TrackSound {
+    let track = state.and_then(|state| state.track(number?));
+    track.map(|track| track.sound.clone()).unwrap_or_default()
+}
+
+/// Whether the conflict is about a track's sound settings outside its chain and strings.
+pub(super) fn has_settings(conflict: &MergeConflict) -> bool {
+    conflict.track.is_some() && is_settings(conflict)
+}
+
+/// Mine's and theirs' sound settings for conflict `index`: the boxes that take a side, then
+/// what differs as a table and, of a drum kit, part by part. Returns the side ticked.
+pub(super) fn settings(
+    ui: &mut egui::Ui,
+    merge: &MergeTab,
+    conflict: &MergeConflict,
+    index: usize,
+) -> Option<Choice> {
+    let origin = merge.track_origins.get(conflict.track?).copied()?;
+    let (mine, theirs) = merge.sound_states();
+    let sounds = [
+        sound_of(mine.as_ref(), origin.mine),
+        sound_of(theirs.as_ref(), origin.theirs),
+    ];
+    let taken = merge.taken(index);
+    let mut clicked = None;
+    ui.columns(2, |columns| {
+        for (ui, side) in columns.iter_mut().zip([Choice::Mine, Choice::Theirs]) {
+            let name = super::conflicts::choice_label(side);
+            let mut ticked = taken == Some(side);
+            let response = style::check_box(ui, &mut ticked, RichText::new(name).strong())
+                .on_hover_text("Keep this side's sound settings in the result");
+            let label = format!("{name} for conflict {index} {}", conflict.location);
+            ui.ctx().accesskit_node_builder(response.id, |node| {
+                node.set_label(label.as_str());
+            });
+            if response.clicked() && taken != Some(side) {
+                clicked = Some(side);
             }
         }
-        ui.add_space(8.0);
-    }
+    });
+    ui.add_space(8.0);
+    let sides = Sides {
+        words: ["Mine", "Theirs"],
+        labels: [&merge.labels.0, &merge.labels.1],
+        colors: side_colors(merge),
+    };
+    let salt = ("merge_settings", index);
+    settings_compare(ui, salt, &sides, [&sounds[0], &sounds[1]]);
     clicked
+}
+
+/// What a side changed of a drum kit, from the original, for a change merged by itself.
+pub(super) fn kit_change(ui: &mut egui::Ui, merge: &MergeTab, change: &AutoChange) {
+    let place = &change.place;
+    let origin = place.track.and_then(|track| merge.track_origins.get(track));
+    let Some(origin) = origin.copied() else {
+        return;
+    };
+    if place.kind != ConflictKind::SoundTrack || chain_place(place).is_some() {
+        return;
+    }
+    let (mine, theirs) = merge.sound_states();
+    let new = match change.from {
+        Source::Theirs => sound_of(theirs.as_ref(), origin.theirs),
+        Source::Mine | Source::Both => sound_of(mine.as_ref(), origin.mine),
+    };
+    let base = SongState::of_song(merge.base_song()).ok().flatten();
+    let old = sound_of(base.as_ref(), origin.base);
+    let sides = Sides {
+        words: ["Original", "Result"],
+        labels: ["", ""],
+        colors: [MINUS, PLUS],
+    };
+    show_kit(ui, &sides, ("merge_kit", merge.chosen), [&old, &new]);
 }

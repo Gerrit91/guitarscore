@@ -7,6 +7,8 @@ use gscore_model::diff::{BarPair, FieldChange, SongDiff, Summary, TrackDiff};
 use gscore_model::{BarOrigin, ConflictKind, MergeConflict, Song, TrackIndex, TrackOrigin};
 use gscore_sound_state::{SoundDiff, chain_place};
 
+use crate::app::diff::detail::drawn_as_kit;
+
 /// Which side a change came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Source {
@@ -124,9 +126,10 @@ fn covered(change: &AutoChange, conflicts: &[MergeConflict]) -> bool {
     // A bar header change merged by itself is only covered by a conflict about a bar
     // header, not by a beat conflict in the same bar.
     if place.kind == ConflictKind::BarHeader && place.bar.is_some() && place.track.is_none() {
-        return conflicts
-            .iter()
-            .any(|conflict| conflict.kind == ConflictKind::BarHeader && conflict.bar == place.bar);
+        return conflicts.iter().any(|conflict| {
+            conflict.kind == ConflictKind::BarHeader
+                && (conflict.bar, conflict.track) == (place.bar, None)
+        });
     }
     if place.bar.is_none()
         && place.track.is_none()
@@ -479,11 +482,24 @@ fn sound_changes(mine: bool, diff: &SoundDiff, origins: &Origins<'_>) -> Vec<Aut
         };
         let number = track.saturating_add(1);
         if !track_diff.fields.is_empty() {
+            // A kit's room and parts are drawn (see `sound_view::kit_change`), not told.
+            let (kit, told): (Vec<FieldChange>, Vec<FieldChange>) = track_diff
+                .fields
+                .iter()
+                .cloned()
+                .partition(|field| drawn_as_kit(field.what));
+            let mut names = fields_names(&told);
+            if !kit.is_empty() {
+                if !names.is_empty() {
+                    names.push_str(", ");
+                }
+                names.push_str("drum mix");
+            }
             changes.push(change(
                 "Sound",
                 ConflictKind::SoundTrack,
-                format!("Track {number}: {}", fields_names(&track_diff.fields)),
-                fields_detail(&track_diff.fields),
+                format!("Track {number}: {names}"),
+                fields_detail(&told),
                 (None, Some(track)),
             ));
         }

@@ -13573,3 +13573,43 @@ means when the tab is edited later.
 - `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]` quotes in the release notes have a
   colored bar, a sign and a title (`updates/notes/alerts.rs`). Older versions show the marker as text.
   Open: a plain quote right after an alert is drawn as part of it (craft-markdown joins them).
+
+## 2026-12-30 — The merge view like the diff, drum kits part by part, an 8 under the clef
+
+- Drum sounds in the diff and the merge: a table per changed kit part, its chain old and new, its
+  knobs folded (`diff/detail.rs` `show_kit`). A part a file does not name counts as unset.
+- The merge view has the diff's groups and frames. A bar's beats of one track are one row
+  (`MergeTab::lead`), and the rows go bar by bar. Left/Right fold a row's details, Ctrl+Left/Right
+  take mine or theirs. A header conflict is marked in the ruler only.
+- A merge compared a note's stored GP7 pitch, so a song saved once without and once with the
+  track's transposition asked about every beat. Beats are compared by how they read
+  (`spelling::compare_by_spelling`), a track's written pitch by what it means.
+- The merge compares what is stored (it writes a whole file), the diff what it means, so a sound
+  only renamed was asked about in its bars. Two tests hold them together, either version as mine:
+  no question where the diff shows nothing, for songs saved again as GP7
+  (`test_merge_asks_like_the_diff`), and a question for every kind of change, each side taken
+  whole gives that side (`test_merge_every_change`). Merging a GP7 file with an older format is not
+  a goal: it asks about beats that read the same.
+- A track's row in the merge marks and lists only the track's changes, a sign's row its sign.
+- The frame of a bar line is measured from what is drawn (`bar_preview.rs` `bar_line_rect`): it hid
+  a double bar's second line and cut into the last note. A bar's frame ends past its bar line.
+- Values are drawn as what they are (`value_marks.rs`): colors, volume and pan, Guitar Pro's stored
+  numbers as bars. Sound boards and knobs of two versions stand side by side, framed green and red
+  and drawn smaller to fit (`side_by_side.rs`; laid out at full size, so they take no clicks).
+- Guitar Pro's channel strip repeats a track's volume and pan, which a save writes into it: a merge
+  compares it without them. Linked media conflicts say what differs, as the diff does.
+- Tests take every command and every sound setting through the diff and the merge
+  (`test_merge_every_change.rs`, `gscore-sound-state` `merge.rs`): a change is shown, asked about and
+  given back whole by the side taken; two people's changes are both kept, in every combination; any
+  mixture of answers can be saved. A new command without a merge test fails. They found, now fixed:
+  - Not shown in the diff: a changed clef, track symbol, "all voices in full color", marks moved by
+    hand, and a guitar switched to the SoundFont.
+  - Asked twice: a track's transposition, and a bar's clef.
+  - Not asked: two versions with marks moved by hand (both sides' were kept), and a deleted bar whose
+    master volume the other side had changed.
+  - Mixed answers that could not be saved or lost something: mute from one side with solo from the
+    other, drums with an instrument, a change to a sound the merge does not have, a tempo's label
+    without its tempo, a transposed track made a drum kit.
+  - Lost: a track's line layout when the other side renamed the track.
+- The clef has a small 8 below where the notes sound exactly an octave lower than written
+  (`TrackView::sounds_an_octave_lower`): guitars and basses, in concert tone too.

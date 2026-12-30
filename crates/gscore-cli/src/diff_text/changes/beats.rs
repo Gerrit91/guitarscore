@@ -237,6 +237,10 @@ pub(super) fn push_bar_diff(
         };
         out.push_str(&format!("    {line}\n"));
     }
+    if let Some((old, new)) = bar.clef {
+        let (new, old) = (paint.green(new.label()), paint.red(old.label()));
+        out.push_str(&format!("    clef: {new} (was {old})\n"));
+    }
 
     let signature = bar
         .new

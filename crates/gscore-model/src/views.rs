@@ -87,10 +87,14 @@ impl<'a> TrackView<'a> {
     }
 
     /// What the track sounds like relative to what is written, whatever the on/off switch
-    /// says: positive is higher, 0 when it is not transposed. GuitarScore's own setting
+    /// says: positive is higher, 0 when it is not transposed, as a drum kit never is.
+    /// GuitarScore's own setting
     /// (the Guitar Pro format's `<Transpose>` is the instrument's notation octave and is
     /// kept as it is).
     pub fn transposition(&self) -> i32 {
+        if self.inner.percussion_track {
+            return 0;
+        }
         self.inner
             .transpose_sound
             .clamp(-MAX_TRACK_TRANSPOSE, MAX_TRACK_TRANSPOSE)
@@ -108,6 +112,15 @@ impl<'a> TrackView<'a> {
         let (chromatic, octave) = self.inner.notation_transposition();
         // A damaged file could store anything.
         (chromatic.clamp(-48, 48), octave.clamp(-4, 4))
+    }
+
+    /// Whether the notes are written exactly an octave above where they sound, as for a guitar
+    /// or a bass: the clef then has a small 8 below it. As the score shows it, in concert
+    /// tone or not.
+    pub fn sounds_an_octave_lower(&self) -> bool {
+        let (chromatic, octave) = self.notation_transposition();
+        // Concert tone takes back the semitones and leaves the octave.
+        !self.is_percussion() && octave == -1 && (chromatic == 0 || self.shown_as.concert_tone)
     }
 
     /// How far the key and the letters on the staff are above the notes that sound, in

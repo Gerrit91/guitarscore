@@ -100,6 +100,21 @@ fn base_bar_changed(diff: &SongDiff, base_bar: usize) -> bool {
         })
 }
 
+/// Whether a side's master volume or pan changes in base bar `base_bar` (its own `bar`) are
+/// others than the original's.
+fn master_changed(base: &Song, side: &Song, base_bar: usize, bar: usize) -> bool {
+    [gp::MixTarget::Volume, gp::MixTarget::Pan]
+        .into_iter()
+        .any(|target| {
+            let in_bar = |song: &Song, bar: usize| -> Vec<gp::MixPoint> {
+                let points = song.inner().written_master_points(target);
+                let own = points.into_iter().filter(|(at, _)| *at == bar);
+                own.map(|(_, point)| point).collect()
+            };
+            in_bar(base, base_bar) != in_bar(side, bar)
+        })
+}
+
 /// Plans the merged bar sequence, recording conflicts for bars deleted/changed on both
 /// sides and for different bars inserted at the same place.
 pub(super) fn plan_bars(
@@ -211,7 +226,9 @@ pub(super) fn plan_bars(
                 theirs: t,
             }),
             (None, Some(t)) => {
-                if base_bar_changed(theirs_diff, base_bar) {
+                if base_bar_changed(theirs_diff, base_bar)
+                    || master_changed(base, theirs, base_bar, t)
+                {
                     let bar = out.len();
                     let choice = resolver.decide_bar(
                         ConflictInfo {
@@ -266,7 +283,8 @@ pub(super) fn plan_bars(
                 }
             }
             (Some(m), None) => {
-                if base_bar_changed(mine_diff, base_bar) {
+                if base_bar_changed(mine_diff, base_bar) || master_changed(base, mine, base_bar, m)
+                {
                     let bar = out.len();
                     let choice = resolver.decide_bar(
                         ConflictInfo {
@@ -311,6 +329,10 @@ fn header_content(mut header: gp::MeasureHeader) -> gp::MeasureHeader {
 /// A measure without positional fields and without the header's copies of signatures, for
 /// comparing two bars' musical content.
 pub(super) fn measure_body(mut measure: gp::Measure) -> gp::Measure {
+    // A switch is to a sound of the track, whatever that was called when it was read.
+    for switch in &mut measure.sound_switches {
+        switch.value = None;
+    }
     measure.number = 0;
     measure.start = 0;
     measure.track_index = 0;
@@ -321,10 +343,30 @@ pub(super) fn measure_body(mut measure: gp::Measure) -> gp::Measure {
     for voice in &mut measure.voices {
         voice.measure_index = 0;
         for beat in &mut voice.beats {
-            beat.start = None;
+            comparable_beat(beat);
         }
     }
     measure
+}
+
+/// Takes from `beat` what is no difference in the music: where it starts, how the file
+/// stored its notes' pitches, a bend's height beside its points (which say it), and a
+/// strummed chord's speed not written, which a save writes as an eighth's.
+fn comparable_beat(beat: &mut gp::Beat) {
+    beat.start = None;
+    let effect = &mut beat.effect;
+    if effect.arpeggio != gp::BeatStrokeDirection::None && effect.arpeggio_speed == 0 {
+        effect.arpeggio_speed = 8;
+    }
+    let bends = beat.notes.iter_mut().map(|note| &mut note.effect.bend);
+    for bend in bends.flatten().chain(&mut effect.tremolo_bar) {
+        if !bend.points.is_empty() {
+            bend.value = 0;
+        }
+    }
+    for note in &mut beat.notes {
+        crate::spelling::compare_by_spelling(note);
+    }
 }
 
 fn bars_equal(mine: &gp::Song, mine_bar: usize, theirs: &gp::Song, theirs_bar: usize) -> bool {
@@ -483,7 +525,16 @@ pub(super) fn merge_headers(
                     bar,
                     super::readable::tempo_change_value
                 );
-                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, marker, bar);
+                merge_header_field!(
+                    resolver,
+                    base_h,
+                    mine_h,
+                    theirs_h,
+                    merged,
+                    marker,
+                    bar,
+                    super::readable::section_value
+                );
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, repeat_open, bar);
                 merge_header_field!(
                     resolver,
@@ -553,6 +604,13 @@ pub(super) fn merge_headers(
                     bar,
                     super::readable::gradual_value
                 );
+                // Without the tempo there is nothing to name, to hide or to start from.
+                if merged.tempo == 0 && mine_h.tempo != theirs_h.tempo {
+                    merged.tempo_name.clear();
+                    merged.hide_tempo = false;
+                    merged.gradual_tempo = false;
+                    merged.tempo_mark = gp::TempoMark::default();
+                }
                 merge_header_field!(
                     resolver,
                     base_h,
@@ -671,9 +729,16 @@ fn merge_measure(
     mine_rhythm_changed: bool,
     theirs_rhythm_changed: bool,
 ) -> gp::Measure {
-    let base_body = measure_body(base.clone());
-    let mine_body = measure_body(mine.clone());
-    let theirs_body = measure_body(theirs.clone());
+    // The song's first switch says what the track plays anyway, as long as the bar is the
+    // first on every side: with a bar inserted before it, the switch counts.
+    let first_bar = [base, mine, theirs].iter().all(|bar| bar.header_index == 0);
+    let body = |measure: &gp::Measure| {
+        let mut body = measure_body(measure.clone());
+        body.sound_switches
+            .retain(|switch| !(first_bar && switch.sound == 0 && switch.position.abs() < 1e-6));
+        body
+    };
+    let (base_body, mine_body, theirs_body) = (body(base), body(mine), body(theirs));
     match resolver.auto(&base_body, &mine_body, &theirs_body) {
         Some(super::Choice::Mine) => return mine.clone(),
         Some(super::Choice::Theirs) => return theirs.clone(),
@@ -750,12 +815,64 @@ fn merge_measure(
     }
     merge_measure_field!(line_break, super::readable::line_break_value);
     merge_measure_field!(simile_mark);
-    merge_measure_field!(clef);
-    merge_measure_field!(has_clef);
+    // The clef and whether the bar names one are one thing.
+    let named = |measure: &gp::Measure| measure.has_clef.then(|| measure.clef.clone());
+    let clef = resolver.pick_rendered(
+        &named(base),
+        &named(mine),
+        &named(theirs),
+        || ConflictInfo {
+            kind: ConflictKind::BarHeader,
+            location: format!(
+                "bar {}, Track {}: clef",
+                merged_bar.saturating_add(1),
+                merged_track.saturating_add(1)
+            ),
+            detail: String::new(),
+            bar: Some(merged_bar),
+            track: Some(merged_track),
+            voice: None,
+            beat: None,
+        },
+        |mine, theirs| {
+            let text = super::readable::clef_value;
+            format!("mine: {}; theirs: {}", text(mine), text(theirs))
+        },
+        super::readable::clef_value,
+    );
+    merged.has_clef = clef.is_some();
+    merged.clef = clef.unwrap_or_else(|| mine.clef.clone());
     merge_measure_field!(clef_ottava);
     merge_measure_field!(x_properties);
     merge_measure_field!(sound_changes);
-    merge_measure_field!(sound_switches);
+    let raw = |switches: &Vec<gp::SoundSwitch>| {
+        if *switches == mine_body.sound_switches {
+            &mine.sound_switches
+        } else {
+            &theirs.sound_switches
+        }
+    };
+    let switches = resolver.pick_rendered(
+        &base_body.sound_switches,
+        &mine_body.sound_switches,
+        &theirs_body.sound_switches,
+        || ConflictInfo {
+            kind: ConflictKind::BarHeader,
+            location: format!(
+                "bar {}, Track {}: sound changes",
+                merged_bar.saturating_add(1),
+                merged_track.saturating_add(1)
+            ),
+            detail: String::new(),
+            bar: Some(merged_bar),
+            track: Some(merged_track),
+            voice: None,
+            beat: None,
+        },
+        detail_pair,
+        |switches| super::readable::switches_value(raw(switches)),
+    );
+    merged.sound_switches.clone_from(raw(&switches));
     merge_measure_field!(pedals, |marks: &Vec<gp::PedalMark>| {
         super::readable::pedals_value(marks)
     });
@@ -808,13 +925,11 @@ fn merge_measure(
             let mut bnorm = base_b.clone();
             let mut mnorm = mine_b.clone();
             let mut tnorm = theirs_b.clone();
-            bnorm.start = None;
-            mnorm.start = None;
-            tnorm.start = None;
-            // The syllables follow the lyrics decision (`copy_lyrics`).
-            bnorm.lyrics.clear();
-            mnorm.lyrics.clear();
-            tnorm.lyrics.clear();
+            for beat in [&mut bnorm, &mut mnorm, &mut tnorm] {
+                comparable_beat(beat);
+                // The syllables follow the lyrics decision (`copy_lyrics`).
+                beat.lyrics.clear();
+            }
             let beat = if let Some(choice) = resolver.auto(&bnorm, &mnorm, &tnorm) {
                 match choice {
                     super::Choice::Mine => mine_b.clone(),

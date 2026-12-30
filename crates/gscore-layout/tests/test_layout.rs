@@ -562,13 +562,13 @@ fn notation_adds_a_five_line_staff_and_one_notehead_per_note() {
             .count()
     };
     assert_eq!(glyphs(&with, Glyph::NoteheadBlack), 6);
-    assert_eq!(glyphs(&with, Glyph::GClef), 1);
+    assert_eq!(glyphs(&with, Glyph::GClef8vb), 1);
     // The rest is written in the notation only, as in Guitar Pro.
     assert_eq!(glyphs(&with, Glyph::RestQuarter), 1);
     assert_eq!(glyphs(&without, Glyph::RestQuarter), 1);
     // Bass tracks get the bass clef.
     let bass = common::layout(&testing::song(&[BASS_4], 1).unwrap(), 0);
-    assert_eq!(glyphs(&bass, Glyph::FClef), 1);
+    assert_eq!(glyphs(&bass, Glyph::FClef8vb), 1);
 }
 
 /// The staff test file changes clefs through the score: treble, bass, alto, tenor, treble.
@@ -583,12 +583,12 @@ fn clef_changes_are_read_and_drawn() {
             .filter(|op| matches!(op, DrawOp::Glyph { glyph, .. } if *glyph == wanted))
             .count()
     };
-    assert!(count(Glyph::GClef) >= 1, "treble clef");
-    assert!(count(Glyph::FClef) >= 1, "bass clef change");
+    assert!(count(Glyph::GClef8vb) >= 1, "treble clef");
+    assert!(count(Glyph::FClef8vb) >= 1, "bass clef change");
     assert!(
-        count(Glyph::CClef) >= 2,
+        count(Glyph::CClef8vb) >= 2,
         "alto and tenor clef changes (got {})",
-        count(Glyph::CClef)
+        count(Glyph::CClef8vb)
     );
 }
 

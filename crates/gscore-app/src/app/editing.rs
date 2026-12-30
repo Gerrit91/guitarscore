@@ -200,12 +200,18 @@ impl GuitarScoreApp {
                 ctx.request_repaint();
             }
         }
-        // In a merge tab Up/Down step through the conflicts and Left/Right take mine or
-        // theirs (mine is drawn on the left).
+        // In a merge tab the bare arrow keys do what they do in a diff tab; Ctrl+Left/Right
+        // take mine or theirs (mine is drawn on the left).
         if self.tabs.get(self.active).is_some_and(|tab| tab.is_merge()) {
             let key = |input: &mut egui::InputState, key: egui::Key| {
                 input.consume_key(egui::Modifiers::NONE, key)
             };
+            let (mine, theirs) = ctx.input_mut(|input| {
+                (
+                    input.consume_key(egui::Modifiers::COMMAND, egui::Key::ArrowLeft),
+                    input.consume_key(egui::Modifiers::COMMAND, egui::Key::ArrowRight),
+                )
+            });
             let (up, down, left, right, space) = ctx.input_mut(|input| {
                 (
                     key(input, egui::Key::ArrowUp),
@@ -224,17 +230,29 @@ impl GuitarScoreApp {
             if (left || right)
                 && let Some(conflict) = self.merge_chosen()
             {
-                let choice = if right {
+                self.apply_merge_action(super::merge::MergeAction::Fold {
+                    conflict,
+                    open: right,
+                });
+            }
+            if (mine || theirs)
+                && let Some(conflict) = self.merge_chosen()
+            {
+                let choice = if theirs {
                     gscore_model::Choice::Theirs
                 } else {
                     gscore_model::Choice::Mine
                 };
-                self.apply_merge_action(super::merge::MergeAction::Choose { conflict, choice });
+                self.apply_merge_action(super::merge::MergeAction::Choose {
+                    conflict,
+                    choice,
+                    beat_only: false,
+                });
             }
             if space && let Some(conflict) = self.merge_chosen() {
                 self.apply_merge_action(super::merge::MergeAction::ToggleFold { conflict });
             }
-            if up || down || left || right || space {
+            if up || down || left || right || space || mine || theirs {
                 ctx.request_repaint();
             }
         }

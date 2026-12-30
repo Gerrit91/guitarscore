@@ -208,9 +208,14 @@ impl Clef {
     }
 
     /// The clef glyph and the staff position its origin sits on (the G line for the
-    /// treble clef, the F line for the bass clef).
-    pub(crate) fn glyph(self) -> (Glyph, i32) {
+    /// treble clef, the F line for the bass clef). `octave_lower`: with an 8 below, for
+    /// notes that sound an octave lower than they are written.
+    pub(crate) fn glyph(self, octave_lower: bool) -> (Glyph, i32) {
         match self {
+            Clef::Treble if octave_lower => (Glyph::GClef8vb, 2),
+            Clef::Bass if octave_lower => (Glyph::FClef8vb, 6),
+            Clef::Alto if octave_lower => (Glyph::CClef8vb, 4),
+            Clef::Tenor if octave_lower => (Glyph::CClef8vb, 6),
             Clef::Treble => (Glyph::GClef, 2),
             Clef::Bass => (Glyph::FClef, 6),
             Clef::Alto => (Glyph::CClef, 4),

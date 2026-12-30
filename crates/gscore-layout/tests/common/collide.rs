@@ -325,7 +325,10 @@ fn expected(a: &InkBox, b: &InkBox) -> bool {
         ) => true,
         // The system's bracket or brace hooks over the clef's top: the font boxes touch,
         // the ink does not.
-        (Ink::Glyph(BracketTop | BracketBottom | Brace), Ink::Glyph(GClef | FClef | CClef)) => true,
+        (
+            Ink::Glyph(BracketTop | BracketBottom | Brace),
+            Ink::Glyph(GClef | FClef | CClef | GClef8vb | FClef8vb | CClef8vb),
+        ) => true,
         // A flag meets its own notehead at the stem: an up stem's flag starts at the
         // notehead's right edge, a down stem's at its left edge.
         (Ink::Glyph(Flag(flag)), Ink::Glyph(head)) if is_notehead(*head) => {
