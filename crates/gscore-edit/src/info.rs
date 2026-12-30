@@ -194,7 +194,7 @@ const TEXT: ParamInfo = ParamInfo {
     name: "text",
     required: true,
     default: None,
-    help: "The new text (percent-encoded for spaces and line breaks, as GuitarScore writes it)",
+    help: "The new text (with spaces or line breaks: `%%` first, then `%20` or `%0A`, such as `%%My%20Song`)",
 };
 
 const TEMPO: ParamInfo = ParamInfo {
@@ -264,7 +264,7 @@ const TITLE: ParamInfo = ParamInfo {
     name: "title",
     required: true,
     default: None,
-    help: "Section title (percent-encoded for spaces, as GuitarScore writes it)",
+    help: "Section title (with spaces: `%%` first, then `%20` for each, such as `%%My%20Song`)",
 };
 
 const SECTION_COLOR: ParamInfo = ParamInfo {
@@ -811,7 +811,7 @@ const TEMPO_LABEL: ParamInfo = ParamInfo {
     required: true,
     default: None,
     help: "What is written before the tempo, such as `rit.`; empty for nothing \
-           (percent-encoded for spaces, as GuitarScore writes it)",
+           (with spaces: `%%` first, then `%20` for each, such as `%%My%20Song`)",
 };
 
 const TEMPO_HIDDEN: ParamInfo = ParamInfo {

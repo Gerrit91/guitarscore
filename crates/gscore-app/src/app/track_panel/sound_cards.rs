@@ -134,10 +134,14 @@ fn tone_list(
                     ui.label(RichText::new(row.group.unwrap_or_default()).small().weak());
                     last_group = row.group;
                 }
-                let label = ui
-                    .selectable_label(row.selected, &row.label)
-                    .on_hover_text(&row.hint);
-                crate::app::tone_hover::note(ui, &label, &row.choice, sound);
+                let label = crate::app::tone_hover::menu_row(
+                    ui,
+                    row.selected,
+                    &row.label,
+                    &row.choice,
+                    sound,
+                )
+                .on_hover_text(&row.hint);
                 if label.clicked() {
                     chosen(row.choice.clone(), row.label.clone());
                     ui.close();

@@ -192,12 +192,25 @@ pub(super) fn header(
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
             |ui| {
                 ui.add_enabled_ui(view.sync_strip_available, |ui| {
-                    if icons::toggle_button(
+                    // Green with a recording that plays, as the video's icon beside it is
+                    // red with a video.
+                    let tip = match (view.audio_linked, view.audio_found) {
+                        (_, true) => "Show or hide the recording's sync strip\nAudio is linked",
+                        (true, false) => {
+                            "Show or hide the recording's sync strip\n\
+                             Audio is linked, but not loaded"
+                        }
+                        (false, false) => {
+                            "Show or hide the recording's sync strip\nNo audio is linked"
+                        }
+                    };
+                    if icons::toggle_button_found(
                         ui,
                         Icon::Waveform,
                         "Sync strip",
-                        "Show or hide the recording's sync strip",
+                        tip,
                         view.sync_strip,
+                        view.audio_found,
                     )
                     .on_disabled_hover_text("Open a song to show its sync strip")
                     .clicked()
