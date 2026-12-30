@@ -588,6 +588,8 @@ impl GuitarScoreApp {
         } else {
             shown_selection(document.editor().selection(), playing)
         };
+        let selection_ink =
+            super::voices::selection_color(theme.selection, shown_selection, voices);
         let in_selection = shown_selection
             .is_some_and(|selection| selection_contains(selection, document.song(), cursor));
         // The grid shows a measure selection; any other selection (or none) ends it there.
@@ -737,7 +739,8 @@ impl GuitarScoreApp {
                 // Where its ends can be dragged, on the screen.
                 let mut edges: Vec<SelectionEdge> = Vec::new();
                 if let Some(selection) = shown_selection {
-                    let staves = staff_selection_bands(&layout, document.shown_song(), selection);
+                    let staves =
+                        staff_selection_bands(&layout, document.shown_song(), selection, voices);
                     if !practice && !design_mode {
                         for bands in &staves {
                             edges.extend(selection_edges(bands, |band| {
@@ -765,14 +768,10 @@ impl GuitarScoreApp {
                         } else {
                             SELECTION_ALPHA
                         };
-                        painter.rect_filled(
-                            rect,
-                            2.0,
-                            canvas::color(theme.selection).gamma_multiply(alpha),
-                        );
+                        painter.rect_filled(rect, 2.0, selection_ink.gamma_multiply(alpha));
                         // A loop in the practice view: a firm line where it starts and ends.
                         if practice_loop {
-                            let stroke = egui::Stroke::new(2.5, canvas::color(theme.selection));
+                            let stroke = egui::Stroke::new(2.5, selection_ink);
                             if index == 0 {
                                 painter.vline(rect.left(), rect.y_range(), stroke);
                             }
@@ -1183,7 +1182,7 @@ impl GuitarScoreApp {
                     ui.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                 } else if let Some(edge) = hovered.filter(|_| plain && !response.dragged()) {
                     ui.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-                    let stroke = egui::Stroke::new(2.5, canvas::color(theme.selection));
+                    let stroke = egui::Stroke::new(2.5, selection_ink);
                     painter.vline(edge.x, edge.y, stroke);
                 }
                 if let Some(held) = tab.drag_edge
@@ -1916,30 +1915,34 @@ fn staff_selection_bands(
     layout: &Layout,
     song: &Song,
     selection: Selection,
+    voices: bool,
 ) -> Vec<Vec<gscore_layout::Rect>> {
     match selection {
         Selection::Beats { track, staff, .. } => layout
             .staff_places(track, staff)
-            .map(|places| selection_bands(places, song, selection, track))
+            .map(|places| selection_bands(places, song, selection, track, voices))
             .into_iter()
             .collect(),
         Selection::Measures { track, .. } => layout
             .tracks
             .iter()
             .filter(|places| track.is_none_or(|track| places.track == track))
-            .map(|places| selection_bands(&places.places, song, selection, places.track))
+            .map(|places| selection_bands(&places.places, song, selection, places.track, voices))
             .collect(),
     }
 }
 
 /// The selection's highlight on the page of `track`, in page units: one rectangle per
 /// system line, from the first selected column (or measure) on it to the last, so the band
-/// is solid between the notes and across bar lines.
+/// is solid between the notes and across bar lines. Where the voices are told apart
+/// (`voices`), a bar whose beats of the voice are all selected is covered from bar line to bar
+/// line: one long note would hardly show otherwise.
 fn selection_bands(
     places: &Places,
     song: &Song,
     selection: Selection,
     track: TrackIndex,
+    voices: bool,
 ) -> Vec<gscore_layout::Rect> {
     let rects: Vec<gscore_layout::Rect> = match selection {
         Selection::Beats {
@@ -1964,9 +1967,15 @@ fn selection_bands(
                     // A bar without beats in this voice has no column of its own: the
                     // selection covers the whole bar, as it does between two notes.
                     let has_beats = place.beats.iter().any(|beat| beat.voice == voice);
+                    let own = place.beats.iter().filter(|beat| beat.voice == voice);
+                    let end = own.map(|beat| beat.beat).max();
+                    let whole = voices
+                        && (measure > first.measure || first.beat.get() == 0)
+                        && (measure < last.measure || end.is_some_and(|end| last.beat >= end));
                     let mut left = place.left;
                     let mut right = place.right;
                     if measure == first.measure
+                        && !whole
                         && let Some(column) = has_beats
                             .then(|| places.column_rect(measure, voice, first.beat))
                             .flatten()
@@ -1974,6 +1983,7 @@ fn selection_bands(
                         left = column.origin.x;
                     }
                     if measure == last.measure
+                        && !whole
                         && let Some(column) = has_beats
                             .then(|| places.column_rect(measure, voice, last.beat))
                             .flatten()
@@ -2395,9 +2405,33 @@ mod tests {
     }
 
     #[test]
+    fn a_voice_selected_in_a_whole_bar_covers_the_bar_where_voices_are_told_apart() {
+        let song = testing::song(&[GUITAR_6], 2).unwrap();
+        let places = places();
+        let bar = places.measure(MeasureIndex::new(0)).unwrap();
+        let end = bar.beats.iter().map(|beat| beat.beat.get()).max().unwrap();
+        let covers = |to: usize, voices: bool| {
+            let selection = beats((0, 0), (0, to));
+            let bands = selection_bands(&places, &song, selection, TrackIndex::new(0), voices);
+            let band = bands[0];
+            (band.origin.x - bar.left).abs() < 1e-4
+                && (band.origin.x + band.width - bar.right).abs() < 1e-4
+        };
+        assert!(covers(end, true));
+        assert!(!covers(end, false), "one voice: from note to note, as ever");
+        assert!(!covers(end - 1, true), "not every beat");
+    }
+
+    #[test]
     fn selected_beats_make_one_solid_band_per_system() {
         let song = testing::song(&[GUITAR_6], 2).unwrap();
-        let bands = selection_bands(&places(), &song, beats((0, 1), (0, 3)), TrackIndex::new(0));
+        let bands = selection_bands(
+            &places(),
+            &song,
+            beats((0, 1), (0, 3)),
+            TrackIndex::new(0),
+            false,
+        );
         assert_eq!(bands.len(), 1, "no gaps between the columns");
         let band = bands[0];
         // From the left edge of beat 2's column to the right edge of beat 4's.
@@ -2405,12 +2439,24 @@ mod tests {
         assert!((band.origin.x + band.width - 40.9).abs() < 1e-4, "{band:?}");
 
         // Over a line break: one band on each system.
-        let bands = selection_bands(&places(), &song, beats((1, 1), (0, 2)), TrackIndex::new(0));
+        let bands = selection_bands(
+            &places(),
+            &song,
+            beats((1, 1), (0, 2)),
+            TrackIndex::new(0),
+            false,
+        );
         assert_eq!(bands.len(), 2);
         assert!(bands[0].origin.y < bands[1].origin.y);
 
         // Another track's selection is not drawn on this page.
-        let bands = selection_bands(&places(), &song, beats((0, 0), (0, 1)), TrackIndex::new(1));
+        let bands = selection_bands(
+            &places(),
+            &song,
+            beats((0, 0), (0, 1)),
+            TrackIndex::new(1),
+            false,
+        );
         assert!(bands.is_empty());
     }
 
@@ -2483,6 +2529,7 @@ mod tests {
             &song,
             beats((0, 1), (2, 1)),
             TrackIndex::new(0),
+            false,
         );
         assert_eq!(bands.len(), 1, "one band from the first to the last beat");
         let band = bands[0];
@@ -2501,6 +2548,7 @@ mod tests {
             &song,
             beats((0, 2), (1, 0)),
             TrackIndex::new(0),
+            false,
         );
         assert_eq!(bands.len(), 1);
         let band = bands[0];
@@ -2516,7 +2564,7 @@ mod tests {
             focus: MeasureIndex::new(0),
             track: None,
         };
-        let bands = selection_bands(&places(), &song, selection, TrackIndex::new(0));
+        let bands = selection_bands(&places(), &song, selection, TrackIndex::new(0), false);
         assert_eq!(bands.len(), 1);
         assert!((bands[0].origin.x - 5.0).abs() < 1e-4);
         assert!((bands[0].width - 40.0).abs() < 1e-4);
