@@ -150,7 +150,10 @@ The desktop app has a read-only diff view:
 guitarscore --diff old.gp new.gp
 guitarscore --diff old.gp new.gp --labels before after
 guitarscore old.gp new.gp --labels before after   # --diff may be left out
+svn diff --force --diff-cmd guitarscore song.gp   # Subversion opens it
 ```
+
+Subversion's arguments (`-u -L OLD -L NEW OLD NEW`) are read as two files with labels.
 
 Two files with or without `--diff` open a diff tab; one file still opens a song as
 before, and `--labels` needs two files to compare. The tab is named from the two labels

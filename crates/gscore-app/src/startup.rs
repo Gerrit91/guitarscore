@@ -85,6 +85,17 @@ struct CliArgs {
     /// Labels shown for the old and new songs of a diff
     #[arg(long, value_names = ["OLD", "NEW"], num_args = 2)]
     labels: Option<Vec<String>>,
+    /// One label, given twice, as Subversion's `--diff-cmd guitarscore` passes them
+    #[arg(
+        short = 'L',
+        long = "label",
+        value_name = "LABEL",
+        conflicts_with = "labels"
+    )]
+    label: Vec<String>,
+    /// Accepted with two files, as Subversion passes it; changes nothing
+    #[arg(short = 'u', long)]
+    unified: bool,
     /// Three-way merge BASE MINE THEIRS in a merge tab
     #[arg(long, value_names = ["BASE", "MINE", "THEIRS"], num_args = 3)]
     merge: Option<Vec<PathBuf>>,
@@ -141,6 +152,8 @@ impl CommandLine {
             mut files,
             diff,
             labels,
+            label,
+            unified,
             merge,
             merge_tool,
             output,
@@ -173,7 +186,12 @@ impl CommandLine {
                 }
             }
             Some(_) => return Err("--labels takes two labels: OLD NEW".to_owned()),
-            None => None,
+            None => match label.as_slice() {
+                [] => None,
+                // Subversion puts a tab between the name and the revision.
+                [old, new] => Some((old.replace('\t', " "), new.replace('\t', " "))),
+                _ => return Err("-L is given twice: -L OLD -L NEW".to_owned()),
+            },
         };
         let pair = match (diff, files.as_slice()) {
             (Some(pair), []) => match pair.as_slice() {
@@ -191,6 +209,9 @@ impl CommandLine {
         };
         if labels.is_some() && pair.is_none() {
             return Err("--labels needs two files to compare (or --diff OLD NEW)".to_owned());
+        }
+        if unified && pair.is_none() {
+            return Err("-u needs two files to compare".to_owned());
         }
         let mut diff = pair.map(|(old, new)| DiffAsked { old, new, labels });
         let merge = match (merge, merge_tool) {
@@ -767,6 +788,29 @@ mod tests {
         assert_eq!(diff.old, Path::new("old.gp"));
         assert_eq!(diff.labels.as_ref().map(|l| l.0.as_str()), Some("base"));
         assert!(parsed.file.is_none());
+    }
+
+    #[test]
+    fn subversions_diff_cmd_form_compares_two_files() {
+        let (old, new) = ("song.gp\t(revision 63)", "song.gp\t(working copy)");
+        let parsed = parse(&["-u", "-L", old, "-L", new, "/tmp/svn-a1", "song.gp"]).unwrap();
+        assert!(parsed.file.is_none());
+        let diff = parsed.diff.unwrap();
+        assert_eq!(diff.old, Path::new("/tmp/svn-a1"));
+        assert_eq!(diff.new, Path::new("song.gp"));
+        let labels = diff.labels.unwrap();
+        assert_eq!(labels.0, "song.gp (revision 63)");
+        assert_eq!(labels.1, "song.gp (working copy)");
+
+        assert!(parse(&["-u", "song.gp"]).is_err());
+        assert!(parse(&["-L", "a", "old.gp", "new.gp"]).is_err());
+        assert!(parse(&["-L", "a", "-L", "b", "song.gp"]).is_err());
+        assert!(
+            parse(&[
+                "-L", "a", "-L", "b", "--labels", "a", "b", "old.gp", "new.gp"
+            ])
+            .is_err()
+        );
     }
 
     #[test]

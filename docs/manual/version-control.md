@@ -17,6 +17,8 @@ Desktop app only.
 
 **Open it from Git:** `git difftool`, after the [setup](#set-up-git).
 
+**Open it from Subversion:** `svn diff`, after the [setup](#subversion).
+
 ![Two versions of a riff compared, with the changed notes in red and green](../media/manual/compare.png)
 
 - Removed notes are red, new ones green.
@@ -78,9 +80,16 @@ If `guitarscore` or `gscore-cli` is not found, write its full path.
 |---|---|
 | See your changes in the terminal | `git diff` |
 | See them in the app | `git difftool` |
+| See the last commit in the app | `git difftool HEAD~1 -- song.gp` |
 | Compare with an older version | `git difftool HEAD~3 -- song.gp` |
 | Read a song's history | `git log -p song.gp` |
 | Merge a branch | `git merge other-branch` |
+
+Without the setup, this opens the app too:
+
+```bash
+git difftool --no-prompt --extcmd "guitarscore --diff" HEAD~1 -- song.gp
+```
 
 `git diff` shows the changed beats and the tablature:
 
@@ -103,11 +112,30 @@ Until you decide, your own version stays in the file, so the song always opens.
 
 ## Subversion
 
-```bash
-svn diff --force --diff-cmd gscore-cli song.gp
-```
+Choose where changes are shown. In the file `~/.subversion/config`, add one of these lines under
+`[helpers]`:
 
-`--force` is needed because Subversion treats `.gp` files as binary.
+| Show changes | Line |
+|---|---|
+| In the terminal | `diff-cmd = gscore-cli` |
+| In the app | `diff-cmd = guitarscore` |
+
+If the program is not found, write its full path.
+
+| You want to | Command |
+|---|---|
+| See your changes since the last commit | `svn diff --force song.gp` |
+| See what the last commit changed | `svn diff --force -r PREV song.gp` |
+| See what one commit changed | `svn diff --force -c 64 song.gp` |
+| Compare two versions | `svn diff --force -r 60:64 song.gp` |
+| Use the other program once | `svn diff --force --diff-cmd guitarscore song.gp` |
+| See only the tablature (terminal) | `svn diff --force -x "--tab-only" song.gp` |
+
+- `--force` is needed because Subversion treats `.gp` files as binary.
+- Choose `gscore-cli` if the repository has text files too: it shows their usual line by line
+  changes. The app only opens songs.
+- With the app, always name the song. Otherwise it opens for every changed file, one after the other.
+- Run `svn update` after a commit. Until then, `svn list` and `svn log` can leave it out.
 
 ## TortoiseSVN
 
