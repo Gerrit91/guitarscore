@@ -13,7 +13,7 @@
 <line x1="8" y1="24.16" x2="55.2" y2="24.16" stroke="#707070" stroke-width="0.13"/>
 <line x1="8" y1="25.16" x2="55.2" y2="25.16" stroke="#707070" stroke-width="0.13"/>
 <line x1="8" y1="26.16" x2="55.2" y2="26.16" stroke="#707070" stroke-width="0.13"/>
-<text x="8.6" y="23.16" font-family="Bravura" font-size="4" fill="#101010" data-glyph="fClef">&#xE062;</text>
+<text x="8.6" y="23.16" font-family="Bravura" font-size="4" fill="#101010" data-glyph="fClef8vb">&#xE064;</text>
 <text x="12.34" y="21.36" font-family="Noto Sans" font-size="1.1" fill="#404040">1</text>
 <text x="13.14" y="23.16" font-family="Bravura" font-size="4" fill="#101010" data-glyph="timeSig4">&#xE084;</text>
 <text x="13.14" y="25.16" font-family="Bravura" font-size="4" fill="#101010" data-glyph="timeSig4">&#xE084;</text>

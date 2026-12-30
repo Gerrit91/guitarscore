@@ -6,7 +6,7 @@
 //! any other bar the marks go back to where the layout puts them, and the user is told.
 
 use gscore_model::{
-    BeatIndex, BeatMark, BeatPosition, MarkEnds, MarkPlace, MeasureIndex, Song, StaffIndex,
+    BeatIndex, BeatMark, BeatPosition, Choice, MarkEnds, MarkPlace, MeasureIndex, Song, StaffIndex,
     StaffLine, StringNumber, TrackIndex, TrackOrigin, TrackStaves, VoiceIndex,
 };
 use serde::{Deserialize, Serialize};
@@ -283,12 +283,14 @@ pub fn apply_moved(moved: &[MovedState], song: &mut Song) -> PutBack {
 }
 
 /// The moved marks of `merged`, each of its tracks taking those of the tracks it came from:
-/// one side's when only that side moved any, else both sides', mine where they disagree.
+/// one side's when only that side moved any, else both sides', those of `first` where they
+/// disagree. Two songs without their original have one side's marks: `first`'s.
 pub(crate) fn merge_moved(
     merged: &Song,
     origins: &[TrackOrigin],
     (base, mine, theirs): (&[MovedState], &[MovedState], &[MovedState]),
     two_way: bool,
+    first: Choice,
 ) -> Vec<MovedState> {
     if mine.is_empty() && theirs.is_empty() {
         return Vec::new();
@@ -306,7 +308,12 @@ pub(crate) fn merge_moved(
         } else if three_way && same_marks(mine, base) {
             &[theirs]
         } else {
-            &[theirs, mine]
+            match (first, two_way) {
+                (Choice::Mine, true) => &[mine],
+                (Choice::Theirs, true) => &[theirs],
+                (Choice::Mine, false) => &[theirs, mine],
+                (Choice::Theirs, false) => &[mine, theirs],
+            }
         };
         for staff in sides.iter().copied().flatten() {
             let _ = staff.apply(&mut song, TrackIndex::new(track));

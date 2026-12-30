@@ -12,36 +12,14 @@
 )]
 #![allow(unused_crate_dependencies)]
 
-use std::path::Path;
-
 use gscore_edit::TabEditor;
-use gscore_model::{Choice, Difference, Song, TrackIndex, differences};
-use gscore_play::Sequence;
-use gscore_session::{FileFormat, SaveOptions};
+use gscore_model::{Choice, Song, TrackIndex};
 use gscore_sound_state::merge::{MergeChoices, MergedSong, merge_all, merge_all_two};
-use gscore_sound_state::state::{for_editing, for_saving, with_state_applied};
 use gscore_sound_state::{SoundDiff, sound_diff};
 
 mod sessions;
 
-use sessions::{run, session, shortened, songs};
-
-/// `song` as a file has it: saved and opened again, or why it cannot be.
-fn reopened(song: &Song) -> Result<Song, String> {
-    let options = SaveOptions {
-        format: FileFormat::Gp,
-        allow_losses: false,
-    };
-    let (saved, _) = for_saving(song.clone());
-    let (bytes, _) = gscore_session::save_bytes(&saved, options).map_err(|error| {
-        format!("not saved: {error:?}")
-            .chars()
-            .take(300)
-            .collect::<String>()
-    })?;
-    let opened = gscore_session::open_bytes(Path::new("a.gp"), bytes).unwrap();
-    Ok(with_state_applied(opened.0.song))
-}
+use sessions::{reopened, run, session, shortened, songs, unlike};
 
 /// `song` after `lines`, as its file has it.
 fn edited(song: &Song, lines: &[String]) -> Result<Song, String> {
@@ -50,26 +28,6 @@ fn edited(song: &Song, lines: &[String]) -> Result<Song, String> {
         run(&mut editor, line);
     }
     reopened(editor.song())
-}
-
-/// How `got` differs from `wanted` when opened, in its music, its sync or how it plays.
-fn unlike(wanted: &Song, got: &Song) -> Option<String> {
-    let [wanted, got] = &[wanted, got].map(|song| for_editing(song.clone()));
-    let found = differences(wanted, got);
-    if !found.is_empty() {
-        let found: Vec<String> = found.iter().take(3).map(Difference::readable).collect();
-        return Some(found.join("; "));
-    }
-    let shown = gscore_model::diff(wanted, got);
-    if !shown.is_empty() {
-        let shown: String = format!("{shown:?}").chars().take(600).collect();
-        return Some(format!("the comparison shows {shown}"));
-    }
-    if wanted.media_state() != got.media_state() {
-        return Some("the linked recording".to_owned());
-    }
-    let played = |song: &Song| Sequence::new(song, None).ok();
-    (played(wanted) != played(got)).then(|| "how it plays".to_owned())
 }
 
 const MINE: MergeChoices<'static> = MergeChoices {

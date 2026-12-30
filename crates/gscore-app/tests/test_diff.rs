@@ -619,6 +619,81 @@ fn the_merge_question_matches_its_snapshot() {
 }
 
 #[test]
+fn a_drum_kits_changes_are_shown_part_by_part() {
+    let _gpu = common::lock_gpu();
+    let dir = temp_dir("drum-kit");
+    let (old_path, new_path) = (dir.join("old.gp"), dir.join("new.gp"));
+    let old = load(&testdata("basic/multi_staff.gp"));
+    write_song(&old_path, &old);
+    let part = |id: &str, room: u8, blocks: Vec<BlockSetting>| {
+        let mut chain = ChainSetting::default();
+        for (place, block) in chain.blocks.iter_mut().zip(blocks) {
+            *place = block;
+        }
+        gscore_sound_state::state::DrumPartSound {
+            part: id.to_owned(),
+            chain,
+            level: 127,
+            pan: 64,
+            muted: false,
+            room,
+            soloed: false,
+        }
+    };
+    let effect = |choice| vec![BlockSetting::of(choice)];
+    let mut chain = ChainSetting::default();
+    chain.blocks[0] = BlockSetting::of(BlockChoice::Compressor);
+    let tone = Tone {
+        kind: gscore_play::StringKind::Steel,
+        sound: StringSound::from(gscore_guitar::GuitarModel::Steel.strings()),
+        chain,
+    };
+    let state = SongState::new(
+        vec![TrackState {
+            track: 5,
+            identity: TrackIdentity::of(&old, 5),
+            sound: TrackSound {
+                tone: Some(PresetTone::of(0, &tone)),
+                drum_parts: vec![
+                    part("kick", 0, effect(BlockChoice::Eq)),
+                    part("snare", 34, Vec::new()),
+                    part("toms", 0, Vec::new()),
+                ],
+                ..TrackSound::default()
+            },
+        }],
+        Buses::default(),
+        Vec::new(),
+        None,
+    )
+    .unwrap();
+    write_song(
+        &new_path,
+        &old.clone().with_notes(encode(Vec::new(), Some(&state))),
+    );
+    let labels = Some(("before".to_owned(), "after".to_owned()));
+    let mut harness = diff_harness(old_path, new_path, labels, false, true, Keymap::default());
+    harness.set_size(egui::vec2(1200.0, 1300.0));
+    harness.run();
+    harness.get_by_label_contains("Sound Track 6").click();
+    harness.run();
+    let shown = |harness: &Harness<'static, GuitarScoreApp>, text: &str| {
+        harness.query_all_by_label(text).next().is_some()
+    };
+    assert!(!shown(&harness, "Steel guitar"), "a kit has no strings");
+    assert!(shown(&harness, "Kick") && shown(&harness, "Snare"));
+    assert!(!shown(&harness, "Toms"), "stored, but as it played before");
+    assert!(shown(&harness, "Room send") && !shown(&harness, "Level"));
+    harness.snapshot("diff_drum_kit");
+    // The changed blocks' knobs are folded away until asked for.
+    assert!(!shown(&harness, "Place 1 \u{00b7} EQ added"));
+    harness.get_by_label("Kick knobs").click();
+    harness.run_steps(12);
+    assert!(shown(&harness, "Place 1 \u{00b7} EQ added"));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn a_track_name_in_the_grid_shows_the_tracks_changes() {
     let (old_path, new_path, dir) = diff_pair("track_name");
     let mut new = load(&new_path);
@@ -886,7 +961,7 @@ fn a_two_way_merge_of_a_removed_bar_shows_it_removed_not_added() {
         .expect("the bar conflict row")
         .click();
     harness.run();
-    harness.get_by_label("Show how theirs differs").click();
+    harness.get_by_label("Show what differs").click();
     harness.run();
     harness.get_by_label_contains("Bar removed");
     assert!(harness.query_by_label_contains("Bar added").is_none());
@@ -1159,11 +1234,11 @@ fn a_decision_stays_with_its_conflict_when_a_bar_is_taken_before_it() {
         }
     };
     go_to(&mut harness, beat);
-    harness.key_press(egui::Key::ArrowRight);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::ArrowRight);
     harness.run();
     assert!(harness.state().merge_info().unwrap().decided[beat]);
     go_to(&mut harness, bar);
-    harness.key_press(egui::Key::ArrowRight);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::ArrowRight);
     harness.run();
     let info = harness.state().merge_info().unwrap();
     let beat_now = info

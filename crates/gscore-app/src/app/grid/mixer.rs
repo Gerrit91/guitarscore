@@ -466,7 +466,7 @@ pub(in crate::app) fn knob(
 }
 
 /// "C" (center), "L40" or "R30".
-pub(super) fn pan_label(pan: u8) -> String {
+pub(crate) fn pan_label(pan: u8) -> String {
     match i32::from(pan).saturating_sub(64) {
         0 => "C".to_owned(),
         offset if offset < 0 => format!("L{}", offset.unsigned_abs()),

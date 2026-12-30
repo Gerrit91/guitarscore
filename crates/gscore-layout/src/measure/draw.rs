@@ -859,7 +859,7 @@ impl MeasureLayout {
             && !first_in_system
             && let Some(notation_top) = tops.notation
         {
-            notation::draw_clef_change(signature_x, notation_top, self.clef, ops);
+            notation::draw_clef_change(signature_x, notation_top, self.clef, ctx, ops);
             signature_x += self.clef_width;
         }
         // A slash staff alone has no key signature: its slashes have no pitch.

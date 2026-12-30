@@ -11,7 +11,7 @@ pub(in crate::app) mod bar;
 mod changes;
 pub(in crate::app) mod count;
 pub(in crate::app) mod detail;
-mod entries;
+pub(in crate::app) mod entries;
 mod grid;
 
 use egui::RichText;

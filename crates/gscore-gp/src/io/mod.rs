@@ -48,6 +48,7 @@ mod smf_pitch;
 mod song;
 pub(crate) mod sound_places;
 pub(crate) mod strip_points;
+pub use strip_points::without_mixer;
 mod tempo_edit;
 mod tempo_points;
 #[cfg(test)]

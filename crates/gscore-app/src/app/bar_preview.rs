@@ -177,12 +177,22 @@ pub(in crate::app) fn paint(
             vec2(r.width * scale, r.height * scale),
         )
     };
+    // A frame around the last bar line of a row reaches into the margin beside the score.
+    let margin = inner.expand2(vec2(3.0, 0.0));
+    let over = painter.with_clip_rect(margin);
+    let to_frame = |r: gscore_layout::Rect| {
+        let mut r = to_screen(r);
+        if r.left() < margin.right() {
+            r.max.x = r.max.x.min(margin.right());
+        }
+        r
+    };
     if let Some(local) = selected
-        && let Some(r) = layout.places.measure_rect(MeasureIndex::new(local))
+        && let Some(r) = framed_bar(layout, MeasureIndex::new(local))
     {
-        let r = to_screen(r);
-        clip.rect_filled(r, 2.0, tokens.accent.gamma_multiply(0.06));
-        clip.rect_stroke(
+        let r = to_frame(r);
+        over.rect_filled(r, 2.0, tokens.accent.gamma_multiply(0.06));
+        over.rect_stroke(
             r,
             2.0,
             Stroke::new(1.2, tokens.accent),
@@ -194,7 +204,7 @@ pub(in crate::app) fn paint(
     for frame in frames {
         let local = MeasureIndex::new(frame.measure);
         let rects: Vec<gscore_layout::Rect> = match frame.target {
-            HighlightTarget::Bar => layout.places.measure_rect(local).into_iter().collect(),
+            HighlightTarget::Bar => framed_bar(layout, local).into_iter().collect(),
             HighlightTarget::Beat { voice, beat } => layout
                 .places
                 .column_rect(local, VoiceIndex::new(voice), BeatIndex::new(beat))
@@ -239,7 +249,7 @@ pub(in crate::app) fn paint(
                 rect.height = bottom - top;
                 rect.origin.y = top;
             }
-            screen_rects.push(to_screen(rect));
+            screen_rects.push(to_frame(rect));
         }
         let hovered = frame.hit.is_some()
             && pointer.is_some_and(|at| screen_rects.iter().any(|r| r.contains(at)));
@@ -252,8 +262,8 @@ pub(in crate::app) fn paint(
             frame.fill
         };
         for r in screen_rects {
-            clip.rect_filled(r, 2.0, frame.color.gamma_multiply(fill));
-            clip.rect_stroke(
+            over.rect_filled(r, 2.0, frame.color.gamma_multiply(fill));
+            over.rect_stroke(
                 r,
                 2.0,
                 Stroke::new(frame.width, frame.color.gamma_multiply(frame.edge)),
@@ -361,12 +371,80 @@ pub(in crate::app) enum BarSign {
     End,
 }
 
+/// The room between a bar line and the frame around it, in staff spaces.
+const LINE_ROOM: f32 = 0.35;
+
+/// `measure`'s box for a frame: past the bar line it ends at, which the frame would hide.
+fn framed_bar(layout: &Layout, measure: MeasureIndex) -> Option<gscore_layout::Rect> {
+    let mut rect = layout.places.measure_rect(measure)?;
+    if let Some(line) = bar_line_rect(layout, measure, true) {
+        rect.width = line.origin.x + line.width - rect.origin.x;
+    }
+    Some(rect)
+}
+
+/// The bar line `measure` starts or ends at, with its second line and a repeat's dots, and
+/// the same little room on both sides, clear of the notes beside it.
+fn bar_line_rect(layout: &Layout, measure: MeasureIndex, end: bool) -> Option<gscore_layout::Rect> {
+    use gscore_layout::{ColorToken, DrawOp};
+    /// How far into the bar its line can reach, in staff spaces.
+    const REACH: f32 = 2.0;
+    /// How wide a repeat's dot is, in staff spaces.
+    const DOT: f32 = 0.4;
+    let mut rect = layout.places.measure_rect(measure)?;
+    let (left, right) = (rect.origin.x, rect.origin.x + rect.width);
+    let (top, bottom) = (rect.origin.y, rect.origin.y + rect.height);
+    let end_from = right - REACH.min(rect.width / 2.0);
+    let (from, to) = if end {
+        // A repeat sign is drawn past the bar's box, before the next bar's.
+        let system = layout.places.measure(measure)?.system;
+        let next = layout
+            .places
+            .measure(MeasureIndex::new(measure.get().saturating_add(1)));
+        let next = next.filter(|next| next.system == system);
+        (end_from, next.map_or(right + REACH, |next| next.left))
+    } else {
+        // A start repeat's dots: after the clef and signatures where a line starts.
+        let dots = layout.ops.iter().find_map(|op| match op {
+            DrawOp::Glyph {
+                at,
+                color: ColorToken::Barline,
+                ..
+            } if (left..end_from).contains(&at.x) && (top..=bottom).contains(&at.y) => Some(at.x),
+            _ => None,
+        });
+        dots.map_or((left, left), |dots| (dots + DOT - REACH, dots + DOT))
+    };
+    let drawn = layout.ops.iter().filter_map(|op| {
+        let (x, half, y) = match op {
+            DrawOp::Line {
+                from,
+                to,
+                thickness,
+                color: ColorToken::Barline,
+            } if (from.x - to.x).abs() < 0.01 => (from.x, thickness / 2.0, (from.y + to.y) / 2.0),
+            DrawOp::Glyph {
+                at,
+                color: ColorToken::Barline,
+                ..
+            } => (at.x + DOT / 2.0, DOT / 2.0, at.y),
+            _ => return None,
+        };
+        ((from..=to).contains(&x) && (top..=bottom).contains(&y)).then_some((x - half, x + half))
+    });
+    let (first, last) = drawn
+        .reduce(|one, other| (one.0.min(other.0), one.1.max(other.1)))
+        // The line is not drawn: the next bar's repeat sign stands for it.
+        .unwrap_or(if end { (right, right) } else { (left, left) });
+    rect.origin.x = first - LINE_ROOM;
+    rect.width = last - first + 2.0 * LINE_ROOM;
+    Some(rect)
+}
+
 /// Where `sign` of `measure` is drawn; nothing when the layout does not draw it.
 fn sign_rects(layout: &Layout, measure: MeasureIndex, sign: BarSign) -> Vec<gscore_layout::Rect> {
     use gscore_layout::ScoreMarkKind;
     use gscore_model::MarkKind;
-    /// How wide the frame of a bar line is, in staff spaces.
-    const LINE: f32 = 2.0;
     let movable = |kinds: &[MarkKind]| {
         let marks = layout.movable.iter();
         marks
@@ -381,19 +459,7 @@ fn sign_rects(layout: &Layout, measure: MeasureIndex, sign: BarSign) -> Vec<gsco
             .map(|mark| mark.rect)
             .collect()
     };
-    let line = |end: bool| {
-        let bar = layout.places.measure_rect(measure);
-        bar.map(|mut rect| {
-            let width = LINE.min(rect.width);
-            if end {
-                rect.origin.x += rect.width - width;
-            }
-            rect.width = width;
-            rect
-        })
-        .into_iter()
-        .collect()
-    };
+    let line = |end: bool| bar_line_rect(layout, measure, end).into_iter().collect();
     match sign {
         BarSign::Section => movable(&[MarkKind::Section]),
         BarSign::Tempo => movable(&[MarkKind::Tempo, MarkKind::TempoChange]),
@@ -1010,10 +1076,25 @@ mod tests {
         let layout = range_layout(&song, 0, 0, 1, &fonts, 600.0, TrackStaves::default()).unwrap();
         assert_eq!(sign_rects(&layout, second, BarSign::Section).len(), 1);
         assert!(sign_rects(&layout, first, BarSign::Section).is_empty());
+        // Both lines of the double bar are inside, with as much room on either side.
         let bar = layout.places.measure_rect(first).unwrap();
+        let end = bar.origin.x + bar.width;
         let line = sign_rects(&layout, first, BarSign::End)[0];
-        assert!((line.origin.x + line.width - bar.origin.x - bar.width).abs() < 0.01);
-        assert!(line.width < bar.width / 2.0);
+        let past = line.origin.x + line.width - end;
+        assert!((0.2..0.5).contains(&past), "{past}");
+        assert!((1.0..1.6).contains(&line.width), "{}", line.width);
+        // A repeat's dots are inside too.
+        let repeat = |start, end_repeats| gscore_model::Repeat {
+            start,
+            end_repeats,
+            endings: 0,
+        };
+        let _ = song.set_repeat(first, repeat(true, Some(2))).unwrap();
+        let layout = range_layout(&song, 0, 0, 1, &fonts, 600.0, TrackStaves::default()).unwrap();
+        for sign in [BarSign::Start, BarSign::End] {
+            let width = sign_rects(&layout, first, sign)[0].width;
+            assert!((1.8..3.0).contains(&width), "{width}");
+        }
     }
 
     #[test]

@@ -229,7 +229,9 @@ side, unsaved edits included). The switch button after the diff's title swaps th
   differ, old and new side by side as each prints; when only one track's own line layout
   changed, that track is shown alone, at its changed break (else all tracks are shown),
   with the differing line framed across every track, reaching as far as its notes
-  (beams and high or low notes included). A sound row shows the settings outside the chain as a table, then the
+  (beams and high or low notes included). A drum kit's sound row shows each
+  part that changed (kick, snare, ...) with its own values and chain, the changed blocks' knobs
+  folded under it; the merge shows them the same way. A sound row shows the settings outside the chain as a table, then the
   Sound chain board old and new (read-only, changed places outlined red/green), then one
   group per changed place in chain order ("Strings · Strike", "Place 2 · Delay changed"):
   its knobs old and new, a turned knob ringed red (old) or green (new), an added, removed
@@ -447,13 +449,23 @@ guitarscore --merge-tool BASE THEIRS MINE MERGED     # TortoiseSVN Merge Tool or
 ```
 
 The desktop app opens a merge tab. The right panel is a table of the conflicts (kind,
-where, the side taken), styled like the diff's Changes table: Up/Down just move the
-selection between rows (the table does not otherwise change), F8 and Shift+F8 go to the
+where, the side taken), styled like the diff's Changes table and in the same groups, the
+changes merged by themselves too. A bar's differing beats of one track are one row ("Bar 70,
+beats 1-24"), decided together; a click on a beat in the picture decides that beat alone. **Up/Down** move the selection between rows (past closed
+groups), **Right/Left** open and close the chosen row's details as in the diff, and
+**Ctrl+Left** takes mine, **Ctrl+Right** theirs (**Cmd** on macOS). A click on a track's name
+in the grid goes to what there is about the track itself, another click to the next. F8 and Shift+F8 go to the
 next and previous conflict. A conflict row's fold arrow at its left opens its details
 beneath it, one row per change; for a value conflict (stored Guitar Pro data, a nested
 setting, lyrics) it lists only the lines each side has that the other does not.
 **Space** opens or closes the chosen row's details too. The centre shows the chosen conflict:
 
+- **Colors:** as in the diff, green what a side added or changed and red what the other side
+  dropped. With two versions only, mine is green and theirs red. The side taken is outlined blue.
+- **Values:** a color shows as its color, volume, pan, reverb and chorus as small meters. Sound
+  boards and knobs of the two sides stand next to each other, drawn smaller where space is tight.
+- **A sign of the bar** (a section, a tempo, a double bar) is framed where it is drawn; a
+  change merged by itself is framed as in the diff, green where it was added.
 - **A conflict in a bar:** the bar as mine and theirs have it, side by side with a bar
   of context either side, every conflict of the bar framed (the side taken solid in the
   accent colour, the other faint). The checkbox comes first in each heading, with the

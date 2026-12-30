@@ -140,7 +140,7 @@ fn a_chosen_accidental_moves_the_note_to_its_own_line() {
     // Below the clef's line, as the staff itself may move.
     let head = |song: &gscore_model::Song| {
         let layout = common::layout(song, 0);
-        glyphs(&layout, Glyph::NoteheadBlack)[0].1 - glyphs(&layout, Glyph::GClef)[0].1
+        glyphs(&layout, Glyph::NoteheadBlack)[0].1 - glyphs(&layout, Glyph::GClef8vb)[0].1
     };
     let as_sharp = head(&song);
     for (accidental, glyph, steps) in [
@@ -191,7 +191,12 @@ fn read_by(semitones: i32, octave: i32, tab: bool) -> gscore_model::Song {
 
 /// The heights of the note heads, from left to right, below the clef.
 fn heads(layout: &Layout) -> Vec<f32> {
-    let clef = glyphs(layout, Glyph::GClef)[0].1;
+    let clef = [Glyph::GClef, Glyph::GClef8vb]
+        .into_iter()
+        .flat_map(|glyph| glyphs(layout, glyph))
+        .next()
+        .unwrap()
+        .1;
     let mut heads: Vec<_> = [
         Glyph::NoteheadBlack,
         Glyph::NoteheadHalf,
@@ -223,6 +228,34 @@ fn a_transposing_instrument_reads_its_own_key_and_notes() {
     let low = common::layout(&read_by(0, 0, false), 0);
     let down = heads(&low)[0] - heads(&guitar)[0];
     assert!((down - 3.5).abs() < 0.01, "{down}");
+}
+
+#[test]
+fn a_clef_has_an_8_below_only_where_the_notes_sound_an_octave_lower() {
+    // Semitones, octaves, concert tone; whether the 8 is there.
+    for (semitones, octave, concert, eight) in [
+        (0, -1, false, true),
+        (0, 0, false, false),
+        (0, 1, false, false),
+        // A tenor saxophone: a whole tone more than the octave, which concert tone takes back.
+        (-2, -1, false, false),
+        (-2, -1, true, true),
+        (-2, 0, true, false),
+    ] {
+        let mut song = read_by(semitones, octave, true);
+        let setup = gscore_model::PageSetup {
+            concert_tone: concert,
+            ..song.page_setup()
+        };
+        let _ = song.set_page_setup(setup).unwrap();
+        let layout = common::layout(&song, 0);
+        let clefs = |glyph| glyphs(&layout, glyph).len();
+        assert_eq!(
+            (clefs(Glyph::GClef8vb) == 1, clefs(Glyph::GClef) == 1),
+            (eight, !eight),
+            "{semitones} {octave} {concert}"
+        );
+    }
 }
 
 #[test]

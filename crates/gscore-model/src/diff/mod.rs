@@ -16,11 +16,14 @@ mod summary;
 #[cfg(test)]
 mod tests;
 mod track;
+pub(crate) use describe::text_or_nothing;
+pub(crate) use track::written_pitch_text;
 mod values;
 
 pub use content::master_points_text;
-pub use media::linked_media_lines;
+pub use media::{linked_media_changes, linked_media_lines};
 pub use media::{split_tempo_switch, with_tempo_switch};
+pub use summary::moved_marks_text;
 
 use std::fmt;
 
@@ -198,6 +201,8 @@ pub struct BarDiff {
     pub rhythm_changed: bool,
     /// The bar-repetition (simile) mark, old and new, when it changed.
     pub simile: Option<(Option<crate::SimileMark>, Option<crate::SimileMark>)>,
+    /// The clef the bar is drawn in, old and new, when it changed.
+    pub clef: Option<(crate::Clef, crate::Clef)>,
 }
 
 /// What changed in one voice of a bar.

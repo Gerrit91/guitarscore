@@ -1,6 +1,8 @@
 //! Track sequence planning and per-track merging (fields, channels, and measures from the
 //! merged bar sequence).
 
+use std::borrow::Cow;
+
 use gscore_gp as gp;
 
 use super::bars::{self, BarItem};
@@ -398,6 +400,51 @@ macro_rules! merge_track_field {
     }};
 }
 
+/// What a mixer value is called, as in the diff and the mixer.
+fn channel_label(field: &str) -> &str {
+    match field {
+        "balance" => "pan",
+        "channel" => "MIDI channel",
+        "effect_channel" => "second MIDI channel",
+        "instrument" => "MIDI channel program",
+        "bank" => "MIDI bank",
+        other => other,
+    }
+}
+
+/// Guitar Pro's channel strip, compared without the volume and pan it repeats: the track's
+/// own, each a choice of its own, are written into it by a save.
+fn merge_channel_strip(
+    resolver: &mut Resolver<'_>,
+    merged_track: usize,
+    [base, mine, theirs]: [&Option<String>; 3],
+) -> Option<String> {
+    let own = |strip: &Option<String>| strip.as_deref().map(gp::channel_strip_without_mixer);
+    let (base, mine_own, theirs_own) = (own(base), own(mine), own(theirs));
+    let raw = |value: &Option<String>| if *value == mine_own { mine } else { theirs };
+    let picked = resolver.pick_rendered(
+        &base,
+        &mine_own,
+        &theirs_own,
+        || ConflictInfo {
+            kind: ConflictKind::TrackField,
+            location: format!(
+                "Track {}: {}",
+                merged_track.saturating_add(1),
+                crate::merge::field_label("gpif_channel_strip")
+            ),
+            detail: String::new(),
+            bar: None,
+            track: Some(merged_track),
+            voice: None,
+            beat: None,
+        },
+        detail_pair,
+        |value| super::readable::readable_value(raw(value)),
+    );
+    raw(&picked).clone()
+}
+
 fn merge_channel(
     resolver: &mut Resolver<'_>,
     merged_track: usize,
@@ -415,9 +462,9 @@ fn merge_channel(
                 || ConflictInfo {
                     kind: ConflictKind::TrackField,
                     location: format!(
-                        "Track {}: channel {}",
+                        "Track {}: {}",
                         merged_track.saturating_add(1),
-                        crate::merge::field_label(stringify!($field))
+                        channel_label(stringify!($field))
                     ),
                     detail: String::new(),
                     bar: None,
@@ -608,6 +655,39 @@ fn merge_mix_switches(
     }
 }
 
+/// How far the track sounds from its written notes: one question, by what it means. A guitar
+/// whose file does not say so is written as one whose file does.
+fn merge_written_pitch(
+    resolver: &mut Resolver<'_>,
+    (base, mine, theirs): (&gp::Track, &gp::Track, &gp::Track),
+    out: &mut gp::Track,
+    merged_track: usize,
+) {
+    let pitch = resolver.pick_rendered(
+        &base.notation_transposition(),
+        &mine.notation_transposition(),
+        &theirs.notation_transposition(),
+        || ConflictInfo {
+            kind: ConflictKind::TrackField,
+            location: format!("Track {}: written pitch", merged_track.saturating_add(1)),
+            detail: String::new(),
+            bar: None,
+            track: Some(merged_track),
+            voice: None,
+            beat: None,
+        },
+        |mine, theirs| {
+            let text = crate::diff::written_pitch_text;
+            format!("mine: {}; theirs: {}", text(*mine), text(*theirs))
+        },
+        |pitch| crate::diff::written_pitch_text(*pitch),
+    );
+    if out.notation_transposition() != pitch {
+        (out.transpose_chromatic, out.transpose_octave) = pitch;
+        out.transpose_set = true;
+    }
+}
+
 /// Merges one track (fields, channel and measures for the merged bar sequence).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn merge_track(
@@ -658,6 +738,13 @@ pub(super) fn merge_track(
             return gp::Track::default();
         };
         out = mine_track.clone();
+        let settled = settle_kind_and_mix(
+            resolver,
+            [base_track, mine_track, theirs_track],
+            &mut out,
+            merged_track,
+        );
+        let [base_track, mine_track, theirs_track] = settled.each_ref().map(AsRef::as_ref);
         // Track fields.
         macro_rules! merge_track_attr {
             ($field:ident) => {
@@ -692,7 +779,7 @@ pub(super) fn merge_track(
         merge_track_attr!(name);
         merge_track_attr!(short_name);
         merge_track_attr!(strings);
-        merge_track_attr!(color);
+        merge_track_attr!(color, |color: &i32| super::readable::color_value(*color));
         merge_track_attr!(percussion_track);
         merge_track_attr!(twelve_stringed_guitar_track);
         merge_track_attr!(banjo_track);
@@ -708,18 +795,25 @@ pub(super) fn merge_track(
         merge_track_attr!(midi_program_gpif, |value: &Option<i32>| {
             super::readable::program_value_with(value, percussion)
         });
-        merge_track_attr!(transpose_chromatic);
-        merge_track_attr!(transpose_octave);
-        merge_track_attr!(transpose_set);
         merge_track_attr!(transpose_sound);
         merge_track_attr!(has_tuning);
         merge_track_attr!(instrument_type);
+        merge_written_pitch(
+            resolver,
+            (base_track, mine_track, theirs_track),
+            &mut out,
+            merged_track,
+        );
         merge_track_attr!(instrument_name);
         merge_track_attr!(tuning_label);
         merge_track_attr!(bars_per_system, super::readable::bars_per_line_value);
         merge_track_attr!(symbol);
         merge_track_attr!(gpif_sounds);
-        merge_track_attr!(gpif_channel_strip);
+        out.gpif_channel_strip = merge_channel_strip(
+            resolver,
+            merged_track,
+            [base_track, mine_track, theirs_track].map(|track| &track.gpif_channel_strip),
+        );
         merge_track_attr!(gpif_audio_engine);
         merge_track_attr!(gpif_playback);
         // The file's own line layout text, kept only to write an unchanged layout back:
@@ -880,6 +974,135 @@ pub(super) fn merge_track(
             .unwrap_or_default();
         out.staves.push(staff);
     }
+    if three_way {
+        let sides = [side_track(true), side_track(false)];
+        settle_switches(&mut out, sides);
+    }
     out.number = i32::try_from(merged_track.saturating_add(1)).unwrap_or(1);
     out
+}
+
+/// Settings of a track that only make sense together are one question: mute and solo (a
+/// track has one of them), and what the track is, a drum kit or an instrument, with all that
+/// says so in the file. Returns the sides with these settled, so nothing else asks.
+fn settle_kind_and_mix<'a>(
+    resolver: &mut Resolver<'_>,
+    sides: [&'a gp::Track; 3],
+    out: &mut gp::Track,
+    merged_track: usize,
+) -> [Cow<'a, gp::Track>; 3] {
+    let [base, mine, theirs] = sides;
+    let mut settled = sides.map(Cow::Borrowed);
+    let info = |what: &str| ConflictInfo {
+        kind: ConflictKind::TrackField,
+        location: format!("Track {}: {what}", merged_track.saturating_add(1)),
+        detail: String::new(),
+        bar: None,
+        track: Some(merged_track),
+        voice: None,
+        beat: None,
+    };
+    let mix = |track: &gp::Track| (track.mute, track.solo);
+    if mine.mute != theirs.mute && mine.solo != theirs.solo {
+        let text = |(mute, solo): &(bool, bool)| match (mute, solo) {
+            (true, _) => "mute".to_owned(),
+            (false, true) => "solo".to_owned(),
+            (false, false) => "none".to_owned(),
+        };
+        let (mute, solo) = resolver.pick_rendered(
+            &mix(base),
+            &mix(mine),
+            &mix(theirs),
+            || info("mute or solo"),
+            |mine, theirs| format!("mine: {}; theirs: {}", text(mine), text(theirs)),
+            text,
+        );
+        for side in &mut settled {
+            let side = side.to_mut();
+            (side.mute, side.solo) = (mute, solo);
+        }
+        (out.mute, out.solo) = (mute, solo);
+    }
+    if mine.percussion_track != theirs.percussion_track {
+        let text = |drums: &bool| if *drums { "drums" } else { "an instrument" }.to_owned();
+        let drums = resolver.pick_rendered(
+            &base.percussion_track,
+            &mine.percussion_track,
+            &theirs.percussion_track,
+            || info("drums or an instrument"),
+            |mine, theirs| format!("mine: {}; theirs: {}", text(mine), text(theirs)),
+            text,
+        );
+        let own = if mine.percussion_track == drums {
+            mine
+        } else {
+            theirs
+        };
+        let take = |track: &mut gp::Track| {
+            track.percussion_track = own.percussion_track;
+            track.instrument_type.clone_from(&own.instrument_type);
+            track.instrument_name.clone_from(&own.instrument_name);
+            track.strings.clone_from(&own.strings);
+            track.has_tuning = own.has_tuning;
+            track
+                .gpif_instrument_set
+                .clone_from(&own.gpif_instrument_set);
+            track.transpose_chromatic = own.transpose_chromatic;
+            track.transpose_octave = own.transpose_octave;
+            track.transpose_set = own.transpose_set;
+        };
+        for side in &mut settled {
+            take(side.to_mut());
+        }
+        take(out);
+    }
+    settled
+}
+
+/// Points the sound changes of `out` at its merged sounds, which can be the other side's: a
+/// sound is found by its name, or in its place when only its name changed. One the merge
+/// does not have is not switched to, as when it is deleted from the track.
+fn settle_switches(out: &mut gp::Track, sides: [Option<&gp::Track>; 2]) {
+    let entries = &out.sound_entries;
+    let place = |switch: &gp::SoundSwitch| -> Option<usize> {
+        let Some(value) = switch.value.as_ref().filter(|value| !value.is_empty()) else {
+            return (switch.sound < entries.len().max(1)).then_some(switch.sound);
+        };
+        let named = |entry: &gp::SoundEntry| entry.automation_value() == *value;
+        if entries.get(switch.sound).is_some_and(named) {
+            return Some(switch.sound);
+        }
+        if let Some(place) = entries.iter().position(named) {
+            return Some(place);
+        }
+        let own = sides.into_iter().flatten().find_map(|side| {
+            let own = side
+                .sound_entries
+                .get(switch.sound)
+                .filter(|own| named(own));
+            own.map(|own| (own, side.sound_entries.len()))
+        });
+        let kept = match (own, entries.get(switch.sound)) {
+            // No side lists it (older formats list none): the change names its sound itself.
+            (None, _) => true,
+            // As many sounds: the one in its place was changed, not another one's.
+            (Some((own, count)), Some(entry)) => {
+                count == entries.len() || (own.path == entry.path && own.program == entry.program)
+            }
+            (Some(_), None) => false,
+        };
+        kept.then_some(switch.sound)
+    };
+    let staves = out.staves.iter_mut().flat_map(|staff| &mut staff.measures);
+    for measure in out.measures.iter_mut().chain(staves) {
+        measure
+            .sound_switches
+            .retain_mut(|switch| match place(switch) {
+                Some(sound) => {
+                    switch.sound = sound;
+                    true
+                }
+                None => false,
+            });
+    }
 }

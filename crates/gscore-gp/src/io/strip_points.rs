@@ -82,6 +82,41 @@ fn in_order(points: impl Iterator<Item = (usize, MixPoint)>) -> Vec<(usize, MixP
     points
 }
 
+/// `strip` for comparing: without its volume, its pan, their automations and the ones
+/// switched off. The track has those itself, and a save writes them into the strip.
+pub fn without_mixer(strip: &str) -> String {
+    let mut out = strip.to_owned();
+    for range in automations(&out).into_iter().rev() {
+        let own = out.get(range.clone()).and_then(|xml| {
+            let kind = xml.get(element(xml, "Type")?)?.trim();
+            let mut mixer = [MixTarget::Volume, MixTarget::Pan].into_iter();
+            Some(mixer.any(|target| parameter(target) == kind))
+        });
+        if own == Some(true) {
+            out.replace_range(range, "");
+        }
+    }
+    if let Some(range) = element(&out, "Parameters") {
+        let numbers = out.get(range.clone()).unwrap_or_default();
+        let kept: Vec<&str> = numbers
+            .split_whitespace()
+            .enumerate()
+            .map(|(index, number)| {
+                if matches!(index, 11 | 12) {
+                    "-"
+                } else {
+                    number
+                }
+            })
+            .collect();
+        out.replace_range(range, &kept.join(" "));
+    }
+    if let Some(range) = element(&out, "ByPassedAutomations") {
+        out.replace_range(range, "");
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// `strip` with the automations of `points`. One that has them already stays as it is, so a
 /// GP7 file's own strip is written back untouched.
 pub(crate) fn with_points(mut strip: String, points: &[(usize, MixPoint)]) -> String {

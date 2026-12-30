@@ -9,6 +9,11 @@ use crate::instrument::program_name;
 use crate::position::{MeasureIndex, TrackIndex};
 use crate::sound::{MixTarget, SoundEntry};
 
+/// How far an instrument sounds from its written notes, in words.
+pub(crate) fn written_pitch_text((chromatic, octave): (i32, i32)) -> String {
+    format!("sound {chromatic:+} semitones, {octave:+} octaves")
+}
+
 /// A value or `nothing`.
 fn opt_text<T>(value: Option<T>, format: impl FnOnce(T) -> String) -> String {
     match value {
@@ -232,9 +237,7 @@ pub(crate) fn track_fields(
     let old_pitch = old_track.notation_transposition();
     let new_pitch = new_track.notation_transposition();
     if old_pitch != new_pitch {
-        let text = |(chromatic, octave): (i32, i32)| {
-            format!("sound {chromatic:+} semitones, {octave:+} octaves")
-        };
+        let text = written_pitch_text;
         describe::push(&mut out, "written notes", text(old_pitch), text(new_pitch));
     }
     let old_capo = old_track.capo();
@@ -282,6 +285,13 @@ pub(crate) fn track_fields(
             format!("#{:06x}", new_track.color().rgb()),
         );
     }
+    let symbol = |track: &crate::TrackView<'_>| {
+        track
+            .symbol()
+            .map_or("default", |symbol| symbol.name())
+            .to_owned()
+    };
+    describe::push(&mut out, "symbol", symbol(&old_track), symbol(&new_track));
     // Guitar Pro can switch a track's volume or pan changes off as a whole.
     for (what, target) in [
         ("volume changes", MixTarget::Volume),

@@ -167,23 +167,52 @@ impl NoteView<'_> {
     /// What the note's own spelling is, if it has one, in words that are the same whether
     /// an older file or GP7 keeps it (to compare songs).
     pub(crate) fn own_spelling(&self) -> Option<&'static str> {
-        if self.inner.swap_accidentals {
-            return Some("the other accidental");
-        }
-        let kept = self.inner.gpif_pitch.as_deref()?;
-        if kept.fret != self.inner.value {
-            return None;
-        }
-        let key = kept.key?;
-        let read_key = gscore_gp::key_shifted(key, kept.transpose.saturating_neg());
-        [(&kept.concert, key), (&kept.transposed, read_key)]
-            .into_iter()
-            .find(|(pitch, key)| {
-                SpelledPitch::in_key(pitch.midi(), *key, false).accidental != pitch.accidental
-            })
-            .and_then(|(pitch, _)| Accidental::from_stored(&pitch.accidental))
-            .map(Accidental::id)
+        own_spelling(self.inner)
     }
+}
+
+/// See [`NoteView::own_spelling`].
+fn own_spelling(note: &gscore_gp::Note) -> Option<&'static str> {
+    if note.swap_accidentals {
+        return Some("the other accidental");
+    }
+    let kept = note.gpif_pitch.as_deref()?;
+    if kept.fret != note.value {
+        return None;
+    }
+    let key = kept.key?;
+    let read_key = gscore_gp::key_shifted(key, kept.transpose.saturating_neg());
+    [(&kept.concert, key), (&kept.transposed, read_key)]
+        .into_iter()
+        .find(|(pitch, key)| {
+            SpelledPitch::in_key(pitch.midi(), *key, false).accidental != pitch.accidental
+        })
+        .and_then(|(pitch, _)| Accidental::from_stored(&pitch.accidental))
+        .map(Accidental::id)
+}
+
+/// `note` for comparing: the pitch the file wrote beside it says the same as its string and
+/// fret, against the track's transposition of the time, so only a spelling of the note's
+/// own is left of it. Never for a note that is kept.
+pub(crate) fn compare_by_spelling(note: &mut gscore_gp::Note) {
+    let spelling = own_spelling(note);
+    note.swap_accidentals = false;
+    note.gpif_pitch = spelling.map(|accidental| {
+        let pitch = SpelledPitch {
+            step: String::new(),
+            accidental: accidental.to_owned(),
+            octave: 0,
+        };
+        Box::new(KeptPitch {
+            string: 0,
+            fret: 0,
+            open: None,
+            transpose: 0,
+            key: None,
+            concert: pitch.clone(),
+            transposed: pitch,
+        })
+    });
 }
 
 /// The string as GP7 counts it (1 is the lowest).

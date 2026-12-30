@@ -14,6 +14,43 @@ pub(crate) fn readable_value<T: Debug>(value: &T) -> String {
     }
 }
 
+/// A stored color as `#rrggbb`, the way the diff writes it.
+pub(crate) fn color_value(color: i32) -> String {
+    format!("#{:06x}", crate::TrackColor::from_gp(color).rgb())
+}
+
+/// A bar's section: its title, letter and color, and the line layout set on it.
+pub(crate) fn section_value(marker: &Option<gscore_gp::Marker>) -> String {
+    let Some(marker) = marker else {
+        return "no section".to_owned();
+    };
+    let mut lines = vec![crate::diff::text_or_nothing(&marker.title)];
+    if let Some(letter) = marker.letter.as_ref().filter(|letter| !letter.is_empty()) {
+        lines.push(format!("letter: {letter}"));
+    }
+    lines.push(format!("color: {}", color_value(marker.color)));
+    // Rules of its own are rare; they stay as stored.
+    let plain = gscore_gp::Marker {
+        title: marker.title.clone(),
+        color: marker.color,
+        letter: marker.letter.clone(),
+        ..Default::default()
+    };
+    if *marker != plain {
+        for (what, value) in [
+            ("line rules", readable_value(&marker.line_rules)),
+            (
+                "line rules of single views",
+                readable_value(&marker.view_line_rules),
+            ),
+            ("lines set by hand", readable_value(&marker.hand_lines)),
+        ] {
+            lines.push(format!("{what}: {}", value.replace('\n', ", ")));
+        }
+    }
+    lines.join("\n")
+}
+
 /// Where lines start with every track shown (one entry per bar), as bar numbers.
 pub(crate) fn line_starts(breaks: &[bool]) -> String {
     let bars: Vec<String> = breaks
@@ -173,6 +210,25 @@ pub(crate) fn mix_points_value(points: &[gscore_gp::MixPoint]) -> String {
         "no change".to_owned()
     } else {
         points.join("\n")
+    }
+}
+
+/// The switches to other sounds in a bar, in words.
+pub(crate) fn switches_value(switches: &[gscore_gp::SoundSwitch]) -> String {
+    let switches = switches.iter().map(|switch| {
+        // Stored as `path;name;role`.
+        let name = switch.value.as_deref().and_then(|value| {
+            let name = value.split(';').nth(1)?;
+            (!name.is_empty()).then(|| name.to_owned())
+        });
+        let name = name.unwrap_or_else(|| format!("sound {}", switch.sound.saturating_add(1)));
+        format!("{}{name}", place(switch.position))
+    });
+    let switches: Vec<String> = switches.collect();
+    if switches.is_empty() {
+        "no change".to_owned()
+    } else {
+        switches.join("\n")
     }
 }
 
@@ -415,6 +471,12 @@ fn xml_lines(xml: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// The clef a bar names, or that it has its strings' usual one.
+pub(super) fn clef_value(clef: &Option<gscore_gp::MeasureClef>) -> String {
+    let label = |clef| crate::Clef::from_gp(clef).label();
+    clef.as_ref().map_or("the usual one", label).to_owned()
 }
 
 #[cfg(test)]

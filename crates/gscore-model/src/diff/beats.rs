@@ -315,12 +315,19 @@ fn bar_diff(
         simile_of(before, old_track, old_bar),
         simile_of(after, new_track, new_bar),
     );
+    // A bar only one side has brings its clef along, and drums have none.
+    let clef_of = |song: &Song, track, bar: Option<usize>| {
+        let view = song.track(TrackIndex::new(track))?;
+        compare::shown_clef(&view, &measure_of(song, track, 0, bar?)?)
+    };
+    let clefs = clef_of(before, old_track, old_bar).zip(clef_of(after, new_track, new_bar));
     BarDiff {
         old: old_bar,
         new: new_bar,
         voices,
         rhythm_changed,
         simile: (old_simile != new_simile).then_some((old_simile, new_simile)),
+        clef: clefs.filter(|(old, new)| old != new),
     }
 }
 
@@ -338,7 +345,8 @@ pub(crate) fn compare_bars(
             BarPair::Same { .. } => {}
             BarPair::Changed { old, new } => {
                 let diff = bar_diff(before, after, old_track, Some(old), new_track, Some(new));
-                if !diff.voices.is_empty() || diff.rhythm_changed || diff.simile.is_some() {
+                let signs = diff.simile.is_some() || diff.clef.is_some();
+                if !diff.voices.is_empty() || diff.rhythm_changed || signs {
                     out.push(diff);
                 }
             }

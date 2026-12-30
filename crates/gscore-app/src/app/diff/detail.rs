@@ -11,21 +11,67 @@ use egui::{Color32, RichText, ScrollArea, Sense, Stroke};
 use gscore_guitar::BLOCKS;
 use gscore_model::diff::{BarPair, Summary, TrackDiff};
 use gscore_model::{MeasureIndex, Song, TrackIndex};
-use gscore_sound_state::SongState;
-use gscore_sound_state::diff::{BlockChange, BlockChangeKind};
+use gscore_sound_state::diff::{
+    BlockChange, BlockChangeKind, compare_block, compare_chain, compare_settings, drum_part,
+};
+use gscore_sound_state::labels::drum_part_field;
+use gscore_sound_state::state::TrackSound;
+use gscore_sound_state::{SongState, TrackSoundDiff};
 
 use super::entries::{self, ChangeEntry, track_name};
 use super::{DiffTab, count};
 use crate::app::bar_preview::line_box;
+use crate::app::grid::mixer::{db_text, pan_label};
+use crate::app::side_by_side;
 use crate::app::sound_chain::{BoardExtras, block_knobs, board, board_box_rects};
 use crate::app::string_sound::{
     KnobMarks, StringsTab, sound_knobs, take_marked_knob_drawn, with_knob_marks,
 };
-use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting};
+use crate::app::value_marks;
+use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting, DrumPart, default_drum_room};
 use crate::settings::{StringSound, kind_from_id};
 
 const ADDED: Color32 = count::PLUS;
 const REMOVED: Color32 = count::MINUS;
+
+/// The two versions shown against each other: their words, names and colors.
+#[derive(Clone, Copy)]
+pub(in crate::app) struct Sides<'a> {
+    pub(in crate::app) words: [&'static str; 2],
+    pub(in crate::app) labels: [&'a str; 2],
+    pub(in crate::app) colors: [Color32; 2],
+}
+
+impl<'a> Sides<'a> {
+    /// A diff's old (red) and new (green) version.
+    fn of(diff: &'a DiffTab) -> Self {
+        Sides {
+            words: ["Old", "New"],
+            labels: [&diff.labels.0, &diff.labels.1],
+            colors: [REMOVED, ADDED],
+        }
+    }
+
+    /// A side's word and color.
+    fn side(&self, side: usize) -> (&'static str, Color32) {
+        let [first, second] = self.words;
+        let [first_color, second_color] = self.colors;
+        if side == 0 {
+            (first, first_color)
+        } else {
+            (second, second_color)
+        }
+    }
+
+    /// The heading of a side: "Old \u{2014} song.gp", or its word alone without a name.
+    fn title(&self, side: usize) -> String {
+        match (self.words.get(side), self.labels.get(side)) {
+            (Some(word), Some(label)) if !label.is_empty() => format!("{word} \u{2014} {label}"),
+            (Some(word), _) => (*word).to_owned(),
+            _ => String::new(),
+        }
+    }
+}
 
 /// One table row: what, the old value, the new value.
 struct Row {
@@ -75,7 +121,7 @@ pub(super) fn show(
                             .iter()
                             .map(|field| Row::new(field.what, &field.before, &field.after))
                             .collect();
-                        table(ui, "diff_detail_song", diff, rows);
+                        table(ui, "diff_detail_song", &Sides::of(diff), rows);
                     }
                     ChangeEntry::Summary(index) => {
                         if let Some(summary) = diff.song_diff.summaries.get(index) {
@@ -87,12 +133,12 @@ pub(super) fn show(
                                 ui.add_space(10.0);
                             }
                             let rows = summary_rows(&summary.before, &summary.after);
-                            table(ui, "diff_detail_summary", diff, rows);
+                            table(ui, "diff_detail_summary", &Sides::of(diff), rows);
                         }
                     }
                     ChangeEntry::Track(index) => {
                         let rows = track_rows(diff, new_song, index);
-                        table(ui, "diff_detail_track", diff, rows);
+                        table(ui, "diff_detail_track", &Sides::of(diff), rows);
                     }
                     ChangeEntry::Sound(index) => show_sound(ui, diff, new_song, index),
                     ChangeEntry::Buses => {
@@ -102,7 +148,7 @@ pub(super) fn show(
                             .iter()
                             .map(|field| Row::new(field.what, &field.before, &field.after))
                             .collect();
-                        table(ui, "diff_detail_buses", diff, rows);
+                        table(ui, "diff_detail_buses", &Sides::of(diff), rows);
                     }
                     ChangeEntry::Master => {
                         let (old, new) = diff.sound_states(new_song);
@@ -459,15 +505,21 @@ fn track_rows(diff: &DiffTab, new_song: &Song, index: usize) -> Vec<Row> {
 fn table(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
-    diff: &DiffTab,
+    sides: &Sides<'_>,
     rows: Vec<Row>,
 ) {
     if rows.is_empty() {
         return;
     }
     let what_width = 150.0;
-    let spacing = ui.spacing().item_spacing.x;
-    let value_width = ((ui.available_width() - what_width - 2.0 * spacing) / 2.0 - 4.0).max(60.0);
+    // The new side fills the right half, as its frame does in `side_by_side`; the names and
+    // the old side share the left one. A value's tint reaches `INSET` past its text.
+    const INSET: f32 = 4.0;
+    let gap = ui.spacing().item_spacing.x;
+    let half = (ui.available_width() - gap) / 2.0;
+    let spacing = gap + 2.0 * INSET;
+    let old_width = (half - what_width - spacing - INSET).max(60.0);
+    let new_width = (half - 2.0 * INSET).max(60.0);
     // Grid centers each cell in the row; give every cell the row's height so wrapped
     // values and the one-line labels next to them all start at the top.
     let height = |ui: &egui::Ui, width: f32, text: &RichText| {
@@ -482,6 +534,29 @@ fn table(
             .y
     };
     let min_height = ui.spacing().interact_size.y;
+    let value_cell = |ui: &mut egui::Ui,
+                      (value_width, row_height): (f32, f32),
+                      tint: Option<Color32>,
+                      what: &str,
+                      text: &str,
+                      look: &dyn Fn(&str) -> RichText| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(value_width, row_height),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                ui.set_width(value_width);
+                if let Some(tint) = tint {
+                    let area = egui::Rect::from_min_size(
+                        ui.max_rect().min,
+                        egui::vec2(value_width, row_height),
+                    );
+                    let painter = ui.painter();
+                    painter.rect_filled(area.expand2(egui::vec2(INSET, 1.0)), 3.0, tint);
+                }
+                value_marks::show(ui, what, text, look);
+            },
+        );
+    };
     let cell = |ui: &mut egui::Ui, width: f32, row_height: f32, text: RichText| {
         ui.allocate_ui_with_layout(
             egui::vec2(width, row_height),
@@ -498,15 +573,15 @@ fn table(
         .spacing(egui::vec2(spacing, 6.0))
         .show(ui, |ui| {
             let blank = RichText::new("").weak();
-            let old = RichText::new(format!("Old \u{2014} {}", diff.labels.0)).strong();
-            let new = RichText::new(format!("New \u{2014} {}", diff.labels.1)).strong();
+            let old = RichText::new(sides.title(0)).strong();
+            let new = RichText::new(sides.title(1)).strong();
             let header_height = height(ui, what_width, &blank)
-                .max(height(ui, value_width, &old))
-                .max(height(ui, value_width, &new))
+                .max(height(ui, old_width, &old))
+                .max(height(ui, new_width, &new))
                 .max(min_height);
             cell(ui, what_width, header_height, blank);
-            cell(ui, value_width, header_height, old);
-            cell(ui, value_width, header_height, new);
+            cell(ui, old_width, header_height, old);
+            cell(ui, new_width, header_height, new);
             ui.end_row();
             for row in rows {
                 let differs = row.before != row.after;
@@ -520,15 +595,33 @@ fn table(
                     }
                 };
                 let what = RichText::new(&row.what).weak();
-                let before = value(&row.before, REMOVED);
-                let after = value(&row.after, ADDED);
+                let before = value(&row.before, sides.colors[0]);
+                let after = value(&row.after, sides.colors[1]);
                 let row_height = height(ui, what_width, &what)
-                    .max(height(ui, value_width, &before))
-                    .max(height(ui, value_width, &after))
+                    .max(height(ui, old_width, &before))
+                    .max(height(ui, new_width, &after))
                     .max(min_height);
                 cell(ui, what_width, row_height, what);
-                cell(ui, value_width, row_height, before);
-                cell(ui, value_width, row_height, after);
+                let old = |text: &str| value(text, sides.colors[0]);
+                let new = |text: &str| value(text, sides.colors[1]);
+                let tint = |color: Color32| differs.then(|| color.gamma_multiply(0.12));
+                let [old_tint, new_tint] = sides.colors.map(tint);
+                value_cell(
+                    ui,
+                    (old_width, row_height),
+                    old_tint,
+                    &row.what,
+                    &row.before,
+                    &old,
+                );
+                value_cell(
+                    ui,
+                    (new_width, row_height),
+                    new_tint,
+                    &row.what,
+                    &row.after,
+                    &new,
+                );
                 ui.end_row();
             }
         });
@@ -572,11 +665,11 @@ fn show_sound(ui: &mut egui::Ui, diff: &DiffTab, new_song: &Song, index: usize) 
     let rows: Vec<Row> = track
         .fields
         .iter()
-        .filter(|field| !knobs.contains(&field.what))
+        .filter(|field| !knobs.contains(&field.what) && !drawn_as_kit(field.what))
         .map(|field| Row::new(field.what, &field.before, &field.after))
         .collect();
     if !rows.is_empty() {
-        table(ui, ("diff_detail_sound", index), diff, rows);
+        table(ui, ("diff_detail_sound", index), &Sides::of(diff), rows);
         ui.add_space(10.0);
     }
     let chain = |state: Option<&SongState>, number: Option<usize>| {
@@ -588,7 +681,154 @@ fn show_sound(ui: &mut egui::Ui, diff: &DiffTab, new_song: &Song, index: usize) 
             .as_ref()
             .map(|tone| tone.chain.clone())
     };
+    let sound = |state: Option<&SongState>, number: Option<usize>| {
+        let sound = state.and_then(|state| state.track(number?));
+        sound.map(|track| track.sound.clone()).unwrap_or_default()
+    };
+    let kits = [sound(old, track.old), sound(new, track.new)];
     let chains = (chain(old, track.old), chain(new, track.new));
+    show_bus(ui, diff, index, track, chains, sounds);
+    if !track.added && !track.removed && !track.unreadable {
+        show_kit(ui, &Sides::of(diff), index, [&kits[0], &kits[1]]);
+    }
+}
+
+/// Whether [`show_kit`] draws the field `what` of a track's sound: the drum room and the
+/// parts of a kit.
+pub(in crate::app) fn drawn_as_kit(what: &str) -> bool {
+    const FIELDS: [&str; 6] = ["level", "pan", "muted", "soloed", "room", "chain"];
+    what == "drum room"
+        || DrumPart::ALL.iter().any(|part| {
+            let mut fields = FIELDS.iter();
+            fields.any(|field| drum_part_field(part.id(), field) == what)
+        })
+}
+
+/// Two versions of a track's sound settings outside its chain and strings, side by side:
+/// a table, and a drum kit's room and parts drawn.
+pub(in crate::app) fn settings_compare(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug + Copy,
+    sides: &Sides<'_>,
+    sounds: [&TrackSound; 2],
+) {
+    let rows = compare_settings(sounds[0], sounds[1])
+        .iter()
+        .filter(|field| !drawn_as_kit(field.what))
+        .map(|field| Row::new(field.what, &field.before, &field.after))
+        .collect();
+    table(ui, ("settings_compare", salt), sides, rows);
+    ui.add_space(10.0);
+    show_kit(ui, sides, salt, sounds);
+}
+
+/// What changed of a drum kit's room and of each of its parts, old and new: the part's
+/// mix as a table, its chain as boards, and the changed blocks' knobs folded under them.
+pub(in crate::app) fn show_kit(
+    ui: &mut egui::Ui,
+    sides: &Sides<'_>,
+    salt: impl std::hash::Hash + std::fmt::Debug + Copy,
+    kits: [&TrackSound; 2],
+) {
+    let rooms = kits.map(|kit| kit.drum_room.clone().unwrap_or_else(default_drum_room));
+    if let Some(change) = compare_block(None, &rooms[0], &rooms[1]) {
+        let [old, new] = rooms;
+        ui.push_id(("diff_drum_room", salt), |ui| {
+            show_block(ui, sides, "Drum room", &change, [Some(old), Some(new)]);
+        });
+    }
+    for part in DrumPart::ALL {
+        let [old, new] = kits.map(|kit| drum_part(&kit.drum_parts, part));
+        if old == new {
+            continue;
+        }
+        ui.separator();
+        ui.label(RichText::new(part.label()).size(15.0).strong());
+        ui.add_space(4.0);
+        let on = |value: bool| if value { "on" } else { "off" };
+        let output = |chain: &ChainSetting| format!("{:.1} dB", chain.output_db);
+        let mut rows = vec![
+            Row::new("Level", db_text(old.level, 127), db_text(new.level, 127)),
+            Row::new("Pan", pan_label(old.pan), pan_label(new.pan)),
+            Row::new("Mute", on(old.muted), on(new.muted)),
+            Row::new("Solo", on(old.soloed), on(new.soloed)),
+            Row::new("Room send", old.room.to_string(), new.room.to_string()),
+            Row::new("Output", output(&old.chain), output(&new.chain)),
+        ];
+        rows.retain(|row| row.before != row.after);
+        table(ui, ("diff_drum_part", salt, part.id()), sides, rows);
+        let blocks = compare_chain(&old.chain, &new.chain);
+        if blocks.is_empty() {
+            ui.add_space(8.0);
+            continue;
+        }
+        ui.add_space(6.0);
+        let slots: Vec<usize> = blocks.iter().filter_map(|block| block.slot).collect();
+        let chains = [&old.chain, &new.chain];
+        side_by_side::show(
+            ui,
+            sides.colors,
+            None,
+            |ui, side| {
+                ui.label(RichText::new(sides.title(side)).weak());
+            },
+            |ui, side| {
+                let Some(chain) = chains.get(side) else {
+                    return;
+                };
+                let mut blocks = chain.blocks.iter();
+                if blocks.all(|block| block.choice == BlockChoice::Empty) {
+                    side_by_side::note(ui, "No effects");
+                    return;
+                }
+                let (name, color) = sides.side(side);
+                ui.push_id(("diff_drum_chain", salt, part.id(), side), |ui| {
+                    read_only_board(ui, chain, (part.label(), name), &slots, color);
+                });
+            },
+        );
+        ui.add_space(4.0);
+        egui::CollapsingHeader::new(format!("{} knobs", part.label()))
+            .id_salt(("diff_drum_knobs", salt, part.id()))
+            .show(ui, |ui| {
+                for block in &blocks {
+                    ui.push_id(("block", block.slot), |ui| {
+                        let settings = [&old.chain, &new.chain].map(|chain| block_at(block, chain));
+                        show_block(ui, sides, &place_text(block), block, settings);
+                    });
+                }
+            });
+        ui.add_space(8.0);
+    }
+}
+
+/// The block of `chain` that `block` is about, if there is one.
+fn block_at(block: &BlockChange, chain: &ChainSetting) -> Option<BlockSetting> {
+    let index = block.slot?.checked_sub(1)?;
+    chain
+        .blocks
+        .get(index)
+        .filter(|setting| setting.choice != BlockChoice::Empty)
+        .cloned()
+}
+
+/// A changed block's place in its chain and its name: "Place 1 \u{b7} Amp".
+fn place_text(block: &BlockChange) -> String {
+    let place = block
+        .slot
+        .map_or_else(String::new, |slot| format!("Place {slot} \u{00b7} "));
+    format!("{place}{}", block.label)
+}
+
+/// The track's own chain and its strings' knobs, old and new.
+fn show_bus(
+    ui: &mut egui::Ui,
+    diff: &DiffTab,
+    index: usize,
+    track: &TrackSoundDiff,
+    chains: (Option<ChainSetting>, Option<ChainSetting>),
+    sounds: (Option<StringSound>, Option<StringSound>),
+) {
     if chains.0.is_none() && chains.1.is_none() && track.blocks.is_empty() {
         return;
     }
@@ -653,24 +893,24 @@ fn strings_compare(
         ui.separator();
         ui.label(RichText::new(format!("Strings \u{00b7} {}", tab.label())).strong());
         ui.add_space(4.0);
-        for (side, label, sound, color) in [
-            ("Old", &diff.labels.0, old, REMOVED),
-            ("New", &diff.labels.1, new, ADDED),
-        ] {
-            ui.label(RichText::new(format!("{side} \u{2014} {label}")).weak());
-            let shown = ui.push_id(("diff_strings", index, tab, side), |ui| {
-                with_knob_marks(ui, marks(color), |ui| {
-                    let (mut sound, mut shown) = (sound, tab);
-                    let _ = sound_knobs(ui, &mut sound, &mut shown, false);
+        let sides = Sides::of(diff);
+        side_by_side::show(
+            ui,
+            sides.colors,
+            None,
+            |ui, side| {
+                ui.label(RichText::new(sides.title(side)).weak());
+            },
+            |ui, side| {
+                ui.push_id(("diff_strings", index, tab, side), |ui| {
+                    with_knob_marks(ui, marks(sides.side(side).1), |ui| {
+                        let (mut sound, mut shown) = (if side == 0 { old } else { new }, tab);
+                        let _ = sound_knobs(ui, &mut sound, &mut shown, false);
+                    });
                 });
-            });
-            let _ = ui.interact(
-                shown.response.rect,
-                ui.scope_id().with(("diff_strings_cover", index, tab, side)),
-                Sense::click_and_drag(),
-            );
-            ui.add_space(4.0);
-        }
+            },
+        );
+        ui.add_space(4.0);
         let _ = take_marked_knob_drawn(ui);
     }
     ui.add_space(8.0);
@@ -761,31 +1001,37 @@ fn chain_compare(
     before_blocks: impl FnOnce(&mut egui::Ui),
 ) {
     let changed_slots: Vec<usize> = blocks.iter().filter_map(|block| block.slot).collect();
-    for (side, label, chain, color, subtitle) in [
-        ("Old", &diff.labels.0, &old, REMOVED, old_subtitle),
-        ("New", &diff.labels.1, &new, ADDED, new_subtitle),
-    ] {
-        ui.label(RichText::new(format!("{side} \u{2014} {label}")).strong());
-        ui.add_space(2.0);
-        match chain {
-            Some(chain) => {
-                ui.push_id((salt, side), |ui| {
-                    read_only_board(ui, chain, (source, subtitle), &changed_slots, color);
-                });
-            }
-            None => {
-                ui.label(
-                    RichText::new("The built-in tone: this version stores no chain of its own.")
-                        .weak(),
-                );
-            }
-        }
-        ui.add_space(8.0);
-    }
+    let sides = Sides::of(diff);
+    side_by_side::show(
+        ui,
+        sides.colors,
+        None,
+        |ui, side| {
+            ui.label(RichText::new(sides.title(side)).strong());
+        },
+        |ui, side| {
+            let (chain, subtitle) = if side == 0 {
+                (&old, old_subtitle)
+            } else {
+                (&new, new_subtitle)
+            };
+            let Some(chain) = chain else {
+                let text = "The built-in tone: this version stores no chain of its own.";
+                side_by_side::note(ui, text);
+                return;
+            };
+            let (name, color) = sides.side(side);
+            ui.push_id((salt, name), |ui| {
+                read_only_board(ui, chain, (source, subtitle), &changed_slots, color);
+            });
+        },
+    );
+    ui.add_space(8.0);
     before_blocks(ui);
     for block in blocks {
         ui.push_id((salt, "block", block.slot), |ui| {
-            show_block(ui, diff, block, (old.as_ref(), new.as_ref()));
+            let settings = [&old, &new].map(|chain| block_at(block, chain.as_ref()?));
+            show_block(ui, &Sides::of(diff), &place_text(block), block, settings);
         });
     }
 }
@@ -836,18 +1082,15 @@ pub(in crate::app) fn read_only_board(
     let _ = ui.interact(area, ui.scope_id().with("cover"), Sense::click_and_drag());
 }
 
-/// One changed block: its place and name, then its knobs old and new (the turned ones
-/// marked; an added, removed or replaced block's whole row framed in its colour), and
-/// its values as a table.
+/// One changed block under `name`, then its knobs old and new (the turned ones
+/// marked), or its values as a table where no knob shows the change.
 fn show_block(
     ui: &mut egui::Ui,
-    diff: &DiffTab,
+    sides: &Sides<'_>,
+    name: &str,
     block: &BlockChange,
-    (old, new): (Option<&ChainSetting>, Option<&ChainSetting>),
+    [old, new]: [Option<BlockSetting>; 2],
 ) {
-    let place = block
-        .slot
-        .map_or_else(String::new, |slot| format!("Place {slot} \u{00b7} "));
     let verb = match block.kind {
         BlockChangeKind::Added => "added",
         BlockChangeKind::Removed => "removed",
@@ -855,16 +1098,8 @@ fn show_block(
         BlockChangeKind::Changed => "changed",
     };
     ui.separator();
-    ui.label(RichText::new(format!("{place}{} {verb}", block.label)).strong());
+    ui.label(RichText::new(format!("{name} {verb}")).strong());
     ui.add_space(4.0);
-    let at = |chain: Option<&ChainSetting>| -> Option<BlockSetting> {
-        let index = block.slot?.checked_sub(1)?;
-        chain?
-            .blocks
-            .get(index)
-            .filter(|setting| setting.choice != BlockChoice::Empty)
-            .cloned()
-    };
     let turned: Vec<String> = block
         .changes
         .iter()
@@ -874,49 +1109,34 @@ fn show_block(
     // Whether the knobs show the change: then a table of the same values says it twice.
     let mut shown_in_knobs = false;
     let _ = take_marked_knob_drawn(ui);
-    for (side, label, setting, color) in [
-        ("Old", &diff.labels.0, at(old), REMOVED),
-        ("New", &diff.labels.1, at(new), ADDED),
-    ] {
-        let Some(mut setting) = setting else {
-            continue;
-        };
-        ui.label(RichText::new(format!("{side} \u{2014} {label}")).weak());
-        let frame = egui::Frame::new()
-            .inner_margin(egui::Margin::same(4))
-            .corner_radius(6.0)
-            .stroke(if whole {
-                Stroke::new(2.0, color)
-            } else {
-                Stroke::NONE
-            })
-            .fill(if whole {
-                color.gamma_multiply(0.08)
-            } else {
-                Color32::TRANSPARENT
+    let settings = [old, new];
+    side_by_side::show(
+        ui,
+        sides.colors,
+        None,
+        |ui, at| {
+            ui.label(RichText::new(sides.title(at)).weak());
+        },
+        |ui, at| {
+            let Some(mut setting) = settings.get(at).cloned().flatten() else {
+                side_by_side::note(ui, "No block in this place.");
+                return;
+            };
+            let (side, color) = sides.side(at);
+            // Each side in its own id scope: the same knobs appear old and new.
+            ui.push_id(side, |ui| {
+                let marks = KnobMarks {
+                    names: if whole { Vec::new() } else { turned.clone() },
+                    color,
+                };
+                with_knob_marks(ui, marks, |ui| {
+                    let _ = block_knobs(ui, &mut setting, false, 0.0, None);
+                });
+                shown_in_knobs |= whole || take_marked_knob_drawn(ui);
             });
-        // Each side in its own id scope: the same knobs appear old and new.
-        let shown = ui
-            .push_id(side, |ui| {
-                frame.show(ui, |ui| {
-                    let marks = KnobMarks {
-                        names: if whole { Vec::new() } else { turned.clone() },
-                        color,
-                    };
-                    with_knob_marks(ui, marks, |ui| {
-                        let _ = block_knobs(ui, &mut setting, false, 0.0, None);
-                    });
-                    shown_in_knobs |= whole || take_marked_knob_drawn(ui);
-                })
-            })
-            .inner;
-        let _ = ui.interact(
-            shown.response.rect,
-            ui.scope_id().with((side, "cover")),
-            Sense::click_and_drag(),
-        );
-        ui.add_space(4.0);
-    }
+        },
+    );
+    ui.add_space(4.0);
     if !shown_in_knobs {
         // A plugin's parameters or the output level: no knob of this board shows them.
         let rows: Vec<Row> = block
@@ -924,7 +1144,7 @@ fn show_block(
             .iter()
             .map(|change| Row::new(change.what, &change.before, &change.after))
             .collect();
-        table(ui, ("diff_block", block.slot), diff, rows);
+        table(ui, ("diff_block", block.slot), sides, rows);
     }
     ui.add_space(8.0);
 }
@@ -936,7 +1156,8 @@ mod tests {
     use gscore_model::{MeasureIndex, SystemBreak, TrackIndex};
 
     use super::{
-        DiffTab, Row, Summary, changed_break, changed_track_layout, page_preview_width, table,
+        DiffTab, Row, Sides, Summary, changed_break, changed_track_layout, page_preview_width,
+        table,
     };
 
     #[test]
@@ -954,6 +1175,55 @@ mod tests {
         );
         assert!(page_preview_width(838.0, f32::NAN).is_finite());
         assert!(page_preview_width(f32::NAN, 1.25).is_finite());
+    }
+
+    #[test]
+    fn a_tables_new_side_starts_and_ends_where_the_new_sides_frame_does() {
+        use super::{ADDED, REMOVED, side_by_side};
+        for width in [560.0, 900.0, 1500.0] {
+            let mut harness = egui_kittest::Harness::builder()
+                .with_size(egui::vec2(width, 300.0))
+                .build_ui(|ui| {
+                    crate::fonts::install(ui.ctx());
+                    let sides = Sides {
+                        words: ["Old", "New"],
+                        labels: ["a", "b"],
+                        colors: [REMOVED, ADDED],
+                    };
+                    let rows = vec![Row::new("Output", "0.0 dB", "2.0 dB")];
+                    table(ui, "test_sides_table", &sides, rows);
+                    let noop = |_: &mut egui::Ui, _| {};
+                    side_by_side::show(ui, sides.colors, None, noop, noop);
+                });
+            harness.run();
+            // The new side's painted areas: the value's tint and the frame.
+            let areas: Vec<egui::Rect> = harness
+                .output()
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(rect)
+                        if [0.12, 0.07]
+                            .map(|part| ADDED.gamma_multiply(part))
+                            .contains(&rect.fill) =>
+                    {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                })
+                .collect();
+            let [tint, frame] = areas[..] else {
+                panic!("a tint and a frame: {areas:?}");
+            };
+            assert!(
+                (tint.left() - frame.left()).abs() < 1.1,
+                "{tint:?} {frame:?}"
+            );
+            assert!(
+                (tint.right() - frame.right()).abs() < 1.1,
+                "{tint:?} {frame:?}"
+            );
+        }
     }
 
     #[test]
@@ -975,7 +1245,7 @@ mod tests {
                      scale 100%, page numbers on, copyright on, running header off",
                     "short",
                 )];
-                table(ui, "test_wrapped_table", &tab, rows);
+                table(ui, "test_wrapped_table", &Sides::of(&tab), rows);
             });
         harness.run();
         let label = harness.get_by_label("page").rect();

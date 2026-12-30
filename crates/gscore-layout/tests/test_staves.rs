@@ -373,7 +373,7 @@ fn slash_notation_is_a_staff_of_its_own_and_combines() {
         !slash.ops.iter().any(|op| matches!(
             op,
             DrawOp::Glyph {
-                glyph: Glyph::GClef,
+                glyph: Glyph::GClef | Glyph::GClef8vb,
                 ..
             }
         )),
@@ -403,7 +403,7 @@ fn slash_notation_is_a_staff_of_its_own_and_combines() {
         .iter()
         .find_map(|op| match op {
             DrawOp::Glyph {
-                glyph: Glyph::GClef,
+                glyph: Glyph::GClef8vb,
                 at,
                 ..
             } => Some(at.y),

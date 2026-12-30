@@ -2,10 +2,10 @@
 
 use std::fmt;
 
-use crate::Song;
 use crate::compare::beat_content;
 use crate::position::{MeasureIndex, TrackIndex};
 use crate::views::{BeatKind, BeatView, VoiceView};
+use crate::{Song, TempoChange};
 
 /// A small deterministic FNV-1a 64-bit hasher.
 struct Fingerprint {
@@ -106,8 +106,6 @@ fn hash_header(hasher: &mut Fingerprint, song: &Song, measure: usize) {
     hasher.debug(&mark.filter(|_| measure > 0));
     hasher.bool(header.gradual_tempo);
     hasher.debug(&header.end_tempos);
-    hasher.debug(&header.mid_tempos);
-    hasher.debug(&header.mid_tempo_signs);
 }
 
 /// The fingerprint of one bar: its header and every matched track's measure content, in
@@ -115,8 +113,20 @@ fn hash_header(hasher: &mut Fingerprint, song: &Song, measure: usize) {
 pub(crate) fn bar_fingerprints(song: &Song, tracks: &[usize]) -> Vec<u64> {
     let count = song.measure_count();
     let mut out = Vec::with_capacity(count);
-    for index in 0..count {
-        out.push(bar_fingerprint(song, index, tracks));
+    // Where a tempo change within a bar is stored (a beat of some track, or the bar) can
+    // differ between two files that say the same.
+    let mut tempos: Vec<Vec<TempoChange>> = vec![Vec::new(); count];
+    for change in song.tempo_changes() {
+        if change.place > 0
+            && let Some(bar) = tempos.get_mut(change.measure.get())
+        {
+            // The bar's number is no part of what is in it.
+            let measure = MeasureIndex::new(0);
+            bar.push(TempoChange { measure, ..change });
+        }
+    }
+    for (index, tempos) in tempos.iter().enumerate() {
+        out.push(bar_fingerprint(song, index, tracks, tempos));
     }
     out
 }
@@ -136,9 +146,10 @@ pub(crate) fn music_fingerprints(song: &Song, tracks: &[usize]) -> Vec<u64> {
 }
 
 /// One bar's fingerprint.
-fn bar_fingerprint(song: &Song, measure: usize, tracks: &[usize]) -> u64 {
+fn bar_fingerprint(song: &Song, measure: usize, tracks: &[usize], tempos: &[TempoChange]) -> u64 {
     let mut hasher = Fingerprint::new();
     hash_header(&mut hasher, song, measure);
+    hasher.debug(&tempos);
     hasher.usize(tracks.len());
     for &track in tracks {
         hasher.u64(track_measure_content_hash(song, track, measure));
@@ -161,6 +172,7 @@ pub(crate) fn track_measure_content_hash(song: &Song, track: usize, measure: usi
         };
         hasher.u8(1);
         hasher.debug(&bar.simile_mark());
+        hasher.debug(&crate::compare::shown_clef(&view, &bar));
         hasher.usize(bar.voices().len());
         for voice in bar.voices() {
             hash_voice(&mut hasher, voice);
@@ -195,5 +207,13 @@ fn hash_beat(hasher: &mut Fingerprint, beat: &BeatView<'_>) {
     hasher.debug(&beat.chord_diagram());
     hasher.debug(&beat.octave());
     hasher.debug(&beat.inner.effect.chord);
-    hasher.debug(&beat.inner.effect.mix_table_change);
+    let mix = beat.inner.effect.mix_table_change.clone().map(|mut mix| {
+        mix.tempo = None;
+        mix.tempo_name.clear();
+        mix.tempo_mark = gscore_gp::TempoMark::default();
+        mix.hide_tempo = false;
+        mix.gradual_tempo = false;
+        mix
+    });
+    hasher.debug(&mix.filter(|mix| *mix != gscore_gp::MixTableChange::default()));
 }

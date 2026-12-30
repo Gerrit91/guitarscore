@@ -67,6 +67,11 @@ pub enum Glyph {
     FClef,
     /// Alto and tenor clef (`cClef`).
     CClef,
+    /// The clefs with an 8 below, for notes that sound an octave lower (`gClef8vb`,
+    /// `fClef8vb`, `cClef8vb`).
+    GClef8vb,
+    FClef8vb,
+    CClef8vb,
     /// Whole-note head (`noteheadWhole`).
     NoteheadWhole,
     /// Half-note head (`noteheadHalf`).
@@ -252,6 +257,9 @@ impl Glyph {
             Glyph::GClef,
             Glyph::FClef,
             Glyph::CClef,
+            Glyph::GClef8vb,
+            Glyph::FClef8vb,
+            Glyph::CClef8vb,
             Glyph::NoteheadWhole,
             Glyph::NoteheadHalf,
             Glyph::NoteheadBlack,
@@ -347,6 +355,9 @@ impl Glyph {
             Glyph::GClef => "gClef",
             Glyph::FClef => "fClef",
             Glyph::CClef => "cClef",
+            Glyph::GClef8vb => "gClef8vb",
+            Glyph::FClef8vb => "fClef8vb",
+            Glyph::CClef8vb => "cClef8vb",
             Glyph::NoteheadWhole => "noteheadWhole",
             Glyph::NoteheadHalf => "noteheadHalf",
             Glyph::NoteheadBlack => "noteheadBlack",
@@ -447,6 +458,9 @@ impl Glyph {
             Glyph::GClef => 0xE050,
             Glyph::FClef => 0xE062,
             Glyph::CClef => 0xE05C,
+            Glyph::GClef8vb => 0xE052,
+            Glyph::FClef8vb => 0xE064,
+            Glyph::CClef8vb => 0xE05D,
             Glyph::NoteheadWhole => 0xE0A2,
             Glyph::NoteheadHalf => 0xE0A3,
             Glyph::NoteheadBlack => 0xE0A4,

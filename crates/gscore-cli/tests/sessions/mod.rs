@@ -6,7 +6,10 @@
 use std::path::{Path, PathBuf};
 
 use gscore_edit::TabEditor;
-use gscore_model::{Song, TrackIndex};
+use gscore_model::{Difference, Song, TrackIndex, differences};
+use gscore_play::Sequence;
+use gscore_session::{FileFormat, SaveOptions};
+use gscore_sound_state::state::{SongState, for_editing, for_saving, with_state_applied};
 
 /// A tiny linear congruential generator (the constants are Knuth's), so that a seed names
 /// a session.
@@ -267,4 +270,60 @@ pub fn shortened(mut lines: Vec<String>, fails: impl Fn(&[String]) -> bool) -> V
         }
         step = step.div_ceil(2);
     }
+}
+
+/// `song` as a file has it: saved and opened again, or why it cannot be.
+pub fn reopened(song: &Song) -> Result<Song, String> {
+    let options = SaveOptions {
+        format: FileFormat::Gp,
+        allow_losses: false,
+    };
+    let (saved, _) = for_saving(song.clone());
+    let (bytes, _) = gscore_session::save_bytes(&saved, options).map_err(|error| {
+        format!("not saved: {error:?}")
+            .chars()
+            .take(300)
+            .collect::<String>()
+    })?;
+    let opened = gscore_session::open_bytes(Path::new("a.gp"), bytes).unwrap();
+    Ok(with_state_applied(opened.0.song))
+}
+
+/// How `got` differs from `wanted` when opened, in its music, its sync or how it plays.
+pub fn unlike(wanted: &Song, got: &Song) -> Option<String> {
+    let [wanted, got] = &[wanted, got].map(|song| for_editing(song.clone()));
+    let found = differences(wanted, got);
+    if !found.is_empty() {
+        let found: Vec<String> = found.iter().take(3).map(Difference::readable).collect();
+        return Some(found.join("; "));
+    }
+    let shown = gscore_model::diff(wanted, got);
+    if !shown.is_empty() {
+        let shown: String = format!("{shown:?}").chars().take(600).collect();
+        return Some(format!("the comparison shows {shown}"));
+    }
+    if wanted.media_state() != got.media_state() {
+        return Some("the linked recording".to_owned());
+    }
+    let kept = |song: &Song| SongState::of_song(song).unwrap();
+    if kept(wanted) != kept(got) {
+        let lines = |song: &Song| -> Vec<String> {
+            let text = format!("{:#?}", kept(song));
+            text.lines().map(|line| line.trim().to_owned()).collect()
+        };
+        let (wanted, got) = (lines(wanted), lines(got));
+        let only = |these: &[String], others: &[String]| {
+            let these = these.iter().filter(|line| !others.contains(line));
+            these.take(12).cloned().collect::<Vec<_>>().join(" ")
+        };
+        return Some(format!(
+            "GuitarScore's own settings, {} lines instead of {}: [{}] instead of [{}]",
+            got.len(),
+            wanted.len(),
+            only(&got, &wanted),
+            only(&wanted, &got)
+        ));
+    }
+    let played = |song: &Song| Sequence::new(song, None).ok();
+    (played(wanted) != played(got)).then(|| "how it plays".to_owned())
 }

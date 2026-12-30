@@ -4,15 +4,17 @@
 use gscore_guitar::BLOCKS;
 use gscore_model::{FieldChange, Song, TrackIndex, TrackPairing};
 
-use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting, DrumPart, PluginBlock};
+use crate::chain_settings::{
+    BlockChoice, BlockSetting, ChainSetting, DrumPart, PluginBlock, default_drum_room,
+};
 use crate::describe::{
     Unit, added_block_fields, block_change_fields, block_label, block_summary, chain_summary, flag,
     removed_block_fields, string_sound_changes, with_unit,
 };
 use crate::labels;
-use crate::playback::{MidiOutRoute, TrackDrumPart};
+use crate::playback::MidiOutRoute;
 use crate::settings::{PresetTone, kind_from_id};
-use crate::state::{Buses, SongState, SoundEngine, TrackSound};
+use crate::state::{Buses, SongState, TrackSound};
 
 /// A block that was added, removed, replaced or had knobs changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,6 +107,11 @@ fn sound_of(decoded: &Decoded, track: usize) -> TrackSound {
 fn track_name(song: &Song, track: usize) -> Option<String> {
     song.track(TrackIndex::new(track))
         .map(|view| view.name().to_owned())
+}
+
+fn is_kit(song: &Song, track: usize) -> bool {
+    song.track(TrackIndex::new(track))
+        .is_some_and(|view| view.is_percussion())
 }
 
 fn tone_label(tone: &PresetTone) -> String {
@@ -239,7 +246,8 @@ fn plugin_block_changes(old: Option<&PluginBlock>, new: Option<&PluginBlock>) ->
     changes
 }
 
-pub(crate) fn compare_block(
+/// How the block `old` differs from `new`, at `slot` of a chain (1 = first) or on its own.
+pub fn compare_block(
     slot: Option<usize>,
     old: &BlockSetting,
     new: &BlockSetting,
@@ -302,7 +310,8 @@ pub(crate) fn compare_block(
     }
 }
 
-fn compare_chain(old: &ChainSetting, new: &ChainSetting) -> Vec<BlockChange> {
+/// How the blocks of the chain `old` differ from those of `new`, place by place.
+pub fn compare_chain(old: &ChainSetting, new: &ChainSetting) -> Vec<BlockChange> {
     let mut changes = Vec::new();
     for index in 0..BLOCKS {
         let (Some(old_block), Some(new_block)) = (old.blocks.get(index), new.blocks.get(index))
@@ -320,21 +329,27 @@ fn optional_db(value: Option<f32>) -> String {
     value.map_or_else(|| "default".to_owned(), |value| with_unit(value, Unit::Db))
 }
 
-fn drum_part_summary(part: &TrackDrumPart) -> String {
-    format!(
-        "level {}, pan {}, muted {}, soloed {}, room {}, chain {}",
-        part.level,
-        part.pan,
-        flag(part.muted),
-        flag(part.soloed),
-        part.room,
-        chain_summary(&part.chain)
-    )
+/// The part `id` of a kit as it plays when the song stores nothing for it: at unity, in
+/// the middle, dry and without effects.
+fn unset_part(id: &str) -> crate::state::DrumPartSound {
+    crate::state::DrumPartSound {
+        part: id.to_owned(),
+        chain: ChainSetting::default(),
+        level: 127,
+        pan: 64,
+        muted: false,
+        room: 0,
+        soloed: false,
+    }
 }
 
-fn drum_part_value_summary(part: &crate::state::DrumPartSound) -> String {
-    part.track_part()
-        .map_or_else(|| part.part.clone(), |part| drum_part_summary(&part))
+/// The part `id` in `parts`, or as it plays when it is not there.
+pub fn drum_part(
+    parts: &[crate::state::DrumPartSound],
+    id: DrumPart,
+) -> crate::state::DrumPartSound {
+    let stored = parts.iter().find(|part| part.part == id.id());
+    stored.cloned().unwrap_or_else(|| unset_part(id.id()))
 }
 
 fn drum_part_changes(
@@ -357,64 +372,52 @@ fn drum_part_changes(
     });
     let mut changes = Vec::new();
     for id in ids {
-        let old_part = old.iter().find(|part| part.part == id);
-        let new_part = new.iter().find(|part| part.part == id);
-        match (old_part, new_part) {
-            (None, Some(new_part)) => changes.push(FieldChange {
-                what: labels::drum_part_field(&id, "part"),
-                before: "none".to_owned(),
-                after: drum_part_value_summary(new_part),
-            }),
-            (Some(old_part), None) => changes.push(FieldChange {
-                what: labels::drum_part_field(&id, "part"),
-                before: drum_part_value_summary(old_part),
-                after: "none".to_owned(),
-            }),
-            (Some(old_part), Some(new_part)) => {
-                if old_part.level != new_part.level {
-                    changes.push(FieldChange {
-                        what: labels::drum_part_field(&id, "level"),
-                        before: old_part.level.to_string(),
-                        after: new_part.level.to_string(),
-                    });
-                }
-                if old_part.pan != new_part.pan {
-                    changes.push(FieldChange {
-                        what: labels::drum_part_field(&id, "pan"),
-                        before: old_part.pan.to_string(),
-                        after: new_part.pan.to_string(),
-                    });
-                }
-                if old_part.muted != new_part.muted {
-                    changes.push(FieldChange {
-                        what: labels::drum_part_field(&id, "muted"),
-                        before: flag(old_part.muted),
-                        after: flag(new_part.muted),
-                    });
-                }
-                if old_part.soloed != new_part.soloed {
-                    changes.push(FieldChange {
-                        what: labels::drum_part_field(&id, "soloed"),
-                        before: flag(old_part.soloed),
-                        after: flag(new_part.soloed),
-                    });
-                }
-                if old_part.room != new_part.room {
-                    changes.push(FieldChange {
-                        what: labels::drum_part_field(&id, "room"),
-                        before: old_part.room.to_string(),
-                        after: new_part.room.to_string(),
-                    });
-                }
-                if old_part.chain != new_part.chain {
-                    changes.push(FieldChange {
-                        what: labels::drum_part_field(&id, "chain"),
-                        before: chain_summary(&old_part.chain),
-                        after: chain_summary(&new_part.chain),
-                    });
-                }
-            }
-            (None, None) => {}
+        let part = |list: &[crate::state::DrumPartSound]| {
+            let stored = list.iter().find(|part| part.part == id);
+            stored.cloned().unwrap_or_else(|| unset_part(&id))
+        };
+        let (old_part, new_part) = (part(old), part(new));
+        if old_part.level != new_part.level {
+            changes.push(FieldChange {
+                what: labels::drum_part_field(&id, "level"),
+                before: old_part.level.to_string(),
+                after: new_part.level.to_string(),
+            });
+        }
+        if old_part.pan != new_part.pan {
+            changes.push(FieldChange {
+                what: labels::drum_part_field(&id, "pan"),
+                before: old_part.pan.to_string(),
+                after: new_part.pan.to_string(),
+            });
+        }
+        if old_part.muted != new_part.muted {
+            changes.push(FieldChange {
+                what: labels::drum_part_field(&id, "muted"),
+                before: flag(old_part.muted),
+                after: flag(new_part.muted),
+            });
+        }
+        if old_part.soloed != new_part.soloed {
+            changes.push(FieldChange {
+                what: labels::drum_part_field(&id, "soloed"),
+                before: flag(old_part.soloed),
+                after: flag(new_part.soloed),
+            });
+        }
+        if old_part.room != new_part.room {
+            changes.push(FieldChange {
+                what: labels::drum_part_field(&id, "room"),
+                before: old_part.room.to_string(),
+                after: new_part.room.to_string(),
+            });
+        }
+        if old_part.chain != new_part.chain {
+            changes.push(FieldChange {
+                what: labels::drum_part_field(&id, "chain"),
+                before: chain_summary(&old_part.chain),
+                after: chain_summary(&new_part.chain),
+            });
         }
     }
     changes
@@ -498,15 +501,30 @@ fn further_sound_changes(
     changes
 }
 
+/// What differs between two tracks' sound settings outside their tone (its chain and
+/// strings).
+pub fn compare_settings(old: &TrackSound, new: &TrackSound) -> Vec<FieldChange> {
+    let without_tone = |sound: &TrackSound| TrackSound {
+        tone: None,
+        ..sound.clone()
+    };
+    compare_track_fields(&without_tone(old), &without_tone(new))
+}
+
 pub(crate) fn compare_track_fields(old: &TrackSound, new: &TrackSound) -> Vec<FieldChange> {
     let mut fields = Vec::new();
-    let old_engine = old.engine.unwrap_or(SoundEngine::SoundFont);
-    let new_engine = new.engine.unwrap_or(SoundEngine::SoundFont);
-    if old_engine != new_engine {
+    // None is what the instrument plays by itself, which is no fixed engine.
+    let engine = |sound: &TrackSound| {
+        let own = || "default".to_owned();
+        sound
+            .engine
+            .map_or_else(own, |engine| engine.label().to_owned())
+    };
+    if old.engine != new.engine {
         fields.push(FieldChange {
             what: "engine",
-            before: old_engine.label().to_owned(),
-            after: new_engine.label().to_owned(),
+            before: engine(old),
+            after: engine(new),
         });
     }
     if old.midi_out != new.midi_out {
@@ -561,10 +579,11 @@ pub(crate) fn compare_track_fields(old: &TrackSound, new: &TrackSound) -> Vec<Fi
             after: crate::state::drum_kit_label(new.drum_kit.as_deref()),
         });
     }
-    if old.drum_room != new.drum_room {
+    let room = |sound: &TrackSound| sound.drum_room.clone().unwrap_or_else(default_drum_room);
+    if room(old) != room(new) {
         let summary = |room: &Option<BlockSetting>| {
             room.as_ref()
-                .map_or_else(|| "none".to_owned(), block_summary)
+                .map_or_else(|| "built-in".to_owned(), block_summary)
         };
         fields.push(FieldChange {
             what: "drum room",
@@ -826,7 +845,13 @@ pub fn sound_diff(before: &Song, after: &Song, tracks: &[TrackPairing]) -> Sound
                 }
                 let old_sound = sound_of(&before_decoded, old);
                 let new_sound = sound_of(&after_decoded, new);
-                let mut fields = compare_track_fields(&old_sound, &new_sound);
+                // A drum kit has no strings: the kind stored with its chain says nothing.
+                let kit = is_kit(before, old) && is_kit(after, new);
+                let mut fields = if kit {
+                    compare_settings(&old_sound, &new_sound)
+                } else {
+                    compare_track_fields(&old_sound, &new_sound)
+                };
                 let empty_chain = ChainSetting::default();
                 let old_chain = old_sound
                     .tone
@@ -878,8 +903,29 @@ mod tests {
     use super::*;
     use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting, DelayNoteSetting};
     use crate::settings::{ReverbBus, StringSound, default_string_model};
-    use crate::state::{SongState, TrackSound, TrackState, UNREADABLE_MESSAGE, encode, sound_text};
+    use crate::state::{
+        SongState, SoundEngine, TrackSound, TrackState, UNREADABLE_MESSAGE, encode, sound_text,
+    };
     use gscore_play::{StringKind, TrackEngine};
+
+    #[test]
+    fn a_drum_part_lists_only_what_differs_from_how_it_played() {
+        let mut kick = drum_part(&[], DrumPart::Kick);
+        assert!(drum_part_changes(&[], std::slice::from_ref(&kick)).is_empty());
+        kick.room = 34;
+        let changes = drum_part_changes(&[], std::slice::from_ref(&kick));
+        let texts: Vec<_> = changes
+            .iter()
+            .map(|change| (change.what, change.before.as_str(), change.after.as_str()))
+            .collect();
+        assert_eq!(texts, [("kick room", "0", "34")]);
+        // The built-in room, stored or not, is the same room.
+        let stored = TrackSound {
+            drum_room: Some(default_drum_room()),
+            ..TrackSound::default()
+        };
+        assert!(compare_track_fields(&TrackSound::default(), &stored).is_empty());
+    }
 
     fn song_with_sounds(tracks: &[TrackSound]) -> Song {
         let tunings = vec![gscore_model::testing::GUITAR_6; tracks.len()];

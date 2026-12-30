@@ -127,6 +127,7 @@ mod settings_page;
 mod settings_window;
 mod shape_editor;
 mod shortcuts;
+mod side_by_side;
 #[cfg(not(target_arch = "wasm32"))]
 mod song_loudness;
 mod song_state;
@@ -160,6 +161,7 @@ mod transpose;
 mod tuner;
 mod tuplet_dialog;
 mod updates;
+mod value_marks;
 mod vector_icon;
 mod voices;
 #[cfg(target_arch = "wasm32")]

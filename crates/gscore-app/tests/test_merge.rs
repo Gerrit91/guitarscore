@@ -17,7 +17,7 @@ use egui_kittest::kittest::Queryable;
 use gscore_app::GuitarScoreApp;
 mod common;
 
-use gscore_model::testing::{self, TestNote};
+use gscore_model::testing;
 use gscore_model::{
     BeatIndex, BeatPosition, Choice, Fret, MeasureIndex, Song, StaffIndex, StringNumber,
     TrackIndex, VoiceIndex,
@@ -236,7 +236,7 @@ fn a_conflict_is_taken_from_either_side_and_saved() {
         "theirs' fret is now in the merged song"
     );
     // The Left key takes mine again (mine is drawn on the left).
-    harness.key_press(egui::Key::ArrowLeft);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::ArrowLeft);
     harness.run();
     let info = harness.state().merge_info().unwrap();
     assert_eq!(info.choices, [Choice::Mine]);
@@ -382,6 +382,166 @@ fn a_merge_tab_is_read_only_for_editing_keys() {
 }
 
 #[test]
+fn the_bare_arrow_keys_fold_a_conflict_and_decide_nothing() {
+    let (base, mine, theirs, out, dir) = merge_files("fold-keys", true);
+    let mut harness = merge_harness(base, mine, theirs, out);
+    let hides = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .query_by_label("Hide what each side changed")
+            .is_some()
+    };
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run();
+    assert!(hides(&harness));
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run();
+    assert!(!hides(&harness));
+    harness.get_by_label_contains("1 conflict to decide");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_beats_of_a_bar_are_one_row_that_one_key_decides() {
+    let _gpu = common::lock_gpu();
+    let dir = temp_dir("beat-row");
+    let [base_path, mine_path, theirs_path, out] =
+        ["base.gp", "mine.gp", "theirs.gp", "out.gp"].map(|name| dir.join(name));
+    let base = load(&testdata("basic/multi_staff.gp"));
+    let with = |fret: u8| {
+        let mut song = base.clone();
+        for beat in [0, 1, 2, 5] {
+            let _ = song
+                .set_note(
+                    BeatPosition {
+                        staff: StaffIndex::new(0),
+                        track: TrackIndex::new(0),
+                        measure: MeasureIndex::new(1),
+                        voice: VoiceIndex::new(0),
+                        beat: BeatIndex::new(beat),
+                    },
+                    StringNumber::new(1).unwrap(),
+                    Fret::new(fret).unwrap(),
+                )
+                .unwrap();
+        }
+        song
+    };
+    write_song(&base_path, &base);
+    write_song(&mine_path, &with(7));
+    write_song(&theirs_path, &with(9));
+    write_song(&out, &base);
+    let mut harness = merge_harness(base_path, mine_path, theirs_path, out);
+    let decided =
+        |harness: &Harness<'static, GuitarScoreApp>| harness.state().merge_info().unwrap().decided;
+    assert_eq!(harness.state().merge_info().unwrap().conflicts.len(), 4);
+    harness.get_by_label("1 conflict to decide");
+    harness.get_by_label_contains("beats 1-3, 6 Open");
+    // One key takes the whole row.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::ArrowRight);
+    harness.run();
+    assert_eq!(decided(&harness), [true; 4]);
+    harness.get_by_label_contains("beats 1-3, 6 Theirs");
+    harness.snapshot("merge_beats");
+    // One step takes it all back.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(decided(&harness), [false; 4]);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// `song` with the kick of its drum kit (track 6) sent into the room by `room`, with an EQ.
+fn with_kick(song: &Song, room: u8) -> Song {
+    use gscore_sound_state::chain_settings::{BlockChoice, BlockSetting, ChainSetting};
+    use gscore_sound_state::state::{
+        Buses, DrumPartSound, SongState, TrackIdentity, TrackSound, TrackState, encode,
+    };
+    let mut chain = ChainSetting::default();
+    chain.blocks[0] = BlockSetting::of(BlockChoice::Eq);
+    let kick = DrumPartSound {
+        part: "kick".to_owned(),
+        chain,
+        level: 127,
+        pan: 64,
+        muted: false,
+        room,
+        soloed: false,
+    };
+    let track = TrackState {
+        track: 5,
+        identity: TrackIdentity::of(song, 5),
+        sound: TrackSound {
+            drum_parts: vec![kick],
+            ..TrackSound::default()
+        },
+    };
+    let state = SongState::new(vec![track], Buses::default(), Vec::new(), None).unwrap();
+    song.clone().with_notes(encode(Vec::new(), Some(&state)))
+}
+
+#[test]
+fn a_merge_lists_its_rows_in_groups_and_shows_signs_and_drums() {
+    let _gpu = common::lock_gpu();
+    let dir = temp_dir("groups");
+    let [base_path, mine_path, theirs_path, out] =
+        ["base.gp", "mine.gp", "theirs.gp", "out.gp"].map(|name| dir.join(name));
+    let base = load(&testdata("basic/multi_staff.gp"));
+    let color = gscore_model::TrackColor::new(0x0012_3456);
+    let with = |section: &str, room: u8| {
+        let mut song = with_kick(&base, room);
+        let _ = song
+            .set_section(MeasureIndex::new(1), section, color)
+            .unwrap();
+        song
+    };
+    write_song(&base_path, &base);
+    let mut mine = with("Verse", 10);
+    // Merged by itself: only mine has it.
+    let _ = mine.set_double_bar(MeasureIndex::new(2), true).unwrap();
+    write_song(&mine_path, &mine);
+    write_song(&theirs_path, &with("Chorus", 40));
+    write_song(&out, &base);
+    let mut harness = merge_harness(base_path, mine_path, theirs_path, out);
+    let shown = |harness: &Harness<'static, GuitarScoreApp>, text: &str| {
+        harness.query_all_by_label_contains(text).next().is_some()
+    };
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.conflicts.len(), 2, "{:?}", info.conflicts);
+    harness.set_size(egui::vec2(1300.0, 1100.0));
+    harness.run();
+    harness.snapshot("merge_section");
+
+    // The drum kit's settings, part by part.
+    harness
+        .get_by_label_contains("Merge track row 6")
+        .scroll_to_me();
+    harness.run_steps(12);
+    harness.get_by_label_contains("Merge track row 6").click();
+    harness.run();
+    assert!(shown(&harness, "Kick") && shown(&harness, "Room send"));
+    harness.snapshot("merge_drum_kit");
+
+    // A closed group is passed over by the arrow keys and opened by F8.
+    let sound = harness.state().merge_info().unwrap().chosen;
+    harness.get_by_label_contains("Sound (1)").click();
+    harness.run();
+    assert!(!shown(&harness, "sound settings Open"));
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run();
+    assert_ne!(harness.state().merge_info().unwrap().chosen, sound);
+    harness.key_press(egui::Key::F8);
+    harness.run();
+    assert_eq!(harness.state().merge_info().unwrap().chosen, sound);
+    assert!(shown(&harness, "sound settings Open"));
+
+    // The double bar merged by itself is framed on mine's side.
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run();
+    assert!(shown(&harness, "Taken from mine"));
+    harness.snapshot("merge_auto_sign");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn the_keys_step_through_the_conflicts_and_take_a_side() {
     // Two conflicting bars: bar 1 and bar 3 changed differently on both sides.
     let (base, mine, theirs, out, dir) = merge_files("keys", true);
@@ -398,12 +558,12 @@ fn the_keys_step_through_the_conflicts_and_take_a_side() {
     harness.get_by_label_contains("Beat Bar 1");
     harness.get_by_label_contains("Beat Bar 3");
 
-    // Down chooses the next conflict (and its bar); Right takes theirs there.
+    // Down chooses the next conflict (and its bar); Ctrl+Right takes theirs there.
     harness.key_press(egui::Key::ArrowDown);
     harness.run();
     let info = harness.state().merge_info().unwrap();
     assert_eq!((info.chosen, info.selected_bar), (1, 2));
-    harness.key_press(egui::Key::ArrowRight);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::ArrowRight);
     harness.run();
     let info = harness.state().merge_info().unwrap();
     assert_eq!(info.choices, [Choice::Mine, Choice::Theirs]);
@@ -627,7 +787,7 @@ fn conflicts_start_open_and_decisions_can_be_undone() {
     harness.get_by_label("2 conflicts to decide");
 
     // The first taken from theirs, the rest from mine.
-    harness.key_press(egui::Key::ArrowRight);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::ArrowRight);
     harness.run();
     assert_eq!(decided(&harness), [true, false]);
     harness.get_by_label("Mine for the rest").click();
@@ -685,44 +845,43 @@ fn a_bar_one_side_removed_shows_as_removed() {
 }
 
 #[test]
-fn a_beat_decision_folds_out_only_that_beats_changes_and_stays_open() {
+fn a_row_of_beats_folds_out_only_its_own_changes_and_stays_open() {
     let dir = temp_dir("beat-fold");
     let base_path = dir.join("base.gp");
     let mine_path = dir.join("mine.gp");
     let theirs_path = dir.join("theirs.gp");
     let out = dir.join("merged.gp");
-    let note = [TestNote::new(1, 5)];
-    let base = testing::song_with_notes(&[(4, &note), (4, &note), (4, &note), (4, &note)]).unwrap();
+    let base = load(&testdata("basic/multi_staff.gp"));
     write_song(&base_path, &base);
-    let set_fret = |song: &mut Song, beat: usize, string: u8, fret: u8| {
+    let set_fret = |song: &mut Song, measure: usize, beat: usize, fret: u8| {
         let _ = song
             .set_note(
                 BeatPosition {
                     staff: StaffIndex::new(0),
                     track: TrackIndex::new(0),
-                    measure: MeasureIndex::new(0),
+                    measure: MeasureIndex::new(measure),
                     voice: VoiceIndex::new(0),
                     beat: BeatIndex::new(beat),
                 },
-                StringNumber::new(string).unwrap(),
+                StringNumber::new(1).unwrap(),
                 Fret::new(fret).unwrap(),
             )
             .unwrap();
     };
     let mut mine = base.clone();
-    for (beat, fret) in [(0, 6), (1, 7)] {
-        set_fret(&mut mine, beat, 1, fret);
+    for (at, fret) in [(0, 6), (1, 7)] {
+        set_fret(&mut mine, at, at, fret);
     }
     write_song(&mine_path, &mine);
     let mut theirs = base.clone();
-    for (beat, fret) in [(0, 8), (1, 9)] {
-        set_fret(&mut theirs, beat, 1, fret);
+    for (at, fret) in [(0, 8), (1, 9)] {
+        set_fret(&mut theirs, at, at, fret);
     }
     write_song(&theirs_path, &theirs);
     let mut harness = merge_harness(base_path, mine_path, theirs_path, out);
     let info = harness.state().merge_info().unwrap();
     assert_eq!(info.conflicts.len(), 2, "{:?}", info.conflicts);
-    // The arrow opens the details beneath the first row: only beat 1, not the whole bar.
+    // The arrow opens the details beneath the first row: only its own bar.
     harness
         .query_all_by_label("Show what each side changed")
         .next()

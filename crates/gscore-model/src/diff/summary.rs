@@ -29,6 +29,14 @@ pub(crate) fn summaries(before: &Song, after: &Song, bars: &BarAlignment) -> Vec
             after: new_views,
         });
     }
+    let (old_marks, new_marks) = moved_marks_text(before, after);
+    if old_marks != new_marks {
+        out.push(Summary {
+            what: "marks moved by hand",
+            before: old_marks,
+            after: new_marks,
+        });
+    }
     if let Some(media) = media_summary(before, after, bars) {
         out.push(media);
     }
@@ -42,6 +50,43 @@ pub(crate) fn summaries(before: &Song, after: &Song, bars: &BarAlignment) -> Vec
         });
     }
     out
+}
+
+/// The marks of each side with a place of their own that the other side has not there.
+pub fn moved_marks_text(before: &Song, after: &Song) -> (String, String) {
+    let marks = |song: &Song| -> Vec<String> {
+        let mut out = Vec::new();
+        for track in song.tracks() {
+            for staff in 0..track.all_staves().count() {
+                let staff = crate::StaffIndex::new(staff);
+                for (at, mark, place) in song.staff_moved_marks(track.index(), staff) {
+                    out.push(format!(
+                        "track {} bar {} beat {}: {} {:+} {:+}",
+                        at.track.get().saturating_add(1),
+                        at.measure.get().saturating_add(1),
+                        at.beat.get().saturating_add(1),
+                        mark.name(),
+                        place.x,
+                        place.y,
+                    ));
+                }
+            }
+        }
+        out
+    };
+    let (old, new) = (marks(before), marks(after));
+    let only = |own: &[String], other: &[String]| {
+        let own: Vec<&str> = (own.iter())
+            .filter(|mark| !other.contains(mark))
+            .map(String::as_str)
+            .collect();
+        if own.is_empty() {
+            "none".to_owned()
+        } else {
+            own.join("; ")
+        }
+    };
+    (only(&old, &new), only(&new, &old))
 }
 
 /// A page setup in one line.

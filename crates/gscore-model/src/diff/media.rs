@@ -109,6 +109,19 @@ pub fn linked_media_lines(song: &Song) -> Vec<(String, String)> {
         .collect()
 }
 
+/// What differs between the linked media of two songs, each side in lines (`name: value`):
+/// the recording or video, its settings and its sync markers.
+pub fn linked_media_changes(before: &Song, after: &Song) -> (String, String) {
+    let tracks = super::align::match_tracks(before, after);
+    let bars = super::align::align_bars(before, after, &tracks);
+    let mut sides = (Vec::new(), Vec::new());
+    for (name, old, new) in changes(before, after, &bars) {
+        sides.0.push(format!("{name}: {old}"));
+        sides.1.push(format!("{name}: {new}"));
+    }
+    (sides.0.join("\n"), sides.1.join("\n"))
+}
+
 /// What differs between the linked media of two songs: `(name, before, after)`. A marker
 /// that went with its bar as others came or went is not a change. Markers placed by hand are
 /// listed one by one, those of the automatic sync together.
@@ -171,10 +184,26 @@ fn readable(song: &Song) -> Option<Map<String, Value>> {
     }
 }
 
+/// `state` with the color of each of its rows as a setting of its own, as `#rrggbb`.
+fn with_own_colors(state: &Map<String, Value>) -> Map<String, Value> {
+    let mut state = state.clone();
+    if let Some(Value::Object(colors)) = state.remove("colors") {
+        for (row, color) in colors {
+            let color = match color.as_u64().and_then(|color| u32::try_from(color).ok()) {
+                Some(rgb) => Value::String(format!("#{:06x}", crate::TrackColor::new(rgb).rgb())),
+                None => color,
+            };
+            let _ = state.insert(format!("{row} color"), color);
+        }
+    }
+    state
+}
+
 fn setting_changes(
     old: &Map<String, Value>,
     new: &Map<String, Value>,
 ) -> Vec<(String, String, String)> {
+    let (old, new) = (&with_own_colors(old), &with_own_colors(new));
     let keys: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
     let shown = |value: Option<&Value>, other: Option<&Value>| match (value, other) {
         (Some(value), _) => text(value),

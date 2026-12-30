@@ -414,6 +414,82 @@ fn two_songs_alone_make_every_difference_a_conflict() {
     assert!(merge_two(&mine, &mine.clone(), &[]).conflicts.is_empty());
 }
 
+/// `song` with every note's pitch stored as a GP7 file read with the track transposed by
+/// `transpose` has it, spelled `step` and `accidental`.
+fn with_stored_pitches(song: &Song, transpose: i32, (step, accidental): (&str, &str)) -> Song {
+    let mut gp = crate::interop::as_gp(song).clone();
+    for note in gp.tracks[0]
+        .measures
+        .iter_mut()
+        .flat_map(|measure| &mut measure.voices)
+        .flat_map(|voice| &mut voice.beats)
+        .flat_map(|beat| &mut beat.notes)
+    {
+        let pitch = |octave| gscore_gp::SpelledPitch {
+            step: step.to_owned(),
+            accidental: accidental.to_owned(),
+            octave,
+        };
+        note.gpif_pitch = Some(Box::new(gscore_gp::KeptPitch {
+            string: 6,
+            fret: note.value,
+            open: Some(64),
+            transpose,
+            key: Some(0),
+            concert: pitch(5),
+            transposed: pitch(if transpose == 0 { 5 } else { 6 }),
+        }));
+    }
+    crate::interop::from_gp(gp).unwrap()
+}
+
+#[test]
+fn how_a_file_stored_the_pitches_is_no_difference_but_an_own_accidental_is() {
+    let mut song = base_song(3);
+    for measure in 0..3 {
+        set_fret(&mut song, measure, 0, 1);
+    }
+    let mine = with_stored_pitches(&song, -12, ("F", ""));
+    let theirs = with_stored_pitches(&song, 0, ("F", ""));
+    let conflicts = merge_two(&mine, &theirs, &[]).conflicts;
+    assert!(conflicts.is_empty(), "{conflicts:#?}");
+    // One other note: that beat alone is asked about, three ways nothing is.
+    let mut changed = theirs.clone();
+    set_fret(&mut changed, 1, 0, 5);
+    let conflicts = merge_two(&mine, &changed, &[]).conflicts;
+    assert_eq!(conflicts.len(), 1, "{conflicts:#?}");
+    assert_eq!(conflicts[0].bar, Some(1));
+    let merged = merge(&theirs, &mine, &changed, &[]);
+    assert!(merged.conflicts.is_empty(), "{:#?}", merged.conflicts);
+    assert_eq!(fret_at(&merged.song, 1, 0), Some(5));
+    // Written E sharp instead of F: a difference one sees.
+    let own = with_stored_pitches(&song, 0, ("E", "#"));
+    assert_eq!(merge_two(&mine, &own, &[]).conflicts.len(), 3);
+}
+
+#[test]
+fn a_guitar_whose_file_does_not_say_its_octave_is_written_like_one_that_does() {
+    let song = base_song(1);
+    let read = |octave: Option<i32>| {
+        let mut gp = crate::interop::as_gp(&song).clone();
+        gp.tracks[0].transpose_chromatic = 0;
+        gp.tracks[0].transpose_octave = octave.unwrap_or(0);
+        gp.tracks[0].transpose_set = octave.is_some();
+        crate::interop::from_gp(gp).unwrap()
+    };
+    let pitch = |song: &Song| crate::interop::as_gp(song).tracks[0].notation_transposition();
+    let (silent, says) = (read(None), read(Some(-1)));
+    assert!(merge_two(&silent, &says, &[]).conflicts.is_empty());
+    // At pitch is another thing: one question, and the answer is kept.
+    let at_pitch = read(Some(0));
+    let merged = merge_two(&silent, &at_pitch, &[Choice::Theirs]);
+    assert_eq!(merged.conflicts.len(), 1, "{:#?}", merged.conflicts);
+    assert_eq!(pitch(&merged.song), (0, 0));
+    let merged = merge(&silent, &silent, &at_pitch, &[]);
+    assert!(merged.conflicts.is_empty(), "{:#?}", merged.conflicts);
+    assert_eq!(pitch(&merged.song), (0, 0));
+}
+
 #[test]
 fn two_songs_alone_ask_about_a_bar_only_one_has() {
     let mut mine = base_song(3);
@@ -671,6 +747,103 @@ fn with_switch(song: &Song, bar: usize) -> Song {
     song
 }
 
+#[test]
+fn a_renamed_sound_is_no_sound_change_in_the_bars() {
+    let named = |name: Option<&str>, at: usize, sound: usize| {
+        let mut song = base_song(3);
+        if let Some(name) = name {
+            let switch = gscore_gp::SoundSwitch {
+                position: 0.0,
+                sound,
+                value: Some(format!("Guitars;{name};User")),
+            };
+            let measure = &mut song.inner_mut().tracks[0].measures[at];
+            measure.sound_switches.push(switch);
+        }
+        song
+    };
+    let count = |a: &Song, b: &Song| merge_two(a, b, &[]).conflicts.len();
+    // The first sound, called otherwise or not named at all; a later switch, called otherwise.
+    assert_eq!(
+        count(&named(Some("Lead"), 0, 0), &named(Some("Lead_Edit"), 0, 0)),
+        0
+    );
+    assert_eq!(count(&named(Some("Lead"), 0, 0), &named(None, 0, 0)), 0);
+    assert_eq!(
+        count(&named(Some("Lead"), 1, 1), &named(Some("Lead_Edit"), 1, 1)),
+        0
+    );
+    // Another sound is a change, told by its name.
+    let (mine, theirs) = (named(Some("Lead"), 1, 1), named(Some("Clean"), 1, 2));
+    let merged = merge_two(&mine, &theirs, &[Choice::Theirs]);
+    assert_eq!(merged.conflicts.len(), 1, "{:#?}", merged.conflicts);
+    let values = merged.conflicts[0].values.clone().unwrap();
+    assert!(
+        values.0.contains("Lead") && values.1.contains("Clean"),
+        "{values:?}"
+    );
+    let track = &crate::interop::as_gp(&merged.song).tracks[0];
+    assert_eq!(track.measures[1].sound_switches[0].sound, 2);
+}
+
+#[test]
+fn a_channel_strip_is_asked_about_only_beside_the_volume_and_pan_it_repeats() {
+    let with = |eq: &str, pan: &str, volume: i8| {
+        let mut song = base_song(2);
+        let gp = song.inner_mut();
+        gp.tracks[0].gpif_channel_strip = Some(format!(
+            "<ChannelStrip version=\"E56\"><Parameters>{eq} 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0 0.5 \
+             {pan} 0.6 0.5 0.5 0.5</Parameters><Automations><Automation><Type>DSPParam_11</Type>\
+             <Bar>0</Bar><Position>0</Position><Value>{pan}</Value></Automation></Automations>\
+             </ChannelStrip>"
+        ));
+        let channel = gp.tracks[0].channel_index;
+        gp.channels[channel].volume = volume;
+        song
+    };
+    let places = |a: &Song, b: &Song| -> Vec<String> {
+        let merged = merge_two(a, b, &[]);
+        merged
+            .conflicts
+            .iter()
+            .map(|c| c.location.clone())
+            .collect()
+    };
+    let mine = with("0.5", "0.1", 80);
+    assert_eq!(places(&mine, &with("0.5", "0.9", 80)), [""; 0]);
+    assert_eq!(places(&mine, &with("0.5", "0.9", 90)), ["Track 1: volume"]);
+    let other = with("0.7", "0.1", 80);
+    assert_eq!(places(&mine, &other), ["Track 1: Guitar Pro channel strip"]);
+    let merged = merge_two(&mine, &other, &[Choice::Theirs]);
+    let strip = &crate::interop::as_gp(&merged.song).tracks[0].gpif_channel_strip;
+    assert!(
+        strip.as_ref().unwrap().contains("<Parameters>0.7 "),
+        "{strip:?}"
+    );
+}
+
+#[test]
+fn a_color_is_written_the_same_way_everywhere() {
+    let mut other = base_song(2);
+    let color = TrackColor::new(0x00_12_34_ab);
+    let _ = other.set_track_color(TrackIndex::new(0), color).unwrap();
+    let _ = other
+        .set_section(MeasureIndex::new(1), "Verse", color)
+        .unwrap();
+    let merged = merge_two(&other, &base_song(2), &[]);
+    let values: Vec<_> = merged
+        .conflicts
+        .iter()
+        .filter_map(|c| c.values.clone())
+        .collect();
+    assert!(
+        values.iter().any(|(mine, _)| mine == "#1234ab"),
+        "{values:?}"
+    );
+    let section = ("Verse\ncolor: #1234ab".to_owned(), "no section".to_owned());
+    assert!(values.contains(&section), "{values:?}");
+}
+
 /// Songs with the first track's bar 2 changed only in how it sounds.
 fn sounding_differently() -> (Song, Vec<Song>) {
     let mut base = base_song(3);
@@ -900,4 +1073,55 @@ fn a_tempo_within_a_bar_is_not_lost_beside_a_new_rhythm() {
             assert_eq!(fret_at(&merged.song, 1, 0), Some(3));
         }
     }
+}
+
+/// Mute with the other side's solo, or a drum kit with the other side's instrument, is no
+/// track that can be saved: one question each, and its side is taken whole.
+#[test]
+fn what_only_goes_together_on_a_track_is_one_question() {
+    let side = |edit: fn(&mut gscore_gp::Track)| {
+        let mut song = base_song(2);
+        edit(&mut song.inner_mut().tracks[0]);
+        song
+    };
+    let first = |song: &Song| crate::interop::as_gp(song).tracks[0].clone();
+    let (mute, solo) = (
+        side(|track| track.mute = true),
+        side(|track| track.solo = true),
+    );
+    let base = base_song(2);
+    for (choice, wanted) in [
+        (Choice::Mine, (true, false)),
+        (Choice::Theirs, (false, true)),
+    ] {
+        let merged = merge(&base, &mute, &solo, &[choice]);
+        assert_eq!(merged.conflicts.len(), 1, "{:#?}", merged.conflicts);
+        let track = first(&merged.song);
+        assert_eq!((track.mute, track.solo), wanted);
+    }
+    let mut kit = base.clone();
+    let _ = kit.set_track_drums(TrackIndex::new(0), true).unwrap();
+    for choice in [Choice::Mine, Choice::Theirs] {
+        let merged = merge_two(&kit, &base, &[choice; 9]);
+        let own = first(if choice == Choice::Mine { &kit } else { &base });
+        let track = first(&merged.song);
+        assert_eq!(track.percussion_track, own.percussion_track);
+        assert_eq!(track.instrument_type, own.instrument_type);
+        assert_eq!(track.strings, own.strings);
+    }
+}
+
+/// A tempo's label, sign and glide have no place without the tempo.
+#[test]
+fn a_label_does_not_stay_without_its_tempo() {
+    let base = base_song(3);
+    let mut labelled = base.clone();
+    let header = &mut labelled.inner_mut().measure_headers[1];
+    (header.tempo, header.gradual_tempo) = (77, true);
+    header.tempo_name = "Slow".to_owned();
+    // The tempo from the song without one, everything else from the other.
+    let merged = merge_two(&labelled, &base, &[Choice::Theirs]);
+    let header = &crate::interop::as_gp(&merged.song).measure_headers[1];
+    assert_eq!((header.tempo, header.gradual_tempo), (0, false));
+    assert_eq!(header.tempo_name, "");
 }

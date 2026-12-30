@@ -82,7 +82,7 @@ pub use compare::{Difference, differences, gp7_format_losses, settings_differenc
 pub use diff::{
     BarAlignment, BarDiff, BarPair, BeatChange, BeatPos, FieldChange, Fraction, HeaderChange,
     NoteChange, SongDiff, SoundPointChange, Summary, TrackDiff, TrackPairing, VoiceDiff, diff,
-    linked_media_lines,
+    linked_media_changes, linked_media_lines,
 };
 pub use drums::{DrumHead, DrumNote, drum_key, drum_name, drum_note};
 pub use duration::{Duration, NoteValue, TimeSignature};

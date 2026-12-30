@@ -39,7 +39,7 @@ pub(in crate::app) enum ChangeGroup {
 }
 
 impl ChangeGroup {
-    pub(super) const ALL: [ChangeGroup; 5] = [
+    pub(in crate::app) const ALL: [ChangeGroup; 5] = [
         ChangeGroup::Bars,
         ChangeGroup::Song,
         ChangeGroup::Layout,
@@ -47,7 +47,7 @@ impl ChangeGroup {
         ChangeGroup::Sound,
     ];
 
-    pub(super) fn label(self) -> &'static str {
+    pub(in crate::app) fn label(self) -> &'static str {
         match self {
             ChangeGroup::Bars => "Bars",
             ChangeGroup::Song => "Song",

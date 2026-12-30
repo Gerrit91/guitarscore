@@ -15,6 +15,7 @@ use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 
+use crate::app::diff::entries::ChangeGroup;
 use egui::{Color32, RichText};
 use gscore_model::{
     BarOrigin, Choice, MeasureIndex, MergeConflict, Song, TrackIndex, TrackOrigin, TrackStaves,
@@ -31,8 +32,20 @@ use super::style;
 pub(super) enum MergeAction {
     /// Choose the bar column in the grid.
     SelectBar(usize),
-    /// Choose the track row in the grid.
-    SelectTrack(usize),
+    /// Choose a track's cell in the grid: that bar, and its row for that track if there is
+    /// one.
+    SelectCell {
+        bar: usize,
+        track: usize,
+    },
+    /// Show what there is about the track itself (a click on its name in the grid).
+    ShowTrack(usize),
+    /// Open or close a group of the conflicts (`own`: of the changes merged by themselves).
+    FoldGroup {
+        own: bool,
+        group: ChangeGroup,
+        open: bool,
+    },
     /// Choose a row of the conflicts table.
     Select(usize),
     /// Open (`open`) or close the details under a conflict row.
@@ -53,6 +66,8 @@ pub(super) enum MergeAction {
     Choose {
         conflict: usize,
         choice: Choice,
+        /// That beat alone, not every beat of its row.
+        beat_only: bool,
     },
     /// Decide every conflict still open the same way.
     TakeRest(Choice),
@@ -148,6 +163,8 @@ pub(super) struct MergeTab {
     pub(super) chosen: usize,
     /// The conflicts whose details are folded out under their row, by conflict key.
     unfolded: std::collections::BTreeSet<String>,
+    /// The closed groups of the table (`true`: of the changes merged by themselves).
+    pub(super) closed: std::collections::BTreeSet<(bool, ChangeGroup)>,
     /// The chosen row changed by a key: the table scrolls it into view.
     pub(super) reveal_row: Cell<bool>,
     /// The chosen conflict changed: the grid scrolls its bar and track into view.
@@ -184,6 +201,10 @@ pub(super) struct MergeTab {
     page_layouts: std::cell::RefCell<Option<(usize, PageLayouts)>>,
     /// Base to mine and base to theirs, for what each side changed in a bar.
     side_diffs: std::cell::OnceCell<(gscore_model::SongDiff, gscore_model::SongDiff)>,
+    /// Theirs to mine, for two versions without an original.
+    between: std::cell::OnceCell<gscore_model::SongDiff>,
+    /// For each conflict, the first of its table row: a bar's beats are one row.
+    leads: Vec<usize>,
 }
 
 impl MergeTab {
@@ -220,6 +241,7 @@ impl MergeTab {
             selected_track: 0,
             chosen: 0,
             unfolded: std::collections::BTreeSet::new(),
+            closed: std::collections::BTreeSet::new(),
             reveal_row: Cell::new(false),
             reveal_bar: Cell::new(true),
             grid_scroll: Cell::new(0.0),
@@ -234,17 +256,32 @@ impl MergeTab {
             with_band: false,
             editing: None,
             side_diffs: std::cell::OnceCell::new(),
+            between: std::cell::OnceCell::new(),
+            leads: Vec::new(),
             sound_states: std::cell::OnceCell::new(),
             sound_diffs: std::cell::OnceCell::new(),
             page_layouts: std::cell::RefCell::new(None),
         };
         merge.refresh_auto(&loaded.song);
-        merge.select(0, &loaded.song);
+        let first = merge.table_rows().first().copied().unwrap_or(0);
+        merge.select(first, &loaded.song);
         merge
     }
 
-    /// Lists again what the merge took by itself (after a re-merge).
+    /// Lists again the table's rows and what the merge took by itself (after a re-merge).
     fn refresh_auto(&mut self, song: &Song) {
+        let mut first = std::collections::BTreeMap::new();
+        self.leads = self
+            .conflicts
+            .iter()
+            .enumerate()
+            .map(|(index, conflict)| match (conflict.kind, conflict.bar) {
+                (gscore_model::ConflictKind::Beat, Some(bar)) => {
+                    *first.entry((bar, conflict.track)).or_insert(index)
+                }
+                _ => index,
+            })
+            .collect();
         self.auto = if self.two_way {
             Vec::new()
         } else {
@@ -284,9 +321,8 @@ impl MergeTab {
     }
 
     pub(super) fn bar_conflicts(&self, bar: usize) -> usize {
-        self.conflicts
-            .iter()
-            .filter(|conflict| conflict.bar == Some(bar))
+        self.conflict_rows()
+            .filter(|&row| self.conflicts.get(row).and_then(|c| c.bar) == Some(bar))
             .count()
     }
 
@@ -297,7 +333,7 @@ impl MergeTab {
             "conflict"
         };
         let open = self.open_count();
-        match (self.conflicts.len(), open) {
+        match (self.conflict_row_count(), open) {
             (0, _) if self.two_way => "The two songs are the same".to_owned(),
             (0, _) => "No conflicts: both sides' changes were merged".to_owned(),
             (1, 0) => format!("The {what} is decided: ready to save"),
@@ -371,10 +407,50 @@ impl MergeTab {
         self.decision(index)
     }
 
-    /// How many conflicts are still to decide.
+    /// The table row conflict `index` is in, named by the first conflict of that row.
+    pub(super) fn lead(&self, index: usize) -> usize {
+        self.leads.get(index).copied().unwrap_or(index)
+    }
+
+    /// The conflicts of the table row `index` is in: every beat of a bar and track that
+    /// differs, else the conflict alone.
+    pub(super) fn members(&self, index: usize) -> Vec<usize> {
+        let lead = self.lead(index);
+        (lead..self.conflicts.len())
+            .filter(|&other| self.lead(other) == lead)
+            .collect()
+    }
+
+    /// The side the whole row of conflict `index` was decided for.
+    pub(super) fn row_taken(&self, index: usize) -> Option<Choice> {
+        let taken = self.taken(index)?;
+        self.members(index)
+            .into_iter()
+            .all(|member| self.taken(member) == Some(taken))
+            .then_some(taken)
+    }
+
+    /// Whether every conflict in the row of `index` is decided.
+    pub(super) fn is_row_decided(&self, index: usize) -> bool {
+        self.members(index)
+            .into_iter()
+            .all(|member| self.is_decided(member))
+    }
+
+    /// The rows of conflicts, each by its first conflict.
+    fn conflict_rows(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.conflicts.len()).filter(|&index| self.lead(index) == index)
+    }
+
+    /// How many rows of conflicts there are.
+    pub(super) fn conflict_row_count(&self) -> usize {
+        self.conflict_rows().count()
+    }
+
+    /// How many rows of conflicts are still to decide.
     pub(super) fn open_count(&self) -> usize {
-        (0..self.conflicts.len())
-            .filter(|&index| !self.is_decided(index))
+        self.conflict_rows()
+            .filter(|&index| !self.is_row_decided(index))
             .count()
     }
 
@@ -418,6 +494,10 @@ impl MergeTab {
     }
 
     /// The sound settings' changes from the original to mine and to theirs.
+    fn base_song(&self) -> &Song {
+        &self.base
+    }
+
     fn sound_diffs(&self) -> &(gscore_sound_state::SoundDiff, gscore_sound_state::SoundDiff) {
         self.sound_diffs.get_or_init(|| {
             let (mine, theirs) = self.side_diffs();
@@ -496,14 +576,94 @@ impl MergeTab {
         })
     }
 
+    /// Theirs to mine: with two versions only, what mine has more or otherwise is green, what
+    /// only theirs has is red.
+    pub(super) fn between(&self) -> &gscore_model::SongDiff {
+        self.between
+            .get_or_init(|| gscore_model::diff(&self.theirs, &self.mine))
+    }
+
     /// Whether conflict `index` has its details folded out under its row.
     pub(super) fn is_unfolded(&self, index: usize) -> bool {
         self.conflicts.get(index).is_some() && self.unfolded.contains(&self.key(index))
     }
 
+    /// The group of table row `row` (`true`: of the changes merged by themselves).
+    fn group_of(&self, row: usize) -> Option<(bool, ChangeGroup)> {
+        if let Some(change) = self.auto_row(row) {
+            // A layout change's place carries the diff's own words, not a conflict's.
+            let layout = change.kind == "Layout";
+            let group = if layout {
+                ChangeGroup::Layout
+            } else {
+                conflicts::group(&change.place)
+            };
+            return Some((true, group));
+        }
+        Some((false, conflicts::group(self.conflicts.get(row)?)))
+    }
+
+    /// Whether row `row` is in a closed group.
+    fn is_closed(&self, row: usize) -> bool {
+        self.group_of(row)
+            .is_some_and(|group| self.closed.contains(&group))
+    }
+
+    /// The rows of one group, in the order they are listed.
+    pub(super) fn group_rows(&self, own: bool, group: ChangeGroup) -> Vec<usize> {
+        let mut rows: Vec<usize> = (0..self.row_count())
+            .filter(|&row| self.lead(row) == row && self.group_of(row) == Some((own, group)))
+            .collect();
+        // Bar by bar, as the diff lists them.
+        if group == ChangeGroup::Bars {
+            rows.sort_by_key(|&row| self.row(row).and_then(|place| place.bar));
+        }
+        rows
+    }
+
+    /// Every row in the order the table shows them: the conflicts group by group, then the
+    /// changes merged by themselves.
+    fn table_rows(&self) -> Vec<usize> {
+        [false, true]
+            .into_iter()
+            .flat_map(|own| ChangeGroup::ALL.map(|group| self.group_rows(own, group)))
+            .flatten()
+            .collect()
+    }
+
+    /// Highlights the track in the grid, if there is one of that number.
+    fn select_track(&mut self, track: usize, song: &Song) {
+        if track < song.track_count() {
+            self.selected_track = track;
+            self.preview = None;
+        }
+    }
+
+    /// Chooses the first row about the track itself (its settings or its sound, not its
+    /// bars), with another click the next one.
+    fn show_track(&mut self, track: usize, song: &Song) {
+        let mut rows = self.table_rows();
+        rows.retain(|&row| {
+            self.row(row)
+                .is_some_and(|place| place.track == Some(track) && place.bar.is_none())
+        });
+        let after = rows
+            .iter()
+            .position(|&row| row == self.chosen)
+            .map_or(0, |at| at.saturating_add(1));
+        if let Some(&row) = rows.get(after).or_else(|| rows.first()) {
+            self.select(row, song);
+            self.reveal_row.set(true);
+        }
+        self.select_track(track, song);
+    }
+
     /// Chooses row `row` of the table, and its bar and track in the grid.
     fn select(&mut self, row: usize, song: &Song) {
-        self.chosen = row.min(self.row_count().saturating_sub(1));
+        self.chosen = self.lead(row.min(self.row_count().saturating_sub(1)));
+        if let Some(group) = self.group_of(self.chosen) {
+            self.closed.remove(&group);
+        }
         self.reveal_bar.set(true);
         if let Some(conflict) = self.row(self.chosen).cloned() {
             if let Some(bar) = conflict.bar {
@@ -616,7 +776,7 @@ impl MergeTab {
         self.preview = None;
         let mut song = song?;
         self.refresh_auto(&song);
-        self.chosen = self.chosen.min(self.row_count().saturating_sub(1));
+        self.chosen = self.lead(self.chosen.min(self.row_count().saturating_sub(1)));
         let failed = self.write_own(&mut song);
         if let Some(conflict) = self.row(self.chosen).cloned() {
             self.selected_track = preview_track(&song, &conflict);
@@ -633,7 +793,7 @@ impl MergeTab {
                 if count > 0 {
                     self.selected_bar = bar.min(count.saturating_sub(1));
                     // The first conflict (or else change) in that bar becomes the chosen row.
-                    if let Some(row) = (0..self.row_count()).find(|&row| {
+                    if let Some(row) = self.table_rows().into_iter().find(|&row| {
                         self.row(row)
                             .is_some_and(|conflict| conflict.bar == Some(self.selected_bar))
                     }) {
@@ -642,11 +802,29 @@ impl MergeTab {
                 }
                 None
             }
-            MergeAction::SelectTrack(track) => {
-                let count = document.song().track_count();
-                if count > 0 {
-                    self.selected_track = track.min(count.saturating_sub(1));
-                    self.preview = None;
+            MergeAction::SelectCell { bar, track } => {
+                let in_cell = self.table_rows().into_iter().find(|&row| {
+                    self.row(row)
+                        .is_some_and(|place| (place.bar, place.track) == (Some(bar), Some(track)))
+                });
+                match in_cell {
+                    Some(row) => self.select(row, document.song()),
+                    None => {
+                        let _ = self.apply(document, MergeAction::SelectBar(bar));
+                    }
+                }
+                self.select_track(track, document.song());
+                None
+            }
+            MergeAction::ShowTrack(track) => {
+                self.show_track(track, document.song());
+                None
+            }
+            MergeAction::FoldGroup { own, group, open } => {
+                if open {
+                    self.closed.remove(&(own, group));
+                } else {
+                    self.closed.insert((own, group));
                 }
                 None
             }
@@ -675,28 +853,39 @@ impl MergeTab {
                 None
             }
             MergeAction::Step { forward, wrap } => {
-                let count = self.row_count();
-                if count == 0 {
-                    return None;
-                }
-                let row = match (forward, wrap) {
-                    (true, _) if self.chosen.saturating_add(1) < count => self.chosen + 1,
-                    (true, true) => 0,
-                    (true, false) => self.chosen,
-                    (false, _) if self.chosen > 0 => self.chosen - 1,
-                    (false, true) => count - 1,
-                    (false, false) => 0,
+                // The arrow keys pass over closed groups; F8 goes into them.
+                let mut rows = self.table_rows();
+                rows.retain(|&row| wrap || row == self.chosen || !self.is_closed(row));
+                let at = rows.iter().position(|&row| row == self.chosen);
+                let next = match (at, forward) {
+                    (Some(at), true) => rows.get(at.saturating_add(1)),
+                    (Some(at), false) => at.checked_sub(1).and_then(|at| rows.get(at)),
+                    (None, _) => rows.first(),
                 };
+                let around = if forward { rows.first() } else { rows.last() };
+                let row = next.or(around.filter(|_| wrap)).copied();
+                let row = row.or(at.map(|_| self.chosen))?;
                 self.select(row, document.song());
                 self.reveal_row.set(true);
                 None
             }
-            MergeAction::Choose { conflict, choice } => {
+            MergeAction::Choose {
+                conflict,
+                choice,
+                beat_only,
+            } => {
                 if conflict >= self.conflicts.len() {
                     return None;
                 }
                 self.checkpoint();
-                self.decide(conflict, choice);
+                let decided = if beat_only {
+                    vec![conflict]
+                } else {
+                    self.members(conflict)
+                };
+                for member in decided {
+                    self.decide(member, choice);
+                }
                 // Taking a side drops an own version of that bar.
                 let own_place = self
                     .conflicts
@@ -706,7 +895,7 @@ impl MergeTab {
                 if let Some((bar, track)) = own_place {
                     self.drop_own(bar, track);
                 }
-                self.chosen = conflict;
+                self.chosen = self.lead(conflict);
                 self.remerge(document)
             }
             MergeAction::TakeRest(choice) => {

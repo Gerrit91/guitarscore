@@ -5,6 +5,7 @@
 use egui::{Align2, Color32, FontId, Sense, Stroke, pos2, vec2};
 
 use crate::app::style;
+use crate::app::value_marks;
 
 /// A row's height.
 pub(in crate::app) const ROW: f32 = 24.0;
@@ -193,7 +194,9 @@ pub(in crate::app) fn detail_row(
 ) -> egui::Response {
     let tokens = style::tokens(ui);
     let width = ui.available_width();
-    let what_left = INDENT + KIND;
+    // A color stands before its text.
+    let color = value_marks::color_in(what);
+    let what_left = INDENT + KIND + if color.is_some() { 18.0 } else { 0.0 };
     let font = FontId::proportional(12.0);
     let galley = ui.painter().layout(
         what.to_owned(),
@@ -218,6 +221,13 @@ pub(in crate::app) fn detail_row(
         FontId::proportional(11.0),
         tokens.text_weak,
     );
+    if let Some(color) = color {
+        let field = egui::Rect::from_min_size(
+            pos2(rect.left() + INDENT + KIND, rect.top() + 3.0),
+            vec2(12.0, 12.0),
+        );
+        value_marks::paint_color(&painter, field, color, tokens.text_weak.gamma_multiply(0.6));
+    }
     painter.galley(
         pos2(rect.left() + what_left, rect.top() + 2.0),
         galley,

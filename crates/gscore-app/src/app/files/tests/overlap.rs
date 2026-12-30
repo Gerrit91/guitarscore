@@ -176,6 +176,7 @@ fn changing_a_merge_choice_during_save_keeps_the_new_result_dirty() {
     let choose = |choice| MergeAction::Choose {
         conflict: 0,
         choice,
+        beat_only: false,
     };
     app.apply_merge_action(choose(Choice::Mine));
     assert_ne!(app.tabs[0].document.song().tempo(), 177);
