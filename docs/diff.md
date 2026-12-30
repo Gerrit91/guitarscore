@@ -321,6 +321,9 @@ is detected from the content.
 
 ### The app's diff view
 
+Git prefers `diff.gscore.command` to the difftool, so `git difftool` prints the text diff while that is
+set. Use `diff.gscore.textconv` alone for the terminal: `git config --unset diff.gscore.command`.
+
 ```sh
 git config difftool.prompt false
 git config diff.tool gscore

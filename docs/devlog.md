@@ -13510,3 +13510,26 @@ means when the tab is edited later.
   its instrument changed, and a GP7 save wrote them: Guitar Pro 7 would go on with the old sound.
   `RseSound::take` now takes them off the track's own sound as well, also when a track becomes a
   drum kit; a further sound with another program loses its old path. Sounds keep their names.
+
+## 2026-12-30 — The grid's waveform button is green with audio; readable pages for users
+
+- The button of the sync strip is green while the linked recording was found and read, as the
+  video's icon is red with a video. The tooltip says when audio is linked but not loaded.
+- The README and the manual lead to pages for users: `manual/guitar-pro.md`,
+  `manual/limitations.md`, `manual/version-control.md` (with pictures) and `CONTRIBUTING.md`. `parity.md`, `gaps.md` and
+  `diff.md` stay as working notes.
+- With `diff.gscore.command` set, git never starts the difftool. The page uses `textconv` instead.
+- `cli.md` has every command. `manual/guitar-pro.md` names the formats not read and the settings in
+  the notices, `manual/page.md` why lines follow rules. `manual/recordings.md` shows how recordings
+  and videos are synced. `manual/keyboard.md` has the shortcut manager, `manual/writing.md` the history. The help of the
+  edit commands says how a text with spaces is written (`%%My%20Song`).
+
+## 2026-12-30 — Tones are tried at a loudspeaker of their row
+
+- Any pause of the pointer over a list of tones played the row under it, so a list could not be
+  read or scrolled in silence while the song played. Now each row has a loudspeaker at its right
+  while the song plays, and only resting on that is heard (`tone_hover::spot`, for the tone presets,
+  programs and drum kits in the track panel, the sound menus and the Sound chain window). Rows
+  scrolled under a pointer that stands still are silent until it moves. No loudspeakers for fingers.
+- While such a tone is heard the pointer is a loudspeaker, too. The app draws it over everything and
+  hides the system's, as no system has such a pointer.

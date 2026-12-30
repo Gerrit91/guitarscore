@@ -59,7 +59,7 @@ Desktop video on Linux is `gscore-gtk` (GTK 4 + WebKitGTK 6.0), loaded at start:
 # Ubuntu/Debian build packages; the runtime libraries come with GNOME
 sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev
 # H.264 in YouTube videos (runtime)
-sudo apt install gst-libav
+sudo apt install gstreamer1.0-libav
 ```
 
 Build the host with the app: `cargo gui` (or `cargo build -p gscore-app -p gscore-gtk`).
@@ -211,6 +211,15 @@ accessibility tree (clicking menus and buttons as a user would) and compares two
 snapshots with `crates/gscore-app/tests/snapshots/`; regenerate them with
 `UPDATE_SNAPSHOTS=1 cargo test -p gscore-app --test test_app` and have the maintainer review the
 images.
+
+### Trying an update
+
+Start a copy with `GSCORE_UPDATE_TEST_VERSION` set to an older
+version (`GSCORE_UPDATE_TEST_VERSION=v0.5.1 ./guitarscore`): the update check takes that
+version as its own, says "(update test)" beside it, and offers GitHub's latest release,
+which then replaces the copy. Use a copy in a scratch folder, not your real install, and
+`GUITARSCORE_CONFIG_DIR` for a separate settings folder. The new copy started after the
+update does not get the variable.
 
 ### Hearing and checking playback
 

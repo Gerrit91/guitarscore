@@ -1,5 +1,8 @@
 # Known Gaps
 
+> Working notes for development. The readable version is
+> [Known limitations](manual/limitations.md); keep it up to date with this file.
+
 Known shortfalls of the current state, most important first. Rewritten 2026-11-06 after
 the v0.1.0 release, sound section updated 2026-11-13 for v0.2.0 (items 2, 4, the
 benchmark and the browser's crashes and updates again later that day); the history behind each item is in `docs/devlog.md`. Planned work is
@@ -361,7 +364,7 @@ amount on a dynamic, two long tempo marks at the right margin.
   "download now, install later" policy. A package-managed or read-only copy only links to
   the release page.
 - The Linux `.tar.gz` path is covered by unit tests but not by a real release yet; an
-  update test (`GSCORE_UPDATE_TEST_VERSION`, docs/cli.md) covers it with the latest
+  update test (`GSCORE_UPDATE_TEST_VERSION`, docs/development.md) covers it with the latest
   release's own files.
 
 ## Tests

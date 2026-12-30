@@ -1,7 +1,6 @@
 # Practising
 
-[Loop and speed](#loop-and-speed) · [Tuner](#tuner) · [Recordings](#play-along-with-a-recording) ·
-[YouTube](#add-a-youtube-video)
+[Loop and speed](#loop-and-speed) · [Tuner](#tuner) · [Recordings and videos](recordings.md)
 
 ## Loop and speed
 
@@ -33,23 +32,5 @@
 
 ## Play along with a recording
 
-1. **File › Sync Audio… › Link Audio…** and choose the recording.
-2. GuitarScore finds each bar by itself.
-3. Choose whether you hear the recording or the song.
-
-If some bars are off:
-
-| Problem | Fix |
-|---|---|
-| One bar | Zoom in and drag its marker |
-| A passage | Place one or two bars by hand, then **Sync Automatically** |
-| Everything | **Clear Sync Points**, place a bar or two, sync again |
-| The band played to a click | Place a few bars and tick **Steady tempo** |
-| The recording is tuned differently | The tuning fork in the recording's strip |
-
-The song stores where the recording is, not the recording itself.
-
-## Add a YouTube video
-
-After linking the audio: **File › Sync Audio… › Link YouTube Video…**. The video follows the
-recording's sync points. Details are in [Playing along](../play-along.md).
+Link a recording or a YouTube video, and the score follows it bar by bar:
+[Recordings and videos](recordings.md).

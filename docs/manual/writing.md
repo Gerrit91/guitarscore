@@ -1,7 +1,8 @@
 # Writing music
 
 [Notes](#notes) · [Selecting](#selecting) · [Command palette](#command-palette) ·
-[Chords](#chords) · [Voices](#voices) · [Fingering](#fingering) · [Bars](#bars) · [Text](#text)
+[Chords](#chords) · [Voices](#voices) · [Fingering](#fingering) · [Bars](#bars) · [Text](#text) ·
+[History](#history)
 
 ## Notes
 
@@ -100,3 +101,23 @@ choose **Whole neck** for the easiest fingering. The score shows the result befo
 | `[text]` | hidden text |
 
 **Beat text** is the tile beside it.
+
+## History
+
+Every change is one complete step: it is applied as a whole, or the song stays as it was. A change
+to many notes at once is also one step, so one undo takes all of it back.
+
+| To | Do |
+|---|---|
+| Undo | `Ctrl+Z` |
+| Redo | `Ctrl+Y` or `Ctrl+Shift+Z` |
+| See every step | `Shift+H`, or the clock in the toolbar |
+
+![The History window: each step with its time, what it changed, and whether it is applied or undone](../media/manual/history.png)
+
+- Click the **clock** on a row to bring the song to that point, back or forward.
+- Undone steps stay in the list until you make a new change.
+- Each step is also written to a **journal** on disk. After a crash, GuitarScore offers to restore the
+  unsaved song together with its history. In the browser, only the song comes back.
+- Closing a song ends its history. To keep versions for longer, use
+  [version control](version-control.md).

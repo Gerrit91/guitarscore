@@ -57,27 +57,87 @@ In the browser, GuitarScore offers a practice view made for small touch screens.
   <img src="docs/media/practice-drawer.png" width="260" alt="The practice view's drawer: loop, speed, metronome, mixer and more">
 </p>
 
-## Getting started
+## Installation
 
-### In the browser
+[Browser](#browser) · [Linux](#linux) · [Windows](#windows) · [macOS](#macos) · [Updates](#updates)
 
-[gerrit91.github.io/guitarscore](https://gerrit91.github.io/guitarscore/) runs the latest
-release without installation. To hear something right away,
-[open the example song](https://gerrit91.github.io/guitarscore/#s=Al9iHAHekTr1oeX1wBK0uTK4yAXTeGjJiVmEaZCgtt0e5MFDRjCtKuL9mGyeU8obLqBgALjFnW5Np8dfbfXTKzqxEcdpGwAxUlQLAOAiBQ).
-The first visit downloads about 16 MB, and recorded drum kits are fetched when a song uses
-them. Later visits start from the cache and work offline.
+The desktop versions include all sounds and need no installer.
 
-### On the desktop
+### Browser
 
-Download the latest version for Linux, Windows or macOS from
-[GitHub Releases](https://github.com/Gerrit91/guitarscore/releases/latest). The packages
-include all sounds.
+Nothing to install: open [gerrit91.github.io/guitarscore](https://gerrit91.github.io/guitarscore/),
+or [the example song](https://gerrit91.github.io/guitarscore/#s=Al9iHAHekTr1oeX1wBK0uTK4yAXTeGjJiVmEaZCgtt0e5MFDRjCtKuL9mGyeU8obLqBgALjFnW5Np8dfbfXTKzqxEcdpGwAxUlQLAOAiBQ).
 
-The apps are not code-signed yet, so the system shows a warning on the first start:
+The first visit downloads about 16 MB, and recorded drum kits follow when a song uses them. After
+that it also works offline.
 
-- **Windows:** in the SmartScreen dialog, choose **More info**, then **Run anyway**.
-- **macOS:** open the app once, then choose **Open Anyway** under System Settings › Privacy &
-  Security.
+### Linux
+
+**AppImage** (one file)
+
+1. Download `GuitarScore-…-x86_64.AppImage` from the [latest release](https://github.com/Gerrit91/guitarscore/releases/latest).
+2. Make it executable and start it:
+
+   ```bash
+   chmod +x GuitarScore-*.AppImage
+   ./GuitarScore-*.AppImage
+   ```
+
+**Or the archive** (a folder)
+
+1. Download `guitarscore-…-linux-gnu.tar.gz` from the [latest release](https://github.com/Gerrit91/guitarscore/releases/latest).
+2. Unpack it in your home folder and start it:
+
+   ```bash
+   tar -xzf guitarscore-*-linux-gnu.tar.gz
+   cd guitarscore-*-linux-gnu/
+   ./guitarscore
+   ```
+
+Keep the files in the folder together. At the first start, the app offers to add itself to the
+applications menu.
+
+**For YouTube videos**, install WebKitGTK 6.0 (it brings GTK 4) and the video codecs. Everything
+else works without them.
+
+| Distribution | Command |
+|---|---|
+| Arch | `sudo pacman -S webkitgtk-6.0 gst-plugins-good gst-plugins-bad gst-libav` |
+| Ubuntu 24.04 or newer | `sudo apt install libwebkitgtk-6.0-4 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav` |
+| Fedora | `sudo dnf install webkitgtk6.0 gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav` |
+
+### Windows
+
+1. Download `guitarscore-…-windows-msvc.zip` from the [latest release](https://github.com/Gerrit91/guitarscore/releases/latest).
+2. Right-click it, choose **Extract All…** and pick a folder of your own, not `Program Files`.
+3. Start `guitarscore.exe` in that folder.
+4. If SmartScreen warns, choose **More info**, then **Run anyway**. The app is not code-signed yet.
+
+Keep the files in the folder together.
+
+### macOS
+
+For Apple Silicon and Intel.
+
+1. Download `guitarscore-…-apple-darwin.zip` from the [latest release](https://github.com/Gerrit91/guitarscore/releases/latest).
+2. Double-click it to unpack, and move `GuitarScore.app` from the new folder to **Applications**.
+3. Open it once. macOS blocks it, because the app is not code-signed yet.
+4. Choose **Open Anyway** under **System Settings › Privacy & Security**.
+
+### Updates
+
+| Version | How it updates |
+|---|---|
+| Desktop | **Help › Check for updates…**, then **Download and replace** and **Restart now** |
+| Browser | By itself, at the latest on the next visit; it never reloads while you work |
+
+- The app can also check once a day. It asks before the first check and never installs on its own.
+- Every download is verified first. If a new version crashes at its first start, the previous one
+  comes back.
+- Songs, settings and your own sounds are kept.
+- To update by hand, replace the old file or folder with the new one.
+- To uninstall, delete the file, folder or app. On Linux, first switch off
+  **Show GuitarScore in the applications menu** in the settings.
 
 <details>
 <summary>Verify a download</summary>
@@ -98,12 +158,10 @@ Each release has a `SHA256SUMS` file. Run the command for your system in the dow
 |---|---|
 | [Getting started](docs/getting-started.md) | The first steps, with pictures |
 | [Manual](docs/manual/README.md) | Writing, sound, practising, printing, files and shortcuts |
-| [Command line](docs/cli.md) | `gscore-cli` for scripts, conversion and comparing |
-| [Guitar Pro parity](docs/parity.md) | Which Guitar Pro features are supported |
-| [Known gaps](docs/gaps.md) | Current limitations |
-| [Browser build](docs/web.md) | Building and hosting the web version |
-| [Architecture](docs/architecture.md) | Design of the code base |
-| [Development guide](docs/development.md) | Building, testing and tools |
+| [Version control](docs/manual/version-control.md) | Compare and merge songs with Git or Subversion |
+| [Command line](docs/cli.md) | The powerful `gscore-cli`: edit, convert, export, play, compare and merge without opening the app |
+| [Coming from Guitar Pro](docs/manual/guitar-pro.md) | Which files and features work, what differs, what is missing |
+| [Known limitations](docs/manual/limitations.md) | What does not work yet |
 
 ## Project status
 
@@ -124,15 +182,13 @@ cargo xtask sounds drum-kits soundfonts/FluidR3_GM.sf2   # download the sounds, 
 cargo gui testdata/basic/ornaments.gp                    # build and start with a sample song
 ```
 
-Video on Linux additionally requires GTK 4 and WebKitGTK 6.0. The
-[development guide](docs/development.md#building) lists the packages.
+On Linux, the app window and videos also need the GTK 4 and WebKitGTK 6.0 development files.
+[Contributing](CONTRIBUTING.md#build-it) lists the packages.
 
 ## Contributing
 
-Contributions are welcome. GuitarScore is a Cargo workspace of small, layered crates, from
-the file reader (`gscore-gp`) to the app (`gscore-app`). Please read
-[`AGENTS.md`](AGENTS.md) for the project rules and run `cargo xtask ci` before opening a
-pull request.
+Bug reports, ideas and pull requests are welcome. [Contributing](CONTRIBUTING.md) explains how to
+report a bug, build the app and find your way around the code.
 
 ## License
 

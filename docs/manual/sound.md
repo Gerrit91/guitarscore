@@ -6,7 +6,8 @@
 
 ## Tones
 
-Click a **tone preset** in the track panel. While the song plays, just point at one to hear it.
+Click a **tone preset** in the track panel. While the song plays, point at the loudspeaker
+on the right of one to hear it before you choose.
 
 ## Effects
 
