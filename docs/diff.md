@@ -197,11 +197,25 @@ side, unsaved edits included). The switch button after the diff's title swaps th
   An inserted or removed bar is a gap on the missing side. Unchanged bars are dimmed
   (their track colours blended into the grid background) while changes are bright, as in a
   code diff: a changed bar is red on its old row and green on its new row, an inserted bar
-  green, a removed one red. The ruler names bars by the new number with the old below when
+  green, a removed one red. A track's bar is marked only when that track changed in it; what
+  a bar changes for every track (a section, a tempo, a double bar) is marked in the ruler
+  alone. The ruler names bars by the new number with the old below when
   different (an inserted bar's number green, a removed one's red; a changed bar's mark half
-  red, half green). Clicking a column selects the bar, clicking a row selects the track; a
+  red, half green). Clicking a cell selects the bar and the track. Clicking a track's name
+  shows what changed of the track itself, a second click what changed of its sound; a track
+  without such changes shows the chosen bar. A
   bar chosen elsewhere (Changes panel, Next change) scrolls into view.
-- **Changes panel:** the right-hand panel is a table of every change, one row each: kind
+- **The chosen bar:** its section, tempo and other header changes stand under its title,
+  then the bar old and new, then the beat and note changes of the track shown. What
+  changed of the track itself (its color, pan, sounds) is shown by its row in the Changes
+  panel, not with every bar. Every sign that was added is framed green where it is drawn, a
+  removed one red, a changed one dark red (old) and dark green (new): sections, tempos, time
+  and key signatures, repeats, endings, double bars, jumps, fermatas, feel, sound switches.
+  A beat or note that only gained something (a text, a palm mute) is framed on the new side
+  alone. The same change at several beats or strings is one line ("Beats 1–12, strings 1–2:
+  dynamic: mf -> f"); the `+N −M` still counts every note.
+- **Changes panel:** the right-hand panel is a table of every change in groups that a click
+  on their title closes and opens (Bars, Song, Layout and media, Tracks, Sound), one row each: kind
   (Bar, Song, Layout, Media, Track, Sound), what, and its `+N −M`. Rows: each changed bar, the
   song's info, each layout/media summary, each changed track, each track's sound, the
   mixer buses, the master chain. The chosen row is selected as in the app's other tables

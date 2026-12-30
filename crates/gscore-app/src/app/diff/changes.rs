@@ -4,12 +4,12 @@
 //! centre; a bar's details fold out under its row. The arrow keys step through the rows
 //! (`DiffTab::step_entry`).
 
-use egui::{Color32, RichText, ScrollArea, Sense, Stroke, vec2};
+use egui::{Color32, RichText, ScrollArea, Sense, vec2};
 use gscore_model::Song;
 use gscore_model::diff::{BarPair, TrackDiff};
 
 use super::bar::{LineKind, change_lines};
-use super::entries::{self, ChangeEntry, track_name};
+use super::entries::{self, ChangeEntry, ChangeGroup, track_name};
 use super::{BarStatus, DiffAction, DiffTab, count, field_line, pair_measures};
 use crate::app::{change_table, style};
 
@@ -41,8 +41,24 @@ pub(super) fn show(
                 }
                 change_table::header(ui, ("Kind", "Change", "Lines"));
                 ui.spacing_mut().item_spacing.y = 0.0;
-                for (index, entry) in list.iter().enumerate() {
-                    show_entry(ui, diff, new_song, index, *entry, actions);
+                for group in ChangeGroup::ALL {
+                    let rows: Vec<ChangeEntry> = list
+                        .iter()
+                        .copied()
+                        .filter(|entry| entry.group() == group)
+                        .collect();
+                    if rows.is_empty() {
+                        continue;
+                    }
+                    let open = !diff.closed.contains(&group);
+                    if change_table::group(ui, group.label(), rows.len(), open).clicked() {
+                        actions.push(DiffAction::FoldGroup(group, !open));
+                    }
+                    if open {
+                        for (index, entry) in rows.into_iter().enumerate() {
+                            show_entry(ui, diff, new_song, index, entry, actions);
+                        }
+                    }
                 }
             });
     });
@@ -101,20 +117,7 @@ fn show_entry(
         } else {
             tokens.text_weak
         };
-        let points = if open {
-            vec![
-                centre + vec2(-4.0, -2.0),
-                centre + vec2(4.0, -2.0),
-                centre + vec2(0.0, 3.0),
-            ]
-        } else {
-            vec![
-                centre + vec2(-2.0, -4.0),
-                centre + vec2(3.0, 0.0),
-                centre + vec2(-2.0, 4.0),
-            ]
-        };
-        painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+        painter.add(change_table::arrow(centre, open, color));
         if arrow.clicked() {
             fold_clicked = true;
             if let ChangeEntry::Bar(column) = entry {

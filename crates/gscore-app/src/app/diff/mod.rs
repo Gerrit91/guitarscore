@@ -32,12 +32,16 @@ pub(super) enum DiffAction {
     SelectBar(usize),
     /// Choose the track row (index into `SongDiff::tracks`).
     SelectTrack(usize),
+    /// Show what changed of the track itself (index into `SongDiff::tracks`).
+    ShowTrack(usize),
     /// Choose the previous (`false`) or next (`true`) changed bar.
     StepChange(bool),
     /// Choose an entry of the Changes panel (a bar, the song, a track, a sound, ...).
     Choose(ChangeEntry),
     /// Unfold (`true`) or fold the details of the bar column in the Changes panel.
     Fold(usize, bool),
+    /// Open (`true`) or close a group of the Changes panel.
+    FoldGroup(entries::ChangeGroup, bool),
 }
 
 /// How one aligned bar differs.
@@ -117,6 +121,8 @@ pub(super) struct DiffTab {
     pub(super) reveal_entry: std::cell::Cell<bool>,
     /// The bars whose details are unfolded in the Changes panel.
     pub(super) unfolded: std::collections::BTreeSet<usize>,
+    /// The groups of the Changes panel that are closed.
+    pub(super) closed: std::collections::BTreeSet<entries::ChangeGroup>,
     /// Both songs' decoded sound settings, read once when a sound entry is first shown.
     sound_states: std::cell::OnceCell<(Option<SongState>, Option<SongState>)>,
     /// The old and the new song laid out on their pages, for the layout change's page
@@ -178,6 +184,7 @@ impl DiffTab {
             chosen: ChangeEntry::Bar(selected_bar),
             reveal_entry: std::cell::Cell::new(false),
             unfolded: std::collections::BTreeSet::new(),
+            closed: std::collections::BTreeSet::new(),
             sound_states: std::cell::OnceCell::new(),
             page_layouts: std::cell::RefCell::new(None),
             heard_old: false,
@@ -228,18 +235,6 @@ impl DiffTab {
             return None;
         };
         bars.iter().find(|bar| bar.old == old && bar.new == new)
-    }
-
-    /// Whether the aligned bar's header (section, tempo, key, time, repeat, ...) changed.
-    pub(super) fn header_changed(&self, column: usize) -> bool {
-        let Some(pair) = self.pair(column) else {
-            return false;
-        };
-        let (old, new) = pair_measures(pair);
-        self.song_diff
-            .headers
-            .iter()
-            .any(|header| header.old == old && header.new == new && !header.fields.is_empty())
     }
 
     /// The first track that changed in aligned bar `column`, if any.
@@ -311,6 +306,7 @@ impl DiffTab {
                 .or(list.last()),
         };
         if let Some(&next) = next {
+            self.closed.remove(&next.group());
             self.choose(next);
             self.reveal_entry.set(true);
         }
@@ -321,6 +317,7 @@ impl DiffTab {
         match action {
             DiffAction::SelectBar(column) => self.select_bar(column),
             DiffAction::SelectTrack(track) => self.select_track(track),
+            DiffAction::ShowTrack(track) => self.show_track(track),
             DiffAction::StepChange(forward) => self.step_change(forward),
             DiffAction::Choose(entry) => self.choose(entry),
             DiffAction::Fold(column, open) => {
@@ -328,6 +325,13 @@ impl DiffTab {
                     self.unfolded.insert(column);
                 } else {
                     self.unfolded.remove(&column);
+                }
+            }
+            DiffAction::FoldGroup(group, open) => {
+                if open {
+                    self.closed.remove(&group);
+                } else {
+                    self.closed.insert(group);
                 }
             }
         }
@@ -346,11 +350,32 @@ impl DiffTab {
         }
     }
 
+    /// Chooses the track and shows what changed of it (a click on its name in the grid): its
+    /// row of the Changes panel, and with another click its sound's. A track without such
+    /// changes shows the chosen bar in that track.
+    fn show_track(&mut self, track: usize) {
+        self.select_track(track);
+        let list = entries::of_track(self, track);
+        let after = list
+            .iter()
+            .position(|entry| *entry == self.chosen)
+            .map_or(0, |at| at.saturating_add(1));
+        match list.get(after).or_else(|| list.first()) {
+            Some(&entry) => {
+                self.closed.remove(&entry.group());
+                self.chosen = entry;
+                self.reveal_entry.set(true);
+            }
+            None => self.chosen = ChangeEntry::Bar(self.selected_bar),
+        }
+    }
+
     /// Chooses the entry before (`false`) or after (`true`) the chosen one in the Changes
-    /// panel (the arrow keys), staying at the ends. With an unlisted bar chosen (an
-    /// unchanged one), the nearest listed bar on that side.
+    /// panel (the arrow keys), staying at the ends and passing over closed groups. With an
+    /// unlisted bar chosen (an unchanged one), the nearest listed bar on that side.
     pub(super) fn step_entry(&mut self, forward: bool) {
-        let list = entries::entries(self);
+        let mut list = entries::entries(self);
+        list.retain(|entry| *entry == self.chosen || !self.closed.contains(&entry.group()));
         let at = list.iter().position(|entry| *entry == self.chosen);
         let next = match (at, forward) {
             (Some(at), true) => list.get(at.saturating_add(1)).copied(),

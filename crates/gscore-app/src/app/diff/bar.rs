@@ -3,17 +3,20 @@
 //! modifications darker red (old value) and darker green (new value). The staves shown
 //! (standard notation, tablature, slash notation) are switched on and off in the header.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use egui::{Color32, RichText, ScrollArea, Stroke};
 use gscore_layout::{Fonts, Layout, MusicFontChoice, Theme};
-use gscore_model::diff::{BarDiff, BarPair, BeatChange, NoteChange, TrackDiff};
+use gscore_model::diff::{
+    BarDiff, BarPair, BeatChange, FieldChange, HeaderChange, NoteChange, TrackDiff,
+};
 use gscore_model::{InstrumentSymbol, Song, TrackIndex, TrackStaves};
 
 use super::{DiffTab, field_line, pair_measures};
 use crate::app::bar_preview::{
-    self, Frame, HighlightTarget, Look, PlaybackCursor, ROOMY, Spot, content_span, playback_cursor,
-    range_layout, width_key,
+    self, BarSign, Frame, HighlightTarget, Look, PlaybackCursor, ROOMY, Spot, content_span,
+    playback_cursor, range_layout, width_key,
 };
 use crate::app::icons::{self, Icon};
 use crate::app::style;
@@ -97,7 +100,6 @@ pub(super) struct BarPreview {
     key: PreviewKey,
     heading: String,
     track_title: String,
-    track_notes: Vec<String>,
     header_changes: Vec<String>,
     beat_changes: Vec<String>,
     pub(super) old: SidePreview,
@@ -241,7 +243,8 @@ fn track_rank(target: HighlightTarget) -> u8 {
         HighlightTarget::Bar => 0,
         HighlightTarget::Beat { .. }
         | HighlightTarget::BeatText { .. }
-        | HighlightTarget::Lyrics => 1,
+        | HighlightTarget::Lyrics
+        | HighlightTarget::Sign(_) => 1,
         HighlightTarget::String { .. } => 2,
     }
 }
@@ -275,6 +278,16 @@ fn side_highlights(
         }) else {
             continue;
         };
+        if let Some((old, new)) = bar.simile {
+            let (own, other) = if old_side { (old, new) } else { (new, old) };
+            if own.is_some() {
+                out.push(PreviewHighlight {
+                    measure: local,
+                    kind: side_kind(old_side, other.is_some()),
+                    target: HighlightTarget::Bar,
+                });
+            }
+        }
         if bar.rhythm_changed {
             out.push(PreviewHighlight {
                 measure: local,
@@ -306,22 +319,22 @@ fn side_highlights(
                         });
                     }
                     BeatChange::Changed { at, beat, notes } => {
-                        let text_changed = beat.iter().any(|field| field.what == "text");
-                        let other_beat_changed = beat.iter().any(|field| field.what != "text");
-                        if other_beat_changed {
+                        let (text, other): (Vec<_>, Vec<_>) =
+                            beat.iter().partition(|field| field.what == "text");
+                        if let Some(kind) = fields_kind(&other, old_side) {
                             out.push(PreviewHighlight {
                                 measure: local,
-                                kind: mod_kind,
+                                kind,
                                 target: HighlightTarget::Beat {
                                     voice: voice.voice,
                                     beat: at.index,
                                 },
                             });
                         }
-                        if text_changed {
+                        if let Some(kind) = fields_kind(&text, old_side) {
                             out.push(PreviewHighlight {
                                 measure: local,
-                                kind: mod_kind,
+                                kind,
                                 target: HighlightTarget::BeatText {
                                     voice: voice.voice,
                                     beat: at.index,
@@ -366,10 +379,14 @@ fn side_highlights(
                                         },
                                     });
                                 }
-                                NoteChange::Changed { string, .. } if *string > 0 => {
+                                NoteChange::Changed { string, fields } if *string > 0 => {
+                                    let fields: Vec<_> = fields.iter().collect();
+                                    let Some(kind) = fields_kind(&fields, old_side) else {
+                                        continue;
+                                    };
                                     out.push(PreviewHighlight {
                                         measure: local,
-                                        kind: mod_kind,
+                                        kind,
                                         target: HighlightTarget::String {
                                             voice: voice.voice,
                                             beat: at.index,
@@ -399,7 +416,8 @@ fn side_highlights(
             HighlightTarget::Bar
             | HighlightTarget::Beat { .. }
             | HighlightTarget::BeatText { .. }
-            | HighlightTarget::Lyrics => None,
+            | HighlightTarget::Lyrics
+            | HighlightTarget::Sign(_) => None,
         })
         .collect();
     if !staves.tablature() {
@@ -414,17 +432,164 @@ fn side_highlights(
     out
 }
 
+/// The highlight of something one side has: `in_other` tells whether the other side has it
+/// too, only different.
+fn side_kind(old_side: bool, in_other: bool) -> HighlightKind {
+    match (old_side, in_other) {
+        (true, false) => HighlightKind::Removed,
+        (false, false) => HighlightKind::Added,
+        (true, true) => HighlightKind::ModifiedOld,
+        (false, true) => HighlightKind::ModifiedNew,
+    }
+}
+
+/// Whether the field `what` that reads `text` is there at all. A person's own words are
+/// taken as they are: a section can be called "no".
+fn is_set(what: &str, text: &str) -> bool {
+    text != "nothing" && (matches!(what, "section" | "text") || !matches!(text, "no" | "none"))
+}
+
+/// The highlight of one side of a beat or a note whose `fields` changed: added when all of
+/// them were only added, removed when all were removed (each framed only on the side that
+/// has them), else changed. `None`: nothing to frame on this side.
+fn fields_kind(fields: &[&FieldChange], old_side: bool) -> Option<HighlightKind> {
+    if fields.is_empty() {
+        return None;
+    }
+    // A rest that became a note, or the other way round, is a change, not an addition.
+    let one_sided = |own_new: bool| {
+        fields.iter().all(|field| {
+            let (own, other) = if own_new {
+                (&field.after, &field.before)
+            } else {
+                (&field.before, &field.after)
+            };
+            field.what != "rest" && is_set(field.what, own) && !is_set(field.what, other)
+        })
+    };
+    match (one_sided(true), one_sided(false)) {
+        (true, _) => (!old_side).then_some(HighlightKind::Added),
+        (_, true) => old_side.then_some(HighlightKind::Removed),
+        _ => Some(side_kind(old_side, true)),
+    }
+}
+
+/// The sound switches of the bars `start..=end` of one side of `track` that changed.
+fn sound_highlights(
+    track: Option<&TrackDiff>,
+    old_side: bool,
+    start: usize,
+    end: usize,
+) -> Vec<PreviewHighlight> {
+    let Some(TrackDiff::Matched { sound_changes, .. }) = track else {
+        return Vec::new();
+    };
+    sound_changes
+        .iter()
+        .filter(|change| change.what == "sound")
+        .filter_map(|change| {
+            let (bar, own, other) = if old_side {
+                (change.old_bar, &change.before, &change.after)
+            } else {
+                (change.new_bar, &change.after, &change.before)
+            };
+            let measure = bar.filter(|bar| own.is_some() && (start..=end).contains(bar))?;
+            let position = (change.position.clamp(0.0, 1.0) * 1000.0).round() as u16;
+            Some(PreviewHighlight {
+                measure: measure.saturating_sub(start),
+                kind: side_kind(old_side, other.is_some()),
+                target: HighlightTarget::Sign(BarSign::Sound(position)),
+            })
+        })
+        .collect()
+}
+
+/// The signs of the bars `start..=end` of one side that changed: a section, a tempo, a
+/// repeat. A sign only this side has is added or removed, else it is a changed one.
+fn sign_highlights(
+    headers: &[HeaderChange],
+    old_side: bool,
+    start: usize,
+    end: usize,
+) -> Vec<PreviewHighlight> {
+    let mut out = Vec::new();
+    for header in headers {
+        let measure = if old_side { header.old } else { header.new };
+        let Some(measure) = measure.filter(|measure| (start..=end).contains(measure)) else {
+            continue;
+        };
+        for field in &header.fields {
+            let (own, other) = if old_side {
+                (&field.before, &field.after)
+            } else {
+                (&field.after, &field.before)
+            };
+            for (sign, in_other) in signs(field.what, own, other) {
+                out.push(PreviewHighlight {
+                    measure: measure.saturating_sub(start),
+                    kind: side_kind(old_side, in_other),
+                    target: HighlightTarget::Sign(sign),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The signs that the header field `what` puts at a bar where it reads `own`, each with
+/// whether the other side, where it reads `other`, has one there too.
+fn signs(what: &str, own: &str, other: &str) -> Vec<(BarSign, bool)> {
+    let sign = match what {
+        "section" => BarSign::Section,
+        "tempo change" => BarSign::Tempo,
+        "key signature" => BarSign::Key,
+        "time signature" => BarSign::Time,
+        "directions" => BarSign::Directions,
+        "feel" => BarSign::Feel,
+        "fermata" => BarSign::Fermata,
+        "free time" => BarSign::FreeTime,
+        "double bar" => BarSign::End,
+        // One field for the signs at both bar lines and the ending's bracket.
+        "repeat" => {
+            let part = |text: &str, name: &str| {
+                let at = text.find(name)?;
+                let rest = text.get(at..)?;
+                // An ending's numbers have commas of their own; it is the last part.
+                let part = if name == "ending" {
+                    rest
+                } else {
+                    rest.split(", end").next()?
+                };
+                Some(part.to_owned())
+            };
+            return [
+                ("start repeat", BarSign::Start),
+                ("end repeat", BarSign::End),
+                ("ending", BarSign::Ending),
+            ]
+            .into_iter()
+            .filter_map(|(name, sign)| {
+                let (mine, theirs) = (part(own, name)?, part(other, name));
+                (theirs.as_ref() != Some(&mine)).then_some((sign, theirs.is_some()))
+            })
+            .collect();
+        }
+        _ => return Vec::new(),
+    };
+    if is_set(what, own) {
+        vec![(sign, is_set(what, other))]
+    } else {
+        Vec::new()
+    }
+}
+
 fn build_preview(diff: &DiffTab, new_song: &Song, fonts: &Fonts, key: PreviewKey) -> BarPreview {
     let pair = diff.pair(diff.selected_bar);
     let (old_measure, new_measure) = pair.map(pair_measures).unwrap_or((None, None));
     let track = diff.song_diff.tracks.get(diff.selected_track);
-    let (old_track, new_track, track_title, track_notes) = match track {
+    let (old_track, new_track, track_title) = match track {
         Some(TrackDiff::Matched {
-            old,
-            new,
-            renamed,
-            fields,
-            ..
+            old, new, renamed, ..
         }) => {
             let old_name = track_display_name(&diff.old_song, *old);
             let new_name = track_display_name(new_song, *new);
@@ -436,14 +601,9 @@ fn build_preview(diff: &DiffTab, new_song: &Song, fonts: &Fonts, key: PreviewKey
             } else {
                 format!("Track {}: {new_name}", new.saturating_add(1))
             };
-            let notes = fields.iter().map(field_line).collect();
-            (Some(*old), Some(*new), title, notes)
+            (Some(*old), Some(*new), title)
         }
-        Some(TrackDiff::Added {
-            new,
-            name,
-            instrument,
-        }) => {
+        Some(TrackDiff::Added { new, name, .. }) => {
             let display = track_display_name(new_song, *new);
             let display = if display.is_empty() {
                 name.clone()
@@ -454,14 +614,9 @@ fn build_preview(diff: &DiffTab, new_song: &Song, fonts: &Fonts, key: PreviewKey
                 None,
                 Some(*new),
                 format!("Track {}: {display} (added)", new.saturating_add(1)),
-                vec![format!("Added track: {instrument}")],
             )
         }
-        Some(TrackDiff::Removed {
-            old,
-            name,
-            instrument,
-        }) => {
+        Some(TrackDiff::Removed { old, name, .. }) => {
             let display = track_display_name(&diff.old_song, *old);
             let display = if display.is_empty() {
                 name.clone()
@@ -472,10 +627,9 @@ fn build_preview(diff: &DiffTab, new_song: &Song, fonts: &Fonts, key: PreviewKey
                 Some(*old),
                 None,
                 format!("Track {}: {display} (removed)", old.saturating_add(1)),
-                vec![format!("Removed track: {instrument}")],
             )
         }
-        None => (None, None, "No track".to_owned(), Vec::new()),
+        None => (None, None, "No track".to_owned()),
     };
     let bar_diff = diff.track_bar_diff(diff.selected_track, old_measure, new_measure);
     // A whole bar added or removed is one line, not one per note and header field.
@@ -532,13 +686,11 @@ fn build_preview(diff: &DiffTab, new_song: &Song, fonts: &Fonts, key: PreviewKey
     );
     let unchanged = matches!(pair, Some(BarPair::Same { .. }))
         && header_changes.is_empty()
-        && beat_changes.is_empty()
-        && track_notes.is_empty();
+        && beat_changes.is_empty();
     BarPreview {
         key,
         heading: bar_heading(pair),
         track_title,
-        track_notes,
         header_changes,
         beat_changes,
         old,
@@ -600,6 +752,13 @@ fn side_preview(
     let mut highlights: Vec<PreviewHighlight> =
         side_highlights(track_diff, old_side, start, end, key.staves)
             .into_iter()
+            .chain(sound_highlights(track_diff, old_side, start, end))
+            .chain(sign_highlights(
+                &diff.song_diff.headers,
+                old_side,
+                start,
+                end,
+            ))
             .filter(|highlight| !whole_bars.contains(&start.saturating_add(highlight.measure)))
             .collect();
     for measure in &whole_bars {
@@ -659,7 +818,24 @@ impl ChangeLine {
     }
 }
 
-fn note_line(prefix: &str, change: &NoteChange) -> Vec<ChangeLine> {
+/// Where a change of a bar is: its voice, beat and, for a note, its string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Place {
+    voice: usize,
+    beat: usize,
+    string: Option<u8>,
+}
+
+/// One change of a bar: what it does, where, and its text without the place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Change {
+    kind: LineKind,
+    place: Option<Place>,
+    text: String,
+}
+
+/// The changes of the note `change` at `place`.
+fn note_changes(out: &mut Vec<Change>, place: Place, change: &NoteChange) {
     let named = |string: &u8, description: &String| {
         if description.is_empty() {
             format!("string {string}")
@@ -667,49 +843,53 @@ fn note_line(prefix: &str, change: &NoteChange) -> Vec<ChangeLine> {
             description.clone()
         }
     };
+    let mut push = |kind, string, text| {
+        let place = Some(Place { string, ..place });
+        out.push(Change { kind, place, text });
+    };
     match change {
         NoteChange::Added {
             string,
             description,
             ..
-        } => vec![ChangeLine::new(
+        } => push(
             LineKind::Added,
-            format!("{prefix}note added: {}", named(string, description)),
-        )],
+            None,
+            format!("note added: {}", named(string, description)),
+        ),
         NoteChange::Removed {
             string,
             description,
             ..
-        } => vec![ChangeLine::new(
+        } => push(
             LineKind::Removed,
-            format!("{prefix}note removed: {}", named(string, description)),
-        )],
-        NoteChange::Changed { string, fields } => fields
-            .iter()
-            .map(|field| {
-                ChangeLine::new(
-                    LineKind::Changed,
-                    format!("{prefix}string {string}: {}", field_line(field)),
-                )
-            })
-            .collect(),
+            None,
+            format!("note removed: {}", named(string, description)),
+        ),
+        NoteChange::Changed { string, fields } => {
+            for field in fields {
+                push(LineKind::Changed, Some(*string), field_line(field));
+            }
+        }
     }
 }
 
-/// The readable lines of a bar's beat and note changes (also used by the change list and
-/// the +/− counts).
-pub(in crate::app) fn change_lines(bar: &BarDiff) -> Vec<ChangeLine> {
-    let mut lines = Vec::new();
+/// Every single change of a bar, beat by beat and note by note.
+fn single_changes(bar: &BarDiff) -> Vec<Change> {
+    let mut out = Vec::new();
+    let whole = |kind, text| Change {
+        kind,
+        place: None,
+        text,
+    };
     if let Some((old, new)) = bar.simile {
-        lines.push(match (old, new) {
-            (None, Some(mark)) => {
-                ChangeLine::new(LineKind::Added, format!("The bar {}", mark.describe()))
-            }
-            (Some(mark), None) => ChangeLine::new(
+        out.push(match (old, new) {
+            (None, Some(mark)) => whole(LineKind::Added, format!("The bar {}", mark.describe())),
+            (Some(mark), None) => whole(
                 LineKind::Removed,
                 format!("The bar no longer {}", mark.describe()),
             ),
-            (old, new) => ChangeLine::new(
+            (old, new) => whole(
                 LineKind::Changed,
                 format!(
                     "Bar repeat: {} \u{2192} {}",
@@ -720,71 +900,129 @@ pub(in crate::app) fn change_lines(bar: &BarDiff) -> Vec<ChangeLine> {
         });
     }
     for voice in &bar.voices {
-        let voice_prefix = if voice.voice == 0 {
-            String::new()
-        } else {
-            format!("voice {} ", voice.voice.saturating_add(1))
-        };
         for change in &voice.beats {
-            match change {
+            let place = Place {
+                voice: voice.voice,
+                beat: change.at().index,
+                string: None,
+            };
+            let at_beat = |kind, text| Change {
+                kind,
+                place: Some(place),
+                text,
+            };
+            let notes = match change {
                 BeatChange::Added {
-                    at,
-                    description,
-                    notes,
-                    ..
+                    description, notes, ..
                 } => {
-                    let prefix = format!("{voice_prefix}Beat {}: ", at.index.saturating_add(1));
-                    lines.push(ChangeLine::new(
-                        LineKind::Added,
-                        format!("{prefix}added {description}"),
-                    ));
-                    for note in notes {
-                        lines.extend(note_line(&prefix, note));
-                    }
+                    out.push(at_beat(LineKind::Added, format!("added {description}")));
+                    notes
                 }
                 BeatChange::Removed {
-                    at,
-                    description,
-                    notes,
-                    ..
+                    description, notes, ..
                 } => {
-                    let prefix = format!("{voice_prefix}Beat {}: ", at.index.saturating_add(1));
-                    lines.push(ChangeLine::new(
-                        LineKind::Removed,
-                        format!("{prefix}removed {description}"),
-                    ));
-                    for note in notes {
-                        lines.extend(note_line(&prefix, note));
-                    }
+                    out.push(at_beat(LineKind::Removed, format!("removed {description}")));
+                    notes
                 }
-                BeatChange::Changed { at, beat, notes } => {
-                    let prefix = format!("{voice_prefix}Beat {}: ", at.index.saturating_add(1));
+                BeatChange::Changed { beat, notes, .. } => {
                     for field in beat {
-                        lines.push(ChangeLine::new(
-                            LineKind::Changed,
-                            format!("{prefix}{}", field_line(field)),
-                        ));
-                    }
-                    for note in notes {
-                        lines.extend(note_line(&prefix, note));
+                        out.push(at_beat(LineKind::Changed, field_line(field)));
                     }
                     if beat.is_empty() && notes.is_empty() {
-                        lines.push(ChangeLine::new(
-                            LineKind::Changed,
-                            format!("{prefix}changed"),
-                        ));
+                        out.push(at_beat(LineKind::Changed, "changed".to_owned()));
                     }
+                    notes
                 }
+            };
+            for note in notes {
+                note_changes(&mut out, place, note);
             }
         }
     }
     if bar.rhythm_changed {
-        lines.push(ChangeLine::new(
-            LineKind::Changed,
-            "Rhythm changed".to_owned(),
-        ));
+        out.push(whole(LineKind::Changed, "Rhythm changed".to_owned()));
     }
-    lines
+    out
+}
+
+/// What each single change of a bar does, for the +/− counts: a change of 24 notes counts
+/// 24 times, although [`change_lines`] tells it in one line.
+pub(super) fn change_kinds(bar: &BarDiff) -> impl Iterator<Item = LineKind> {
+    single_changes(bar).into_iter().map(|change| change.kind)
+}
+
+/// Numbers as a person writes them: "1–4, 7".
+fn ranges(numbers: &BTreeSet<usize>) -> String {
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for &number in numbers {
+        match runs.last_mut() {
+            Some((_, last)) if last.saturating_add(1) == number => *last = number,
+            _ => runs.push((number, number)),
+        }
+    }
+    let texts = runs.into_iter().map(|(first, last)| {
+        if first == last {
+            first.to_string()
+        } else {
+            format!("{first}\u{2013}{last}")
+        }
+    });
+    texts.collect::<Vec<_>>().join(", ")
+}
+
+/// The places of one voice as a line starts with them: "Beats 1–4, strings 1–2". Where not
+/// every beat has all the strings, the number of notes is told as well.
+fn places_text(places: &[Place]) -> String {
+    let beats: BTreeSet<usize> = places.iter().map(|at| at.beat.saturating_add(1)).collect();
+    let strings: BTreeSet<usize> = places
+        .iter()
+        .filter_map(|at| at.string.map(usize::from))
+        .collect();
+    let plural = |count: usize| if count == 1 { "" } else { "s" };
+    let mut text = match places.first() {
+        Some(at) if at.voice > 0 => format!("Voice {}, beat", at.voice.saturating_add(1)),
+        _ => "Beat".to_owned(),
+    };
+    text.push_str(&format!("{} {}", plural(beats.len()), ranges(&beats)));
+    if !strings.is_empty() {
+        let of = plural(strings.len());
+        text.push_str(&format!(", string{of} {}", ranges(&strings)));
+        if places.len() != beats.len().saturating_mul(strings.len()) {
+            text.push_str(&format!(" ({} notes)", places.len()));
+        }
+    }
+    text
+}
+
+/// The readable lines of a bar's beat and note changes (also used by the change list). The
+/// same change at several beats or strings of a voice is one line, where the first was.
+pub(in crate::app) fn change_lines(bar: &BarDiff) -> Vec<ChangeLine> {
+    let mut groups: Vec<(Change, Vec<Place>)> = Vec::new();
+    for change in single_changes(bar) {
+        let of_note = |place: Option<Place>| place.map(|at| (at.voice, at.string.is_some()));
+        let same = groups.iter_mut().find(|(first, _)| {
+            change.place.is_some()
+                && of_note(first.place) == of_note(change.place)
+                && first.kind == change.kind
+                && first.text == change.text
+        });
+        let place = change.place;
+        match same {
+            Some((_, places)) => places.extend(place),
+            None => groups.push((change, place.into_iter().collect())),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(change, places)| {
+            let text = if places.is_empty() {
+                change.text
+            } else {
+                format!("{}: {}", places_text(&places), change.text)
+            };
+            ChangeLine::new(change.kind, text)
+        })
+        .collect()
 }
 
 /// Draws the chosen bar's heading, notation switcher, old/new previews and change lines.
@@ -822,13 +1060,11 @@ pub(super) fn show(
                         ui.label(RichText::new(track_title).size(13.0));
                     });
                 }
-                let preview_notes = diff
-                    .preview
-                    .as_ref()
-                    .map(|preview| preview.track_notes.clone())
-                    .unwrap_or_default();
-                for note in preview_notes {
-                    ui.label(RichText::new(format!("\u{2022} {note}")).weak());
+                // What the bar changed for every track (a section, a tempo, a repeat): the
+                // bars below hardly show it. The track's own changes have a row of their own
+                // in the Changes panel.
+                for line in diff.preview.iter().flat_map(|shown| &shown.header_changes) {
+                    ui.label(format!("\u{2022} {line}"));
                 }
                 if fonts.is_none() {
                     ui.label("The music font could not be loaded.");
@@ -909,13 +1145,6 @@ pub(super) fn show(
                 }
                 if band {
                     diff.with_band = !diff.with_band;
-                }
-                if !preview.header_changes.is_empty() {
-                    ui.add_space(8.0);
-                    ui.label(RichText::new("Bar changes").strong());
-                    for line in &preview.header_changes {
-                        ui.label(format!("\u{2022} {line}"));
-                    }
                 }
                 if !preview.beat_changes.is_empty() {
                     ui.add_space(8.0);
@@ -1120,6 +1349,114 @@ mod tests {
                 .iter()
                 .any(|highlight| matches!(highlight.target, HighlightTarget::Beat { .. })),
             "the notes did not change: {highlights:?}"
+        );
+    }
+
+    #[test]
+    fn the_signs_of_a_bar_are_framed_where_they_are_drawn() {
+        use super::{BarSign, signs};
+        assert_eq!(
+            signs("section", "Verse", "nothing"),
+            [(BarSign::Section, false)]
+        );
+        assert_eq!(signs("section", "nothing", "Verse"), []);
+        assert_eq!(
+            signs("time signature", "3/4", "4/4"),
+            [(BarSign::Time, true)]
+        );
+        assert_eq!(signs("double bar", "yes", "no"), [(BarSign::End, false)]);
+        let (all, start) = (
+            "start repeat, end repeat, 1 more time(s), ending 1, 2",
+            "start repeat",
+        );
+        assert_eq!(
+            signs("repeat", all, start),
+            [(BarSign::End, false), (BarSign::Ending, false)]
+        );
+        assert_eq!(signs("repeat", start, all), []);
+        assert_eq!(
+            signs("repeat", "end repeat, 2 more time(s)", all),
+            [(BarSign::End, true)]
+        );
+    }
+
+    #[test]
+    fn only_what_was_added_or_removed_is_framed_as_such() {
+        use super::{FieldChange, HighlightKind, fields_kind};
+        let field = |what, before: &str, after: &str| FieldChange {
+            what,
+            before: before.to_owned(),
+            after: after.to_owned(),
+        };
+        let kinds = |fields: &[&FieldChange]| [true, false].map(|old| fields_kind(fields, old));
+        let (mute, unbent) = (
+            field("palm mute", "no", "yes"),
+            field("bend", "full", "nothing"),
+        );
+        let changed = [
+            Some(HighlightKind::ModifiedOld),
+            Some(HighlightKind::ModifiedNew),
+        ];
+        assert_eq!(kinds(&[]), [None, None]);
+        assert_eq!(kinds(&[&mute]), [None, Some(HighlightKind::Added)]);
+        assert_eq!(kinds(&[&unbent]), [Some(HighlightKind::Removed), None]);
+        assert_eq!(kinds(&[&mute, &unbent]), changed);
+        assert_eq!(kinds(&[&field("fret", "3", "5")]), changed);
+        assert_eq!(kinds(&[&field("rest", "no", "yes")]), changed);
+        assert_eq!(kinds(&[&field("text", "no", "yes")]), changed);
+    }
+
+    #[test]
+    fn the_same_change_of_many_notes_is_one_line_and_counts_each_note() {
+        use super::{BarDiff, BeatChange, FieldChange, NoteChange, change_kinds, change_lines};
+        use gscore_model::diff::{BeatPos, VoiceDiff};
+        let louder = |string| NoteChange::Changed {
+            string,
+            fields: vec![FieldChange {
+                what: "dynamic",
+                before: "mf".to_owned(),
+                after: "f".to_owned(),
+            }],
+        };
+        let lines = |voice: usize, strings: &[&[u8]]| {
+            let beats = strings.iter().enumerate();
+            let beats = beats
+                .filter(|(_, strings)| !strings.is_empty())
+                .map(|(index, strings)| BeatChange::Changed {
+                    at: BeatPos {
+                        index,
+                        onset: gscore_model::diff::Fraction {
+                            numerator: 0,
+                            denominator: 1,
+                        },
+                    },
+                    beat: Vec::new(),
+                    notes: strings.iter().copied().map(louder).collect(),
+                })
+                .collect();
+            let bar = BarDiff {
+                old: Some(0),
+                new: Some(0),
+                voices: vec![VoiceDiff { voice, beats }],
+                rhythm_changed: false,
+                simile: None,
+            };
+            let texts: Vec<String> = change_lines(&bar).into_iter().map(|l| l.text).collect();
+            (texts, change_kinds(&bar).count())
+        };
+        let one = |text: &str, count| (vec![format!("{text}: dynamic: mf -> f")], count);
+        assert_eq!(lines(0, &[&[2]]), one("Beat 1, string 2", 1));
+        assert_eq!(
+            lines(0, &[[1, 2].as_slice(); 12]),
+            one("Beats 1\u{2013}12, strings 1\u{2013}2", 24)
+        );
+        assert_eq!(
+            lines(0, &[&[1], &[1, 3], &[], &[1]]),
+            one("Beats 1\u{2013}2, 4, strings 1, 3 (4 notes)", 4)
+        );
+        assert_eq!(
+            lines(1, &[&[6], &[6]]),
+            one("Voice 2, beats 1\u{2013}2, string 6", 2)
         );
     }
 

@@ -28,6 +28,49 @@ pub(in crate::app) enum ChangeEntry {
     Master,
 }
 
+/// The groups the Changes panel folds its rows into, in its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::app) enum ChangeGroup {
+    Bars,
+    Song,
+    Layout,
+    Tracks,
+    Sound,
+}
+
+impl ChangeGroup {
+    pub(super) const ALL: [ChangeGroup; 5] = [
+        ChangeGroup::Bars,
+        ChangeGroup::Song,
+        ChangeGroup::Layout,
+        ChangeGroup::Tracks,
+        ChangeGroup::Sound,
+    ];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            ChangeGroup::Bars => "Bars",
+            ChangeGroup::Song => "Song",
+            ChangeGroup::Layout => "Layout and media",
+            ChangeGroup::Tracks => "Tracks",
+            ChangeGroup::Sound => "Sound",
+        }
+    }
+}
+
+impl ChangeEntry {
+    /// The group its row is in.
+    pub(super) fn group(self) -> ChangeGroup {
+        match self {
+            ChangeEntry::Bar(_) => ChangeGroup::Bars,
+            ChangeEntry::Song => ChangeGroup::Song,
+            ChangeEntry::Summary(_) => ChangeGroup::Layout,
+            ChangeEntry::Track(_) => ChangeGroup::Tracks,
+            ChangeEntry::Sound(_) | ChangeEntry::Buses | ChangeEntry::Master => ChangeGroup::Sound,
+        }
+    }
+}
+
 /// Whether the sound of `track` changed at all.
 pub(super) fn sound_track_changed(track: &TrackSoundDiff) -> bool {
     track.added
@@ -85,6 +128,28 @@ pub(super) fn entries(diff: &DiffTab) -> Vec<ChangeEntry> {
     if !diff.sound_diff.master.is_empty() {
         list.push(ChangeEntry::Master);
     }
+    list
+}
+
+/// The entries about the track itself at `index` of the song diff's tracks: what changed of
+/// the track, then of its sound. Its bars are not among them.
+pub(super) fn of_track(diff: &DiffTab, index: usize) -> Vec<ChangeEntry> {
+    let pair = match diff.song_diff.tracks.get(index) {
+        Some(TrackDiff::Added { new, .. }) => (None, Some(*new)),
+        Some(TrackDiff::Removed { old, .. }) => (Some(*old), None),
+        Some(TrackDiff::Matched { old, new, .. }) => (Some(*old), Some(*new)),
+        None => return Vec::new(),
+    };
+    let mut list = entries(diff);
+    list.retain(|entry| match *entry {
+        ChangeEntry::Track(track) => track == index,
+        ChangeEntry::Sound(sound) => diff
+            .sound_diff
+            .tracks
+            .get(sound)
+            .is_some_and(|sound| (sound.old, sound.new) == pair),
+        _ => false,
+    });
     list
 }
 

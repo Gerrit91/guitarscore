@@ -440,6 +440,53 @@ fn the_diff_view_matches_its_snapshot() {
 }
 
 #[test]
+fn a_chosen_bar_shows_its_own_changes_and_the_track_row_the_tracks() {
+    let _gpu = common::lock_gpu();
+    let dir = temp_dir("section");
+    let (old_path, new_path) = (dir.join("old.gp"), dir.join("new.gp"));
+    let old = load(&testdata("basic/multi_staff.gp"));
+    write_song(&old_path, &old);
+    let mut new = old.clone();
+    let color = gscore_model::TrackColor::new(0x0012_3456);
+    let _ = new
+        .set_section(MeasureIndex::new(1), "Verse", color)
+        .unwrap();
+    let _ = new.set_double_bar(MeasureIndex::new(1), true).unwrap();
+    let _ = new.set_track_color(TrackIndex::new(0), color).unwrap();
+    write_song(&new_path, &new);
+    let mut harness = diff_harness(
+        old_path,
+        new_path,
+        Some(("before".to_owned(), "after".to_owned())),
+        true,
+        true,
+        Keymap::default(),
+    );
+    assert_eq!(harness.state().diff_info().unwrap().chosen, "Bar 2");
+    let shown = |harness: &Harness<'static, GuitarScoreApp>, text: &str| {
+        harness.query_all_by_label_contains(text).next().is_some()
+    };
+    assert!(shown(&harness, "section: nothing -> Verse"));
+    assert!(!shown(&harness, "#123456"), "the track's color is no bar's");
+    // The grid marks the bar in its ruler, not in every track.
+    // On the new side the section and the double bar are framed green.
+    harness.hover_at(egui::pos2(400.0, 330.0));
+    harness.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -2000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(12);
+    harness.snapshot("diff_section");
+    harness.get_by_label_contains("Track 1 ").click();
+    harness.run();
+    assert!(shown(&harness, "#123456"));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn a_layout_change_shows_the_first_page_old_and_new() {
     let _gpu = common::lock_gpu();
     let dir = temp_dir("layout-pages");
@@ -568,6 +615,63 @@ fn the_merge_question_matches_its_snapshot() {
     harness.run();
     harness.run();
     harness.snapshot("diff_merge_question");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_track_name_in_the_grid_shows_the_tracks_changes() {
+    let (old_path, new_path, dir) = diff_pair("track_name");
+    let mut new = load(&new_path);
+    let color = gscore_model::TrackColor::new(0x0012_3456);
+    let _ = new.set_track_color(TrackIndex::new(0), color).unwrap();
+    write_song(&new_path, &new);
+    let mut harness = diff_harness(old_path, new_path, None, false, false, Keymap::default());
+    let mut click = |row: &str| {
+        harness.get_by_label_contains(row).click();
+        harness.run();
+        let info = harness.state().diff_info().unwrap();
+        (info.chosen, info.selected_track)
+    };
+    // The track's own changes, then its sound's, then the first again.
+    let (chosen, _) = click("Diff track row 1 new");
+    assert!(chosen.starts_with("Track"), "{chosen}");
+    let (chosen, _) = click("Diff track row 1 new");
+    assert!(chosen.starts_with("Sound"), "{chosen}");
+    let (chosen, _) = click("Diff track row 0 old");
+    assert!(chosen.starts_with("Track"), "{chosen}");
+    // A track that did not change shows the bar.
+    assert_eq!(click("Diff track row 11 new"), ("Bar 3".to_owned(), 5));
+    // A closed group opens for it.
+    let _ = click("Tracks (");
+    let _ = click("Diff track row 1 new");
+    harness.get_by_label_contains("Track 1 Clean Guitar");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_groups_of_the_changes_panel_close_and_open() {
+    let (old, new, dir) = diff_pair("groups");
+    let mut harness = diff_harness(old, new, None, false, false, Keymap::default());
+    let shown = |harness: &Harness<'static, GuitarScoreApp>, text: &str| {
+        harness.query_all_by_label_contains(text).next().is_some()
+    };
+    let chosen =
+        |harness: &Harness<'static, GuitarScoreApp>| harness.state().diff_info().unwrap().chosen;
+    assert!(shown(&harness, "Sound Track 1"));
+    harness.get_by_label_contains("Sound (").click();
+    harness.run();
+    assert!(!shown(&harness, "Sound Track 1"));
+    // The arrow keys pass over a closed group.
+    for _ in 0..20 {
+        harness.key_press(egui::Key::ArrowDown);
+    }
+    harness.run();
+    assert!(!chosen(&harness).starts_with("Sound"));
+    // Next change goes into it and opens it.
+    harness.key_press(egui::Key::F8);
+    harness.run();
+    assert!(chosen(&harness).starts_with("Sound"));
+    assert!(shown(&harness, "Sound Track 1"));
     std::fs::remove_dir_all(dir).ok();
 }
 

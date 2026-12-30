@@ -57,6 +57,7 @@ impl Frame {
             HighlightTarget::Beat { .. }
             | HighlightTarget::BeatText { .. }
             | HighlightTarget::Lyrics => (0.10, 0.45),
+            HighlightTarget::Sign(_) => (0.16, 0.90),
             HighlightTarget::String { .. } => (0.16, 0.70),
         };
         Frame {
@@ -208,6 +209,7 @@ pub(in crate::app) fn paint(
                 .fonts
                 .map(|fonts| lyric_rects(layout, fonts))
                 .unwrap_or_default(),
+            HighlightTarget::Sign(sign) => sign_rects(layout, local, sign),
             HighlightTarget::String {
                 voice,
                 beat,
@@ -230,6 +232,7 @@ pub(in crate::app) fn paint(
                 HighlightTarget::String { .. }
                     | HighlightTarget::BeatText { .. }
                     | HighlightTarget::Lyrics
+                    | HighlightTarget::Sign(_)
             ) && let Some(fonts) = look.fonts
             {
                 let (top, bottom) = ink_extent(layout, rect, &fonts.music);
@@ -328,12 +331,95 @@ pub(in crate::app) enum HighlightTarget {
     BeatText { voice: usize, beat: usize },
     /// The lyric syllables under (or between) the staves in the measure.
     Lyrics,
+    /// A sign of the bar itself (a section, a tempo, a repeat, ...).
+    Sign(BarSign),
     /// One string of a beat (a note was added, removed or changed).
     String {
         voice: usize,
         beat: usize,
         string: u8,
     },
+}
+
+/// A sign a bar has for every track, or its place at one of the bar lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::app) enum BarSign {
+    Section,
+    Tempo,
+    Key,
+    Time,
+    Directions,
+    Feel,
+    FreeTime,
+    Fermata,
+    Ending,
+    /// A sound switch at a place in the bar, in thousandths.
+    Sound(u16),
+    /// The bar line it starts at (a start repeat).
+    Start,
+    /// The bar line it ends at (an end repeat, a double bar).
+    End,
+}
+
+/// Where `sign` of `measure` is drawn; nothing when the layout does not draw it.
+fn sign_rects(layout: &Layout, measure: MeasureIndex, sign: BarSign) -> Vec<gscore_layout::Rect> {
+    use gscore_layout::ScoreMarkKind;
+    use gscore_model::MarkKind;
+    /// How wide the frame of a bar line is, in staff spaces.
+    const LINE: f32 = 2.0;
+    let movable = |kinds: &[MarkKind]| {
+        let marks = layout.movable.iter();
+        marks
+            .filter(|mark| mark.at.measure == measure && kinds.contains(&mark.mark.kind))
+            .map(|mark| mark.rect)
+            .collect()
+    };
+    let signature = |wanted: ScoreMarkKind| {
+        let marks = layout.marks.iter();
+        marks
+            .filter(|mark| mark.kind == wanted)
+            .map(|mark| mark.rect)
+            .collect()
+    };
+    let line = |end: bool| {
+        let bar = layout.places.measure_rect(measure);
+        bar.map(|mut rect| {
+            let width = LINE.min(rect.width);
+            if end {
+                rect.origin.x += rect.width - width;
+            }
+            rect.width = width;
+            rect
+        })
+        .into_iter()
+        .collect()
+    };
+    match sign {
+        BarSign::Section => movable(&[MarkKind::Section]),
+        BarSign::Tempo => movable(&[MarkKind::Tempo, MarkKind::TempoChange]),
+        BarSign::Key => signature(ScoreMarkKind::KeySignature { measure }),
+        BarSign::Time => signature(ScoreMarkKind::TimeSignature { measure }),
+        BarSign::Directions => movable(&[MarkKind::Target, MarkKind::Jump]),
+        BarSign::Feel => movable(&[MarkKind::Feel]),
+        BarSign::FreeTime => movable(&[MarkKind::FreeTime]),
+        BarSign::Fermata => movable(&[MarkKind::Fermata]),
+        BarSign::Ending => movable(&[MarkKind::Ending]),
+        BarSign::Sound(at) => {
+            let marks = layout.marks.iter();
+            marks
+                .filter(|mark| {
+                    matches!(
+                        mark.kind,
+                        ScoreMarkKind::SoundSwitch { measure: bar, position, .. }
+                            if bar == measure && position.abs_diff(at) <= 1
+                    )
+                })
+                .map(|mark| mark.rect)
+                .collect()
+        }
+        BarSign::Start => line(false),
+        BarSign::End => line(true),
+    }
 }
 
 /// The preview key's width, rounded and bounded so tiny layout changes do not re-layout.
@@ -910,6 +996,24 @@ mod tests {
             )),
             "the layout draws the text"
         );
+    }
+
+    #[test]
+    fn every_sign_of_a_bar_has_a_rect_only_where_it_is() {
+        use super::{BarSign, sign_rects};
+        let mut song = testing::song(&[testing::GUITAR_6], 2).unwrap();
+        let (first, second) = (MeasureIndex::new(0), MeasureIndex::new(1));
+        let color = gscore_model::TrackColor::new(0x0012_3456);
+        let _ = song.set_section(second, "Verse", color).unwrap();
+        let _ = song.set_double_bar(first, true).unwrap();
+        let fonts = Fonts::bundled().unwrap();
+        let layout = range_layout(&song, 0, 0, 1, &fonts, 600.0, TrackStaves::default()).unwrap();
+        assert_eq!(sign_rects(&layout, second, BarSign::Section).len(), 1);
+        assert!(sign_rects(&layout, first, BarSign::Section).is_empty());
+        let bar = layout.places.measure_rect(first).unwrap();
+        let line = sign_rects(&layout, first, BarSign::End)[0];
+        assert!((line.origin.x + line.width - bar.origin.x - bar.width).abs() < 0.01);
+        assert!(line.width < bar.width / 2.0);
     }
 
     #[test]
