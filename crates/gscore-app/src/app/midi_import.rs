@@ -618,7 +618,7 @@ fn push_unique(
 }
 
 /// A tuning's name, or its notes.
-fn tuning_text(tuning: &[u8]) -> String {
+pub(super) fn tuning_text(tuning: &[u8]) -> String {
     let mut common = COMMON_TUNINGS.iter();
     if let Some(common) = common.find(|common| common.pitches == tuning) {
         return common.name.to_owned();
@@ -632,7 +632,7 @@ fn tuning_text(tuning: &[u8]) -> String {
 }
 
 /// A tuning's open strings, from the lowest up.
-fn notes_text(tuning: &[u8]) -> String {
+pub(super) fn notes_text(tuning: &[u8]) -> String {
     let notes: Vec<String> = tuning.iter().map(|pitch| note_name(*pitch)).collect();
     notes.join(" ")
 }

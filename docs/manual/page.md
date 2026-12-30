@@ -23,7 +23,9 @@ The score changes at once. With the rules above, the solo gets two bars per line
 | **Section start** | Flows on, new line or new page |
 | **Last line** | What happens to leftover bars |
 
-Every track and every combination of tracks can have its own layout.
+Every track and every combination of tracks can have its own layout. The **Song** tab at the right
+has the layout of the view shown, too: choose the view there, then its bars per line.
+An orange sign marks a section whose notes are too close together.
 
 ### Why not line breaks?
 

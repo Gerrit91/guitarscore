@@ -627,6 +627,14 @@ impl GuitarScoreApp {
                         self.open_bar_lengths();
                         ui.close();
                     }
+                    if ui
+                        .add_enabled(has_document, egui::Button::new("Track colors…"))
+                        .on_hover_text("Color all tracks, or those you tick, with a gradient")
+                        .clicked()
+                    {
+                        self.open_track_colors();
+                        ui.close();
+                    }
                     #[cfg(not(target_arch = "wasm32"))]
                     if ui
                         .button("Convert files…")

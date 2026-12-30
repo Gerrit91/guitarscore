@@ -706,6 +706,7 @@ impl GuitarScoreApp {
             || self.save_template.is_some()
             || !self.midi_imports.is_empty()
             || self.stems.is_some()
+            || self.track_colors.is_some()
             || self.share_dialog.is_some()
             || self.paste_around.is_some()
             || self.about.is_some()

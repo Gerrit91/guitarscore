@@ -23,7 +23,7 @@
 
 use egui::{Align, Align2, Color32, FontId, Layout, Rect, Sense, Stroke, UiBuilder, pos2, vec2};
 use gscore_edit::Command;
-use gscore_model::{BeatIndex, MeasureIndex, Song};
+use gscore_model::{BeatIndex, MeasureIndex, Song, TrackColor};
 use gscore_play::{MAX_MEDIA_MICROS, PlayState, Sequence, SyncPoint, resolve_point};
 
 use std::sync::Arc;
@@ -32,11 +32,12 @@ use super::GuitarScoreApp;
 use super::grid::mixer;
 use super::icons::{self, Icon};
 use super::media::{
-    Heard, MAX_LEAD_MICROS, MediaPoint, MediaSource, MediaState, Pitch, SourceToggle,
+    ColorRow, Heard, MAX_LEAD_MICROS, MediaPoint, MediaSource, MediaState, Pitch, SourceToggle,
 };
 use super::media_marks::{self, Mark, MarkKey};
 use super::media_recording::SyncOrigin;
 use super::style;
+use super::swatches::color32;
 use super::tab::TabId;
 
 /// The strip's height at first (and its least): its controls and the waveform.
@@ -817,6 +818,7 @@ impl GuitarScoreApp {
             self.no_audio_strip(ui);
             return;
         }
+        let wave = self.row_colors().get(ColorRow::Audio);
         let sequence = self.strip_sequence();
         let Some(tab) = self.tabs.get(self.active) else {
             return;
@@ -1594,7 +1596,16 @@ impl GuitarScoreApp {
                         tokens.chrome,
                     );
                     if let Some(recording) = &recording {
-                        draw_peaks(&painter, rect, start, ui.clip_rect(), recording, scale, dim);
+                        let color = wave_color(wave, STRIP_WAVE).gamma_multiply(dim);
+                        draw_peaks(
+                            &painter,
+                            rect,
+                            start,
+                            ui.clip_rect(),
+                            recording,
+                            scale,
+                            color,
+                        );
                     }
                     if let Some(sequence) = sequence.as_deref() {
                         draw_bars(
@@ -2924,6 +2935,18 @@ pub(super) fn marker_label(point: MediaPoint) -> String {
     label
 }
 
+/// How strongly the Audio row's color fills the waveform in the grid's narrow row, and in the
+/// strip, where the same color covers far more: the markers and the playhead stand out.
+pub(super) const ROW_WAVE: f32 = 0.75;
+const STRIP_WAVE: f32 = 0.45;
+
+/// The color of the recording's waveform, with the Audio row's color `own` at `strength`.
+pub(super) fn wave_color(own: Option<TrackColor>, strength: f32) -> Color32 {
+    own.map_or(Color32::from_rgb(0x9C, 0xA3, 0xAE), |own| {
+        color32(own).gamma_multiply(strength)
+    })
+}
+
 /// The marker color: hand-set points red, automatic ones blue.
 fn marker_color(auto: bool) -> Color32 {
     if auto {
@@ -3008,13 +3031,12 @@ fn draw_peaks(
     visible: Rect,
     recording: &gscore_audio::Recording,
     scale: f32,
-    dim: f32,
+    color: Color32,
 ) {
     let peaks = recording.peaks();
     let peak_seconds = gscore_audio::PEAK_FRAMES as f32 / recording.sample_rate().max(1) as f32;
     let middle = rect.center().y;
     let half = rect.height() * 0.45;
-    let color = Color32::from_rgb(0x9C, 0xA3, 0xAE).gamma_multiply(dim);
     let left = visible.left().max(start).floor();
     let right = visible.right().min(rect.right()).ceil();
     let mut x = left;

@@ -49,6 +49,7 @@ mod host;
 mod icons;
 mod input_level;
 mod instrument;
+mod instruments;
 mod key_order;
 mod logs;
 mod lyrics_editor;
@@ -150,6 +151,7 @@ mod title_bar;
 mod tone_hover;
 mod tone_picker;
 mod toolbar;
+mod track_colors;
 mod track_engine;
 mod track_label;
 mod track_panel;
@@ -356,6 +358,8 @@ pub struct GuitarScoreApp {
     bar_lengths: Option<bar_lengths::BarLengthsWindow>,
     /// The stem export window, while it is open.
     stems: Option<stems_window::StemsWindow>,
+    /// Tools › Track colors…
+    track_colors: Option<track_colors::TrackColorsWindow>,
     /// The Fingering window, while it is open.
     refinger: Option<refinger::FingeringWindow>,
     /// A drum kit's room window, while it is open.
@@ -702,6 +706,7 @@ impl GuitarScoreApp {
             palm_mutes: None,
             bar_lengths: None,
             stems: None,
+            track_colors: None,
             refinger: None,
             sound_chain: None,
             sound_automation: None,
@@ -1936,6 +1941,7 @@ impl GuitarScoreApp {
         self.show_palm_mutes(&ctx);
         self.show_bar_lengths(&ctx);
         self.show_stems_window(&ctx);
+        self.show_track_colors(&ctx);
         self.show_fingering(&ctx);
         self.show_shape_editors(&ctx);
         self.show_staff_dialogs(&ctx);

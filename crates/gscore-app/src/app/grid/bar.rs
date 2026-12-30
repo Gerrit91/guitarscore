@@ -10,7 +10,7 @@ use super::lane::{LaneKind, LaneOwner};
 use super::rows::TrackRow;
 use super::{GridAction, GridView, NearSections, ROW_HEIGHT, RULER_HEIGHT, mixer};
 use crate::app::icons::{self, Icon};
-use crate::app::media::MediaState;
+use crate::app::media::{ColorRow, MediaState};
 use crate::app::style;
 
 /// The header cell: the track actions, and in the grid view (`near`) the jumps to the sections
@@ -420,11 +420,20 @@ pub(super) fn master_row(
     let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(rect));
     let visuals = ui.visuals().clone();
     ui.painter().text(
-        pos2(rect.left() + 6.0, rect.center().y),
+        pos2(rect.left() + 14.0, rect.center().y),
         Align2::LEFT_CENTER,
         "Master",
         FontId::proportional(12.0),
         visuals.strong_text_color(),
+    );
+    super::rows::color_swatch(
+        ui,
+        rect,
+        ColorRow::Master,
+        media,
+        view,
+        view.song_heard,
+        actions,
     );
     // The score is a source of its own, as the Audio and Video rows are: its mute silences
     // its notes (the tracks keep their own mute and solo), and its solo silences the media.

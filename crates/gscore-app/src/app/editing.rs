@@ -37,6 +37,21 @@ pub(super) enum EditEffect {
     Other,
 }
 
+/// Whether `command` sets the linked media, perhaps with changes that are only seen (the
+/// colors of all rows).
+fn sets_media(command: &Command) -> bool {
+    let media = |command: &Command| matches!(command, Command::SetSongMedia { .. });
+    match command {
+        Command::Batch { commands } => {
+            commands.iter().any(media)
+                && commands
+                    .iter()
+                    .all(|own| media(own) || own.changes_display_only())
+        }
+        command => media(command),
+    }
+}
+
 /// Whether `command` sets a dynamic somewhere.
 fn enters_dynamic(command: &Command) -> bool {
     match command {
@@ -54,7 +69,7 @@ impl EditEffect {
             Command::SetTrackSound { .. } | Command::SetSongSound { .. }
         ) {
             EditEffect::SoundState
-        } else if matches!(command, Command::SetSongMedia { .. }) {
+        } else if sets_media(command) {
             EditEffect::MediaState
         } else if command.changes_master() {
             EditEffect::Master
@@ -123,6 +138,7 @@ impl GuitarScoreApp {
             || self.save_template.is_some()
             || !self.midi_imports.is_empty()
             || self.stems.is_some()
+            || self.track_colors.is_some()
             || tab.is_some_and(|tab| tab.track_window.is_some())
             || tab.is_some_and(|tab| tab.lane_point.is_some())
             || tab.is_some_and(|tab| tab.song_text.is_some())

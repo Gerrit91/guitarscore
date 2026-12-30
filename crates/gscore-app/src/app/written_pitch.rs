@@ -37,6 +37,11 @@ impl WrittenPitch {
         octave: -1,
     };
 
+    /// One that sounds `semitones` (0 to −11) and `octave` octaves from what is written.
+    pub(super) const fn new(semitones: i32, octave: i32) -> Self {
+        WrittenPitch { semitones, octave }
+    }
+
     /// How `track` is written; `None` for a drum kit and for a track without pitches.
     pub(super) fn of(track: &TrackView<'_>) -> Option<WrittenPitch> {
         if track.is_percussion() || track.tuning().ok().flatten().is_none() {

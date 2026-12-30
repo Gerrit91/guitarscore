@@ -23,6 +23,10 @@ use super::table::{self, cell_button, cell_list, paint_text};
 /// said about the row, and the trash can.
 const NAME_WIDTH: f32 = 130.0;
 const COLUMNS: [f32; 6] = [88.0, 72.0, 98.0, 110.0, 76.0, 34.0];
+/// The same in a side panel, where pictures stand for the words, and a sign for crowded bars for
+/// "Use for all".
+const NARROW_NAME: f32 = 60.0;
+const NARROW_COLUMNS: [f32; 6] = [38.0, 24.0, 24.0, 24.0, 20.0, 24.0];
 /// The room of a section's bar number after its name, and the least space between them.
 const BAR_WIDTH: f32 = 50.0;
 const BAR_GAP: f32 = 8.0;
@@ -141,8 +145,81 @@ pub(super) fn base_name(views: &[ScoreView], scope: LineScope) -> String {
     }
 }
 
+/// What a rule's picture shows.
+#[derive(Debug, Clone, Copy)]
+enum Glyph {
+    Grid(bool),
+    Start(SectionStart),
+    Last(LastLine),
+}
+
+impl Glyph {
+    /// Draws it into the middle of `cell`.
+    fn paint(self, ui: &egui::Ui, cell: Rect, color: egui::Color32) {
+        let area = Rect::from_center_size(cell.center(), vec2(15.0, 11.0));
+        let stroke = egui::Stroke::new(1.3, color);
+        let painter = ui.painter();
+        let at = |x: f32, y: f32| area.lerp_inside(vec2(x, y));
+        let line = |points: &[(f32, f32)]| {
+            let points = points.iter().map(|&(x, y)| at(x, y)).collect();
+            painter.add(egui::Shape::line(points, stroke));
+        };
+        match self {
+            // Bars of one width, or of different ones.
+            Glyph::Grid(even) => {
+                line(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)]);
+                let inner = if even { [0.333, 0.667] } else { [0.5, 0.75] };
+                for x in inner {
+                    line(&[(x, 0.0), (x, 1.0)]);
+                }
+            }
+            // On in the same line, down to a new one, or on a new page.
+            Glyph::Start(SectionStart::FlowsOn) => {
+                line(&[(0.0, 0.5), (1.0, 0.5)]);
+                line(&[(0.7, 0.1), (1.0, 0.5), (0.7, 0.9)]);
+            }
+            Glyph::Start(SectionStart::Line) => {
+                line(&[(1.0, 0.0), (1.0, 0.65), (0.0, 0.65)]);
+                line(&[(0.3, 0.3), (0.0, 0.65), (0.3, 1.0)]);
+            }
+            Glyph::Start(SectionStart::Page) => {
+                line(&[
+                    (0.2, -0.1),
+                    (0.6, -0.1),
+                    (0.85, 0.25),
+                    (0.85, 1.1),
+                    (0.2, 1.1),
+                    (0.2, -0.1),
+                ]);
+                line(&[(0.6, -0.1), (0.6, 0.25), (0.85, 0.25)]);
+            }
+            Glyph::Last(LastLine::Auto) => {
+                let font = egui::FontId::proportional(10.0);
+                let center = cell.center();
+                painter.text(center, egui::Align2::CENTER_CENTER, "Auto", font, color);
+            }
+            // A full line, and what the last one looks like below it.
+            Glyph::Last(LastLine::Stretch) => {
+                line(&[(0.0, 0.2), (1.0, 0.2)]);
+                line(&[(0.0, 0.8), (1.0, 0.8)]);
+            }
+            Glyph::Last(LastLine::Short) => {
+                line(&[(0.0, 0.2), (1.0, 0.2)]);
+                line(&[(0.0, 0.8), (0.45, 0.8)]);
+            }
+            Glyph::Last(LastLine::Join) => {
+                line(&[(0.0, 0.1), (1.0, 0.1)]);
+                line(&[(0.5, 1.1), (0.5, 0.4)]);
+                line(&[(0.25, 0.7), (0.5, 0.4), (0.75, 0.7)]);
+            }
+        }
+    }
+}
+
 /// A cell to choose a rule in. `own` is the row's, `usual` what holds without one, written
-/// weakly; `follow` names that choice. Returns whether it was changed.
+/// weakly; `follow` names that choice. A `glyph` stands for the text where there is no room for
+/// it. Returns whether it was changed.
+#[allow(clippy::too_many_arguments)]
 fn choice<T: Copy + PartialEq>(
     ui: &egui::Ui,
     cell: Rect,
@@ -151,6 +228,7 @@ fn choice<T: Copy + PartialEq>(
     (follow, usual): (Option<&str>, T),
     offered: &[T],
     text: impl Fn(T) -> String,
+    glyph: Option<&dyn Fn(T) -> Glyph>,
 ) -> bool {
     let before = *own;
     let tokens = style::tokens(ui);
@@ -159,8 +237,9 @@ fn choice<T: Copy + PartialEq>(
     } else {
         tokens.text
     };
-    let shown = text(own.unwrap_or(usual));
-    cell_list(ui, cell, &shown, color, name, |ui| {
+    let value = own.unwrap_or(usual);
+    let shown = text(value);
+    let mut entries = |ui: &mut egui::Ui| {
         if let Some(follow) = follow {
             let follow = format!("{follow} ({})", text(usual));
             if ui.selectable_label(own.is_none(), follow).clicked() {
@@ -173,7 +252,20 @@ fn choice<T: Copy + PartialEq>(
                 *own = Some(value);
             }
         }
-    });
+    };
+    if let Some(glyph) = glyph {
+        let click = cell_button(ui, cell, name, "", color, name);
+        let ink = if click.hovered() {
+            tokens.accent
+        } else {
+            color
+        };
+        glyph(value).paint(ui, cell, ink);
+        egui::Popup::menu(&click).show(&mut entries);
+        click.on_hover_text(format!("{name}: {shown}"));
+    } else {
+        cell_list(ui, cell, &shown, color, name, entries);
+    }
     *own != before
 }
 
@@ -185,6 +277,7 @@ fn choices(
     name: &str,
     rules: &mut LineRules,
     follows: &[Follows<'_>],
+    narrow: bool,
 ) -> bool {
     fn followed<'a, T>(
         follows: &[Follows<'a>],
@@ -209,6 +302,7 @@ fn choices(
         followed(follows, |rules| rules.bars, LineBars::Auto),
         &numbers,
         bars_text,
+        None,
     );
     let usual_grid = followed(follows, |rules| rules.even_grid, false);
     changed |= choice(
@@ -219,6 +313,7 @@ fn choices(
         usual_grid,
         &[false, true],
         |on| grid_text(on).to_owned(),
+        narrow.then_some(&Glyph::Grid),
     );
     let usual_start = if rules.even_grid.unwrap_or(usual_grid.1) {
         SectionStart::FlowsOn
@@ -237,6 +332,7 @@ fn choices(
             SectionStart::Page,
         ],
         |start| start_text(start).to_owned(),
+        narrow.then_some(&Glyph::Start),
     );
     changed |= choice(
         ui,
@@ -251,6 +347,7 @@ fn choices(
             LastLine::Short,
         ],
         |last| last_text(last).to_owned(),
+        narrow.then_some(&Glyph::Last),
     );
     changed
 }
@@ -267,6 +364,8 @@ pub(super) struct LineTable<'a> {
     pub(super) lines: &'a [ArrangedLine],
     /// The bars a page break stands before in that score, with the tracks that have it.
     pub(super) pages: &'a [(MeasureIndex, Vec<TrackIndex>)],
+    /// In a side panel: pictures instead of words.
+    pub(super) narrow: bool,
 }
 
 /// What the table shows beyond the song's rules, until another view is chosen.
@@ -299,9 +398,30 @@ pub(super) struct Answer {
     /// The section, with the bar after its last one, that shall get as many bars per line as
     /// fit.
     pub(super) fit: Option<(MeasureIndex, usize)>,
+    /// The sign for crowded bars was clicked, in a side panel.
+    pub(super) crowded: bool,
 }
 
 impl LineTable<'_> {
+    /// `row` cut into its cells.
+    fn cells(&self, row: Rect) -> (Rect, [Rect; 6]) {
+        if self.narrow {
+            table::cut(row, NARROW_NAME, NARROW_COLUMNS)
+        } else {
+            table::cut(row, NAME_WIDTH, COLUMNS)
+        }
+    }
+
+    /// `row` cut into the cells of something changed by hand: what, how much, where, and the
+    /// trash can.
+    fn hand_cells(&self, row: Rect) -> (Rect, [Rect; 3]) {
+        if self.narrow {
+            table::cut(row, NARROW_NAME, [48.0, 74.0, 26.0])
+        } else {
+            table::cut(row, NAME_WIDTH, [90.0, 300.0, HAND_TRASH])
+        }
+    }
+
     /// Shows it, as many as `visible` rows at once.
     pub(super) fn show(&self, ui: &mut egui::Ui, visible: usize, opened: &mut Opened) -> Answer {
         let sections = rows(self.song, self.scope);
@@ -333,7 +453,7 @@ impl LineTable<'_> {
         let size = vec2(ui.available_width(), table::row_height(ui));
         let (header, _) = ui.allocate_exact_size(size, Sense::hover());
         let (name, [bars, grid, start, last, _, _]) =
-            table::cut(header.shrink2(vec2(2.0, 0.0)), NAME_WIDTH, COLUMNS);
+            self.cells(header.shrink2(vec2(if self.narrow { 0.0 } else { 2.0 }, 0.0)));
         let titles = [
             (name, "Section", "Click a section to show it in the score"),
             (bars, "Bars per line", "How many bars each line holds"),
@@ -350,7 +470,11 @@ impl LineTable<'_> {
                  line before if they are not crowded there; others fill their own line",
             ),
         ];
-        table::titles(ui, &titles.map(|(cell, title, _)| (cell, title)));
+        if self.narrow {
+            table::titles(ui, &[(name, "Section"), (bars, "Bars")]);
+        } else {
+            table::titles(ui, &titles.map(|(cell, title, _)| (cell, title)));
+        }
         for (cell, title, tip) in titles {
             let id = ui.scope_id().with(("layout_title", title));
             let _ = ui.interact(cell, id, Sense::hover()).on_hover_text(tip);
@@ -363,15 +487,24 @@ impl LineTable<'_> {
         };
         let add_rows = |ui: &mut egui::Ui| {
             let rect = table::cells_row(ui);
-            let (name, [cells @ .., _, trash]) = table::cut(rect, NAME_WIDTH, COLUMNS);
+            let (name, [cells @ .., said, trash]) = self.cells(rect);
             paint_text(ui, name, "Whole song", 12.0, style::tokens(ui).text);
             let mut rules = whole;
             let follows: Vec<Follows<'_>> = bases
                 .iter()
                 .map(|(name, rules)| (name.as_str(), *rules))
                 .collect();
-            if choices(ui, cells, "Whole song", &mut rules, &follows) {
+            if choices(ui, cells, "Whole song", &mut rules, &follows, self.narrow) {
                 answer.command = Some(self.set_whole(rules));
+            }
+            if self.narrow {
+                // Those of the sections without a row are told here.
+                let own = |bar: usize| {
+                    let mut rows = listed.iter();
+                    rows.any(|row| (row.at.get()..row.end).contains(&bar))
+                };
+                let crowded = self.crowded.iter().filter(|bars| !own(bars.measures.start));
+                answer.crowded |= crowded_sign(ui, said, "the whole song", crowded);
             }
             if let Some((from, _)) = bases.first()
                 && whole != none
@@ -441,13 +574,20 @@ impl LineTable<'_> {
             opened.new_row = None;
             ui.scroll_to_rect(rect, None);
         }
-        let (name_cell, [cells @ .., said, trash]) = table::cut(rect, NAME_WIDTH, COLUMNS);
+        let (name_cell, [cells @ .., said, trash]) = self.cells(rect);
         let bar = row.at.get().saturating_add(1);
         // Names may come twice: the bar tells the rows apart.
         let name = format!("{} (bar {bar})", row.name);
         let id = ("layout_section", bar);
         let tip = format!("Show “{}” in the score", row.name);
-        let (text_cell, bar_cell) = name_cell.split_left_right_at_x(name_cell.right() - BAR_WIDTH);
+        // In a side panel the bar number is only in the hover text.
+        let tip = if self.narrow {
+            format!("{tip} (bar {bar})")
+        } else {
+            tip
+        };
+        let bar_width = if self.narrow { 0.0 } else { BAR_WIDTH };
+        let (text_cell, bar_cell) = name_cell.split_left_right_at_x(name_cell.right() - bar_width);
         let text_cell = text_cell.with_max_x(text_cell.right() - BAR_GAP);
         let click = cell_button(ui, name_cell, id, "", tokens.text, &name);
         let ink = if click.hovered() {
@@ -456,15 +596,23 @@ impl LineTable<'_> {
             tokens.text
         };
         paint_text(ui, text_cell, &row.name, 12.0, ink);
-        paint_text(ui, bar_cell, &format!("bar {bar}"), 11.5, tokens.text_weak);
+        if !self.narrow {
+            paint_text(ui, bar_cell, &format!("bar {bar}"), 11.5, tokens.text_weak);
+        }
         if click.on_hover_text(tip).clicked() {
             answer.go_to = Some(row.at);
         }
         let mut rules = row.rules;
-        if choices(ui, cells, &name, &mut rules, follows) {
+        if choices(ui, cells, &name, &mut rules, follows, self.narrow) {
             answer.command = Some(self.set_section(row.at, rules));
         }
-        if row.rules != LineRules::default() && !row.others.is_empty() {
+        if self.narrow {
+            let bars = row.at.get()..row.end;
+            let crowded = self.crowded.iter();
+            let crowded = crowded.filter(|own| bars.contains(&own.measures.start));
+            answer.crowded |= crowded_sign(ui, said, &name, crowded);
+        }
+        if !self.narrow && row.rules != LineRules::default() && !row.others.is_empty() {
             let name = format!("Use the layout of {name} for all");
             let id = ("layout_for_all", bar);
             let use_all = cell_button(ui, said, id, "Use for all", tokens.text_weak, &name);
@@ -594,8 +742,7 @@ impl LineTable<'_> {
             let number = line.saturating_add(1);
             let rect = table::cells_row(ui);
             into_sight(ui, rect);
-            let (cell, [said, place, trash]) =
-                table::cut(rect, NAME_WIDTH, [90.0, 300.0, HAND_TRASH]);
+            let (cell, [said, place, trash]) = self.hand_cells(rect);
             let mut shown = self.lines.iter();
             let shown = shown.find(|own| own.section == at && own.line == line);
             let show = rect.with_max_x(trash.left());
@@ -642,7 +789,8 @@ impl LineTable<'_> {
             let number = page.0.get().saturating_add(1);
             let rect = table::cells_row(ui);
             into_sight(ui, rect);
-            let (cell, [said, _, trash]) = table::cut(rect, NAME_WIDTH, [90.0, 300.0, HAND_TRASH]);
+            let (cell, [said, place, trash]) = self.hand_cells(rect);
+            let said = said.union(place);
             let show = rect.with_max_x(trash.left());
             let label = format!("Show the page break before bar {number}");
             let id = ("layout_hand_page", number);
@@ -682,6 +830,41 @@ impl LineTable<'_> {
             rules,
         }
     }
+}
+
+/// A sign in `cell` for the `crowded` bars of `name`, if there are any. Returns whether it was
+/// clicked.
+fn crowded_sign<'a>(
+    ui: &egui::Ui,
+    cell: Rect,
+    name: &str,
+    crowded: impl Iterator<Item = &'a CrowdedBars>,
+) -> bool {
+    let mut places: Vec<_> = crowded.map(|own| &own.measures).collect();
+    if places.is_empty() {
+        return false;
+    }
+    places.sort_by_key(|own| own.start);
+    let label = format!("Crowded bars in {name}");
+    let click = cell_button(ui, cell, &label, "", style::tokens(ui).solo, &label);
+    let sign = Rect::from_center_size(cell.center(), egui::Vec2::splat(14.0));
+    let color = if click.hovered() {
+        style::tokens(ui).accent
+    } else {
+        style::tokens(ui).solo
+    };
+    let stroke = egui::Stroke::new(1.4, color);
+    let corners = vec![sign.center_top(), sign.right_bottom(), sign.left_bottom()];
+    ui.painter().add(egui::Shape::closed_line(corners, stroke));
+    let at = |y: f32| sign.lerp_inside(vec2(0.5, y));
+    ui.painter().line_segment([at(0.38), at(0.66)], stroke);
+    ui.painter().circle_filled(at(0.83), 0.9, color);
+    let places: Vec<String> = places.into_iter().map(range_text).collect();
+    let tip = format!(
+        "Too many notes for the width of the line: {}. Click to see them in the layout manager",
+        places.join(", ").to_lowercase()
+    );
+    click.on_hover_text(tip).clicked()
 }
 
 /// "2 lines, 1 page break by hand".

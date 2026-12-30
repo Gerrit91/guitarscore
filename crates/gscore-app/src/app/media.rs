@@ -18,7 +18,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use gscore_model::{BeatIndex, MeasureIndex, Song};
+use gscore_model::{BeatIndex, MeasureIndex, Song, TrackColor};
 use gscore_play::{MAX_MEDIA_MICROS, MAX_SYNC_POINTS, SyncPoint};
 
 /// How far before the recording a bar may start (a pickup's rests).
@@ -467,8 +467,55 @@ pub(crate) struct MediaState {
     /// by hand by the written tempo, instead of where the music puts them.
     #[serde(skip_serializing_if = "is_false")]
     pub steady: bool,
+    /// The colors of the Audio, Video and Master rows.
+    #[serde(default, skip_serializing_if = "RowColors::is_default")]
+    pub colors: RowColors,
     /// The sync points, in the order they are heard (recording time).
     pub points: Vec<MediaPoint>,
+}
+
+/// A row of the grid that is no track of the song, but has a color all the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ColorRow {
+    Audio,
+    Video,
+    Master,
+}
+
+/// The colors chosen for those rows (`rrggbb`); a row without one has the usual look.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct RowColors {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    video: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    master: Option<u32>,
+}
+
+impl RowColors {
+    pub(crate) fn get(self, row: ColorRow) -> Option<TrackColor> {
+        let color = match row {
+            ColorRow::Audio => self.audio,
+            ColorRow::Video => self.video,
+            ColorRow::Master => self.master,
+        };
+        color.map(TrackColor::new)
+    }
+
+    pub(crate) fn set(&mut self, row: ColorRow, color: Option<TrackColor>) {
+        let own = match row {
+            ColorRow::Audio => &mut self.audio,
+            ColorRow::Video => &mut self.video,
+            ColorRow::Master => &mut self.master,
+        };
+        *own = color.map(TrackColor::rgb);
+    }
+
+    fn is_default(&self) -> bool {
+        *self == RowColors::default()
+    }
 }
 
 /// The payload as it is read, including the old `volume`/`mute` and `muted` forms;
@@ -506,6 +553,7 @@ struct RawMediaState {
     enabled: bool,
     volume: f32,
     steady: bool,
+    colors: RowColors,
     points: Vec<MediaPoint>,
     /// The points as a share link writes them ([`pack_points`]), when `points` is empty.
     packed_points: Vec<Vec<i64>>,
@@ -533,6 +581,7 @@ impl Default for RawMediaState {
             enabled: true,
             volume: 1.0,
             steady: false,
+            colors: RowColors::default(),
             points: Vec::new(),
             packed_points: Vec::new(),
         }
@@ -598,6 +647,7 @@ impl From<RawMediaState> for MediaState {
             pitch: raw.pitch,
             video_level,
             steady: raw.steady,
+            colors: raw.colors,
             points: if raw.points.is_empty() {
                 unpack_points(&raw.packed_points)
                     .into_iter()
@@ -721,6 +771,7 @@ impl Default for MediaState {
             pitch: Pitch::default(),
             video_level: Level::default(),
             steady: false,
+            colors: RowColors::default(),
             points: Vec::new(),
         }
     }
@@ -764,6 +815,8 @@ struct WrittenMediaState<'a> {
     video_level: Option<&'a Level>,
     #[serde(skip_serializing_if = "is_false")]
     steady: bool,
+    #[serde(skip_serializing_if = "RowColors::is_default")]
+    colors: RowColors,
     points: &'a Vec<MediaPoint>,
 }
 
@@ -788,6 +841,7 @@ impl Serialize for MediaState {
             pitch: self.pitch,
             video_level: (!self.video_level.is_default()).then_some(&self.video_level),
             steady: self.steady,
+            colors: self.colors,
             points: &self.points,
         }
         .serialize(serializer)
@@ -1044,6 +1098,17 @@ impl MediaState {
             next.song_soloed = false;
         }
         next
+    }
+
+    /// What stays when the song has no recording and no video any more: the rows' colors and
+    /// the tempo switch. `None` when that is nothing.
+    pub(crate) fn without_media(&self) -> Option<Self> {
+        let kept = MediaState {
+            tempo_off: self.tempo_off,
+            colors: self.colors,
+            ..MediaState::default()
+        };
+        (kept != MediaState::default()).then_some(kept)
     }
 
     /// The state with the song's tempo changes heard or not.
@@ -1908,6 +1973,17 @@ mod tests {
     }
 
     #[test]
+    fn the_colors_stay_without_a_recording() {
+        let mut state = recording(AudioSource::Auto, None);
+        assert_eq!(state.without_media(), None);
+        let blue = TrackColor::new(0x1E_88E5);
+        state.colors.set(ColorRow::Master, Some(blue));
+        let kept = state.without_media().unwrap();
+        assert_eq!(kept.colors.get(ColorRow::Master), Some(blue));
+        assert!(kept.source.is_none());
+    }
+
+    #[test]
     fn a_state_round_trips_through_its_payload() {
         let state = MediaState {
             source: Some(MediaSource::Local {
@@ -1921,6 +1997,10 @@ mod tests {
             song_muted: false,
             song_soloed: false,
             tempo_off: true,
+            colors: RowColors {
+                audio: Some(0x1E_88E5),
+                ..RowColors::default()
+            },
             hear: AudioSource::Video,
             enabled: true,
             pitch: Pitch {

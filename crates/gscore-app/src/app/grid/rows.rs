@@ -4,8 +4,8 @@ use egui::{Align2, Color32, FontId, Rect, Sense, pos2, vec2};
 use gscore_edit::{ActionId, Command, Keymap};
 use gscore_model::{MasterMix, MixTarget, TrackColor, TrackIndex, TrackSound};
 
-use crate::app::media::{Level, MediaState};
-use crate::app::{icons, instrument, style};
+use crate::app::media::{ColorRow, Level, MediaState};
+use crate::app::{icons, instrument, style, swatches};
 use crate::document::Document;
 
 use super::lane::{LaneKind, LaneOwner, Lanes};
@@ -278,12 +278,83 @@ impl MediaKind {
         }
     }
 
+    pub(super) fn color_row(self) -> ColorRow {
+        match self {
+            MediaKind::Audio => ColorRow::Audio,
+            MediaKind::Video => ColorRow::Video,
+        }
+    }
+
     pub(super) fn icon(self) -> icons::Icon {
         match self {
             MediaKind::Audio => icons::Icon::Disc,
             MediaKind::Video => icons::Icon::Camera,
         }
     }
+}
+
+/// The place of the color strip at the left of the row `rect`.
+pub(super) fn swatch_rect(rect: Rect) -> Rect {
+    Rect::from_min_size(
+        pos2(rect.left() + 3.0, rect.top() + 4.0),
+        vec2(5.0, ROW_HEIGHT - 8.0),
+    )
+}
+
+/// The color strip of a row that is no track; a click opens the colors.
+pub(super) fn color_swatch(
+    ui: &egui::Ui,
+    rect: Rect,
+    row: ColorRow,
+    media: Option<&MediaState>,
+    view: GridView,
+    audible: bool,
+    actions: &mut Vec<GridAction>,
+) {
+    let (name, usual) = match row {
+        ColorRow::Audio => ("Audio color", ui.visuals().selection.bg_fill),
+        ColorRow::Video => ("Video color", ui.visuals().selection.bg_fill),
+        ColorRow::Master => ("Master color", ui.visuals().weak_text_color()),
+    };
+    let swatch = swatch_rect(rect);
+    let own = view.colors.get(row);
+    let shown = own.map_or(usual, color32);
+    let painter = ui.painter();
+    painter.rect_filled(swatch, 1.0, mixer::sounding_color(shown, audible));
+    // A little wider than it looks, to be hit.
+    let place = Rect::from_x_y_ranges(rect.left()..=swatch.right() + 3.0, rect.y_range());
+    let response = ui.interact(place, ui.scope_id().with(name), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let mut push = |color: Option<TrackColor>, merge: bool| {
+        let mut next = media.cloned().unwrap_or_default();
+        next.colors.set(row, color);
+        let state = next.to_json();
+        actions.push(GridAction::SetMedia { state, merge });
+    };
+    egui::Popup::menu(&response)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(swatches::CHOOSER_WIDTH);
+            let mut color =
+                own.unwrap_or_else(|| TrackColor::from_parts(usual.r(), usual.g(), usual.b()));
+            if let Some(chosen) = swatches::chooser(ui, &mut color) {
+                push(Some(color), swatches::goes_on(ui, chosen));
+                if chosen == swatches::Chosen::Preset {
+                    ui.close();
+                }
+            }
+            ui.add_space(6.0);
+            if ui
+                .add_enabled(own.is_some(), egui::Button::new("No color"))
+                .clicked()
+            {
+                push(None, false);
+                ui.close();
+            }
+        });
+    response
+        .on_hover_text(format!("{name} — click to change"))
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
 }
 
 /// The level of `kind` in `state`.
@@ -316,15 +387,7 @@ fn media_header(
     if index % 2 == 1 {
         painter.rect_filled(rect, 0.0, visuals.faint_bg_color);
     }
-    let swatch = Rect::from_min_size(
-        pos2(rect.left() + 3.0, rect.top() + 4.0),
-        vec2(5.0, ROW_HEIGHT - 8.0),
-    );
-    painter.rect_filled(
-        swatch,
-        1.0,
-        mixer::sounding_color(visuals.selection.bg_fill, audible),
-    );
+    let swatch = swatch_rect(rect);
     let icon = Rect::from_center_size(
         pos2(swatch.right() + 13.0, rect.center().y),
         vec2(14.0, 14.0),
@@ -372,6 +435,15 @@ fn media_header(
         node.set_role(egui::Role::Group);
     });
     super::lane::media_menu(&row, view, actions);
+    color_swatch(
+        ui,
+        rect,
+        kind.color_row(),
+        Some(media),
+        view,
+        audible,
+        actions,
+    );
     if kind == MediaKind::Video && row.double_clicked() {
         actions.push(GridAction::EditVideoLink);
     }

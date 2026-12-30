@@ -2,7 +2,7 @@
 //! its page shows.
 
 use gscore_edit::Command;
-use gscore_model::{TrackColor, TrackIndex, TrackStaves};
+use gscore_model::{TrackIndex, TrackStaves};
 
 use super::TrackPanel;
 use crate::app::tiles::{self, Face};
@@ -16,31 +16,14 @@ pub(super) fn color(
     commands: &mut Vec<(Command, bool)>,
 ) -> bool {
     let track = TrackIndex::new(index);
-    let mut chosen = false;
     ui.label(egui::RichText::new("Color").color(style::tokens(ui).text_weak));
-    if let Some(color) = swatches::presets(ui, snapshot.color) {
-        commands.push((Command::SetTrackColor { track, color }, false));
-        chosen = true;
+    let mut color = snapshot.color;
+    let chosen = swatches::chooser(ui, &mut color);
+    if let Some(chosen) = chosen {
+        let merge = swatches::goes_on(ui, chosen);
+        commands.push((Command::SetTrackColor { track, color }, merge));
     }
-    // Any other color.
-    let (red, green, blue) = snapshot.color.parts();
-    let mut rgb = [red, green, blue];
-    let (mut changed, mut dragged) = (false, false);
-    ui.horizontal(|ui| {
-        ui.label("Custom");
-        let response = ui.color_edit_button_srgb(&mut rgb);
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_label("Custom track color"));
-        changed = response.changed();
-        dragged = response.dragged();
-    });
-    let [red, green, blue] = rgb;
-    let color = TrackColor::from_parts(red, green, blue);
-    if changed && color != snapshot.color {
-        // A color-picker drag is one undo step, like a slider drag.
-        commands.push((Command::SetTrackColor { track, color }, dragged));
-    }
-    chosen
+    chosen == Some(swatches::Chosen::Preset)
 }
 
 /// The tile of standard notation: a treble clef.

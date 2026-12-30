@@ -5,12 +5,30 @@
 | To | Do |
 |---|---|
 | Add a track | `Ctrl+Alt+N`, or **+** above the grid |
+| Color the tracks in a gradient | **Tools › Track colors…**; untick a track to keep its color |
+| Color the audio, video or master row | Its strip at the left, or tick it in **Track colors…** |
 | Rename, color, change properties | The pencil beside the track's name |
 | Note who plays it | **Played by** in the same window |
 | Go to a bar | Click it in the grid |
 | Scroll along the song | Wheel over the bar numbers and sections |
 | See the next section | The double arrows above the grid; the cursor stays |
 | Go to another track | `Ctrl+↑` `Ctrl+↓` |
+
+## A new track
+
+![The window for a new track](../media/manual/new-track.png)
+
+Choose the instrument at the left: it brings its sound, strings, tuning, staves and a name. Change
+what you like, then **Create track**. A double click on the instrument creates it at once. The
+square and the symbol beside the name open the colors and the symbols.
+
+| Played by | |
+|---|---|
+| **MIDI** | The SoundFont |
+| **PM** | Modelled strings, for guitars and basses |
+| **Samples** | Recorded kits, for drums |
+| **MIDI out** | A synthesizer on a MIDI port |
+| **Plugin** | A plugin; choose it in the track's sound chain |
 
 ## Tuning and capo
 
