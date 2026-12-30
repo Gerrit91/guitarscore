@@ -1109,10 +1109,14 @@ fn preset_row(
                                     group = row.group;
                                     ui.label(RichText::new(group.unwrap_or_default()).weak());
                                 }
-                                let response = ui
-                                    .selectable_label(row.selected, &row.label)
-                                    .on_hover_text(&row.hint);
-                                super::tone_hover::note(ui, &response, &row.choice, None);
+                                let response = super::tone_hover::menu_row(
+                                    ui,
+                                    row.selected,
+                                    &row.label,
+                                    &row.choice,
+                                    None,
+                                )
+                                .on_hover_text(&row.hint);
                                 if response.clicked() {
                                     window.preset = None;
                                     actions.program = Some(row.choice.clone());
@@ -1129,12 +1133,17 @@ fn preset_row(
                             ui.label(RichText::new("Saved").weak());
                             for preset in presets {
                                 let selected = preset.name == shown_name;
-                                let response = ui.selectable_label(selected, &preset.name);
                                 let choice = super::tone_picker::PickerChoice::Saved {
                                     kind: preset.kind.clone(),
                                     name: preset.name.clone(),
                                 };
-                                super::tone_hover::note(ui, &response, &choice, None);
+                                let response = super::tone_hover::menu_row(
+                                    ui,
+                                    selected,
+                                    &preset.name,
+                                    &choice,
+                                    None,
+                                );
                                 if response.clicked() {
                                     chosen = Some(choice);
                                 }
@@ -1147,12 +1156,12 @@ fn preset_row(
                                 .filter(|tone| tone.family == family)
                             {
                                 let selected = tone.name == shown_name;
-                                let response = ui
-                                    .selectable_label(selected, &tone.name)
-                                    .on_hover_text(&tone.description);
                                 let choice =
                                     super::tone_picker::PickerChoice::BuiltIn(tone.name.clone());
-                                super::tone_hover::note(ui, &response, &choice, None);
+                                let response = super::tone_hover::menu_row(
+                                    ui, selected, &tone.name, &choice, None,
+                                )
+                                .on_hover_text(&tone.description);
                                 if response.clicked() {
                                     chosen = Some(choice);
                                 }

@@ -33,5 +33,5 @@ plugins are not included.
 
 ## Compare two versions
 
-**File › Compare with…** shows what changed between two songs. Merging and Git or Subversion setup:
-[Comparing and merging](../diff.md).
+**File › Compare with…** shows what changed between two songs. Merging, Git
+and Subversion: [Version control](version-control.md).

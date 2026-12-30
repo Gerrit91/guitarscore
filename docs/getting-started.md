@@ -1,7 +1,7 @@
 # Getting started
 
 Five minutes from opening GuitarScore to your first riff.
-[Install it](../README.md#getting-started) or
+[Install it](../README.md#installation) or
 [run it in the browser](https://gerrit91.github.io/guitarscore/).
 
 ## 1. Look around

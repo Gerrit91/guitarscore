@@ -391,6 +391,7 @@ fn table_row(
         row.label.clone()
     };
     let saved = matches!(row.choice, PickerChoice::Saved { .. });
+    let loudspeaker = super::tone_hover::spot_width(ui.ctx());
     let (rect, response) = super::table::row(
         ui,
         &super::table::Row {
@@ -402,19 +403,19 @@ fn table_row(
             draggable: false,
             accessible: &label,
             hint: &row.hint,
-            reserve_right: if saved { 24.0 } else { 0.0 },
+            reserve_right: loudspeaker + if saved { 24.0 } else { 0.0 },
             check: None,
         },
     );
     if reveal == Some(row.choice.id().as_str()) {
         ui.scroll_to_rect(rect, Some(Align::Center));
     }
-    super::tone_hover::note(ui, &response, &row.choice, None);
-    // A saved tone has its trash can at the row's right; a click asks first. (A
+    super::tone_hover::spot(ui, &response, &row.choice, None);
+    // A saved tone has its trash can at the row's right, before the loudspeaker; a click asks first. (A
     // right-click anywhere on the row offers the same.)
     if let PickerChoice::Saved { kind, name } = &row.choice {
         let trash = Rect::from_center_size(
-            pos2(rect.right() - 12.0, rect.center().y),
+            pos2(rect.right() - loudspeaker - 12.0, rect.center().y),
             vec2(22.0, rect.height().max(18.0)),
         );
         let button = ui.interact(

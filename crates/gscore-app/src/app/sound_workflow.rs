@@ -640,15 +640,28 @@ fn sounds_keep_their_settings_and_pins_whichever_way_one_is_deleted_or_moved() {
     }
 }
 
-/// A frame at `time` with the pointer on `choice` in the first track's list, or on none.
+/// A frame at `time` with the pointer, moved a little, on `choice` in the first track's list, or
+/// on none.
 fn hover(
     app: &mut GuitarScoreApp,
     ctx: &egui::Context,
     time: f64,
     on: Option<(&super::tone_picker::PickerChoice, Option<usize>)>,
 ) {
+    hover_at(app, ctx, time, egui::pos2(time as f32, 0.0), on);
+}
+
+/// The same with the pointer at `at`.
+fn hover_at(
+    app: &mut GuitarScoreApp,
+    ctx: &egui::Context,
+    time: f64,
+    at: egui::Pos2,
+    on: Option<(&super::tone_picker::PickerChoice, Option<usize>)>,
+) {
     let input = egui::RawInput {
         time: Some(time),
+        events: vec![egui::Event::PointerMoved(at)],
         ..egui::RawInput::default()
     };
     let mut output = ctx.run_ui(input, |ui| {
@@ -743,23 +756,39 @@ fn a_tone_the_pointer_rests_on_is_heard_without_an_edit() {
     assert_eq!(app.playback.position(), at);
     assert_eq!(app.playback.state(), gscore_play::PlayState::Playing);
 
+    // Scrolling moves the rows under a pointer that stands still: silent until it moves.
+    let still = egui::pos2(50.0, 50.0);
+    hover_at(&mut app, &ctx, 4.2, still, Some((first, None)));
+    hover_at(&mut app, &ctx, 4.6, still, Some((first, None)));
+    assert_eq!(chain(&app, 0).as_ref(), Some(*first_chain));
+    hover_at(&mut app, &ctx, 4.7, still, Some((second, None)));
+    assert_eq!(chain(&app, 0), own, "scrolled away");
+    hover_at(&mut app, &ctx, 5.5, still, Some((second, None)));
+    assert_eq!(chain(&app, 0), own);
+    let moved = egui::pos2(51.0, 50.0);
+    hover_at(&mut app, &ctx, 5.6, moved, Some((second, None)));
+    hover_at(&mut app, &ctx, 6.0, moved, Some((second, None)));
+    assert_eq!(chain(&app, 0).as_ref(), Some(*second_chain));
+    hover(&mut app, &ctx, 6.1, None);
+    assert_eq!(chain(&app, 0), own);
+
     // Chosen, it stays, and leaving the row changes nothing.
-    hover(&mut app, &ctx, 5.0, Some((first, None)));
-    hover(&mut app, &ctx, 5.4, Some((first, None)));
+    hover(&mut app, &ctx, 7.0, Some((first, None)));
+    hover(&mut app, &ctx, 7.4, Some((first, None)));
     app.choose_sound(0, first.clone());
     let chosen = state(&app);
     assert_ne!(chosen.0, before.0);
-    hover(&mut app, &ctx, 5.5, Some((first, None)));
-    hover(&mut app, &ctx, 5.6, None);
+    hover(&mut app, &ctx, 7.5, Some((first, None)));
+    hover(&mut app, &ctx, 7.6, None);
     assert_eq!(chain(&app, 0).as_ref(), Some(*first_chain));
     assert_eq!(state(&app), chosen);
     // Pausing ends it too.
-    hover(&mut app, &ctx, 6.0, Some((second, None)));
-    hover(&mut app, &ctx, 6.4, Some((second, None)));
+    hover(&mut app, &ctx, 8.0, Some((second, None)));
+    hover(&mut app, &ctx, 8.4, Some((second, None)));
     assert_eq!(chain(&app, 0).as_ref(), Some(*second_chain));
     let song = app.document().unwrap().song().clone();
     app.playback.play_pause(&song, None).unwrap();
-    hover(&mut app, &ctx, 6.5, Some((second, None)));
+    hover(&mut app, &ctx, 8.5, Some((second, None)));
     assert_eq!(chain(&app, 0).as_ref(), Some(*first_chain));
     assert_eq!(app.notice, None);
 }
@@ -850,8 +879,13 @@ fn a_tone_stays_heard_and_its_list_still_while_the_pointer_rests_on_it() {
             let node = harness.query_all_by_label(label).next();
             node.map(|node| node.rect())
         };
+        // The pointer is drawn as a loudspeaker while another sound is heard.
+        let loudspeaker = |harness: &App<'_>| {
+            harness.output().platform_output.cursor_icon == egui::CursorIcon::None
+        };
         let before = rows(&harness);
         let own = given(&harness);
+        assert!(!loudspeaker(&harness), "{what}");
         // The rows in view of the list, which shows eight.
         let title = harness.query_all_by_label_contains("TONE PRESETS").next();
         let top = title.expect("the list's title").rect().bottom();
@@ -862,7 +896,11 @@ fn a_tone_stays_heard_and_its_list_still_while_the_pointer_rests_on_it() {
             let Some(rect) = now.filter(|rect| in_view.contains(rect.center().y)) else {
                 continue;
             };
+            // Beside its loudspeaker the row is silent.
             harness.hover_at(rect.center());
+            harness.run_steps(12);
+            assert!(given(&harness) == own, "{what}: {} is only read", row.label);
+            harness.hover_at(rect.right_center() - egui::vec2(12.0, 0.0));
             for _ in 0..8 {
                 harness.step();
                 assert!(playing(&harness), "{what}: {} stops it", row.label);
@@ -870,6 +908,7 @@ fn a_tone_stays_heard_and_its_list_still_while_the_pointer_rests_on_it() {
             let first = given(&harness);
             for _ in 0..12 {
                 harness.step();
+                assert_eq!(loudspeaker(&harness), first != own, "{what}: {}", row.label);
                 assert!(playing(&harness), "{what}: {} stops it", row.label);
                 assert!(given(&harness) == first, "{what}: {} goes", row.label);
                 assert_eq!(rows(&harness), before, "{what}: {}", row.label);
@@ -883,6 +922,7 @@ fn a_tone_stays_heard_and_its_list_still_while_the_pointer_rests_on_it() {
         harness.hover_at(egui::pos2(600.0, 500.0));
         harness.run_steps(3);
         assert!(given(&harness) == own, "{what}");
+        assert!(!loudspeaker(&harness), "{what}: away from the list");
         assert!(playing(&harness), "{what}");
         // Chosen, it plays on too.
         assert_eq!(place(&harness, &label), Some(rect));
@@ -891,6 +931,10 @@ fn a_tone_stays_heard_and_its_list_still_while_the_pointer_rests_on_it() {
         harness.drop_at(rect.center());
         harness.run_steps(3);
         assert!(rows(&harness) != before, "{what}: {label} is chosen");
+        assert!(
+            !loudspeaker(&harness),
+            "{what}: {label} is the song's own now"
+        );
         assert!(playing(&harness), "{what}: choosing {label} stops it");
     }
 }

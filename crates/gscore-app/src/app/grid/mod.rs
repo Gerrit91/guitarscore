@@ -273,6 +273,7 @@ impl GuitarScoreApp {
         let sync_mode = self.sync_mode_active();
         let silent_video = self.follows_silent_video();
         let video_linked = self.links_video();
+        let audio_linked = self.links_recording();
         let video_available = self.video.available();
         let video_shown = !self.video.hidden;
         // Read before the document's tab is borrowed mutably.
@@ -554,6 +555,8 @@ impl GuitarScoreApp {
                 media_heard: heard,
                 sync_strip: self.view.show_sync_strip,
                 sync_strip_available,
+                audio_linked,
+                audio_found: audio_linked && recording_loaded,
                 video_linked,
                 video_available,
                 video_shown,
@@ -1085,6 +1088,9 @@ pub(super) struct GridView<'a> {
     /// Whether the sync strip above the grid is shown, and whether a recording can show it.
     sync_strip: bool,
     sync_strip_available: bool,
+    /// Whether a recording is linked, and whether it was found and read.
+    audio_linked: bool,
+    audio_found: bool,
     /// Whether a YouTube video is linked, whether this build can play it, and whether its
     /// pane is shown (the grid header's eye).
     video_linked: bool,

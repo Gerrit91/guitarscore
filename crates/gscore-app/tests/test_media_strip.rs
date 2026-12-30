@@ -360,6 +360,31 @@ fn the_grid_icon_opens_the_strip_without_a_recording() {
     );
 }
 
+/// What the grid header's waveform button says of the song's audio when pointed at.
+fn audio_button_says(harness: &mut Harness<'static, GuitarScoreApp>) -> &'static str {
+    let at = harness.get_by_label("Sync strip").rect().center();
+    harness.hover_at(at);
+    harness.run_steps(60);
+    let says = [
+        ("Audio is linked, but not loaded", "linked, but not loaded"),
+        ("No audio is linked", "not linked"),
+        ("Audio is linked", "linked"),
+    ];
+    let said = says
+        .into_iter()
+        .find(|(text, _)| harness.query_by_label_contains(text).is_some());
+    said.map_or("nothing", |(_, short)| short)
+}
+
+#[test]
+fn the_grid_icon_tells_whether_the_song_has_audio() {
+    let mut harness = open_song();
+    assert_eq!(audio_button_says(&mut harness), "not linked");
+    let (mut harness, dir) = linked(true);
+    assert_eq!(audio_button_says(&mut harness), "linked");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A recording of the song itself (rendered with a test SoundFont) starting 2 s in and
 /// played 10 % slower is synced by itself once linked: bar 1 lands at 2 s.
 #[test]
@@ -1224,6 +1249,7 @@ fn a_linked_recording_is_saved_as_a_link_only_and_shown_missing_in_the_strip() {
     );
     assert!(harness.query_by_label("Find the File…").is_some());
     assert_eq!(point_micros(&harness, 4), 8_500_000);
+    assert_eq!(audio_button_says(&mut harness), "linked, but not loaded");
     let _ = std::fs::remove_dir_all(dir);
 }
 

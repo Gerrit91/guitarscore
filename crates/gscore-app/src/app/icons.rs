@@ -494,6 +494,31 @@ pub(crate) fn toggle_button(
             size: BUTTON,
             shrink: TOOLBAR_SHRINK,
             light: BeatLight::Off,
+            ink: None,
+        },
+    )
+}
+
+/// A [`toggle_button`] whose icon is green while `there`: what it shows has something to show.
+pub(crate) fn toggle_button_found(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    on: bool,
+    there: bool,
+) -> Response {
+    sized_toggle(
+        ui,
+        icon,
+        label,
+        tip,
+        on,
+        ToggleLook {
+            size: BUTTON,
+            shrink: TOOLBAR_SHRINK,
+            light: BeatLight::Off,
+            ink: there.then_some(FOUND_GREEN),
         },
     )
 }
@@ -517,6 +542,7 @@ pub(crate) fn toggle_button_blinking(
             size: BUTTON,
             shrink: TOOLBAR_SHRINK,
             light,
+            ink: None,
         },
     )
 }
@@ -527,6 +553,8 @@ struct ToggleLook {
     size: Vec2,
     shrink: f32,
     light: BeatLight,
+    /// The icon's own color, instead of the button's.
+    ink: Option<Color32>,
 }
 
 /// A toggle for "With band": one button showing up to three distinct instrument symbols
@@ -589,6 +617,7 @@ pub(crate) fn toggle_button_sized(
             size,
             shrink,
             light: BeatLight::Off,
+            ink: None,
         },
     )
 }
@@ -625,13 +654,15 @@ fn sized_toggle(
             ui.painter().rect_filled(rect, 4.0, accent);
         }
     }
-    let ink = visuals.fg_stroke.color;
+    let ink = look.ink.unwrap_or(visuals.fg_stroke.color);
     paint(ui.painter(), rect.shrink(look.shrink), ink, icon);
     response.on_hover_text(tip)
 }
 
 /// Draws `icon` inside `rect` in `color`.
 /// YouTube's red, for [`Icon::YouTube`].
+/// The icon of something linked that is there.
+const FOUND_GREEN: Color32 = Color32::from_rgb(0x54, 0xC9, 0x8A);
 const YOUTUBE_RED: Color32 = Color32::from_rgb(0xFF, 0x00, 0x00);
 
 pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
