@@ -695,7 +695,7 @@ impl GuitarScoreApp {
                 ui.set_min_width(200.0);
                 ui.label(RichText::new("Count-in length").weak());
                 for choice in 1..=gscore_play::MAX_COUNT_IN_BARS {
-                    ui.selectable_value(
+                    ui.radio_value(
                         &mut bars,
                         choice,
                         super::settings_window::bars_label(choice),

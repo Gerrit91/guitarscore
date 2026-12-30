@@ -279,10 +279,14 @@ impl GuitarScoreApp {
             self.recording.view.sync_start_micros = None;
             self.recording.synced = None;
         }
-        let keep = state.has_video();
+        let state = if state.has_video() {
+            Some(state)
+        } else {
+            state.without_media()
+        };
         self.apply_command(
             Command::SetSongMedia {
-                state: keep.then(|| state.to_json()),
+                state: state.map(|state| state.to_json()),
             },
             false,
         );
@@ -309,10 +313,14 @@ impl GuitarScoreApp {
         }
         state.videos.clear();
         state.active_video = 0;
-        let keep = state.source.is_some() || !state.points.is_empty();
+        let state = if state.source.is_some() || !state.points.is_empty() {
+            Some(state)
+        } else {
+            state.without_media()
+        };
         self.apply_command(
             Command::SetSongMedia {
-                state: keep.then(|| state.to_json()),
+                state: state.map(|state| state.to_json()),
             },
             false,
         );

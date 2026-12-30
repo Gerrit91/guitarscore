@@ -10,9 +10,9 @@ use crate::chain_settings::DrumPart;
 use crate::settings::{ChorusBus, CompressorBus, ReverbBus};
 
 use super::mixer::{self, FLOOR_DB, TRACK_UNITY, db_value};
-use super::rows::{MediaKind, TrackRow, level_to_value};
+use super::rows::{MediaKind, TrackRow, color32, level_to_value};
 use super::{GridAction, GridView, ROW_HEIGHT};
-use crate::app::media::{Level, MediaState};
+use crate::app::media::{ColorRow, Level, MediaState};
 use crate::app::sound_chain::DraggedBlock;
 use crate::app::{icons, instrument, style};
 
@@ -549,7 +549,10 @@ fn media_strip(
             MediaKind::Video => "YouTube video",
         },
         Symbol::Icon(kind.icon()),
-        visuals.selection.bg_fill,
+        media
+            .colors
+            .get(kind.color_row())
+            .map_or(visuals.selection.bg_fill, color32),
         audible,
         16.0,
     );
@@ -646,7 +649,9 @@ fn master_strip(
         ("Master", ""),
         "All tracks",
         Symbol::Waveform,
-        visuals.selection.bg_fill,
+        media
+            .and_then(|media| media.colors.get(ColorRow::Master))
+            .map_or(visuals.selection.bg_fill, color32),
         song_heard,
         16.0,
     );

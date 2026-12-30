@@ -624,12 +624,14 @@ impl GuitarScoreApp {
                         .clone()
                         .on_hover_text("Track color — click to change")
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
-                    egui::Popup::menu(&swatch_response).show(|ui| {
-                        ui.set_min_width(230.0);
-                        if look::color(ui, index, snapshot, commands) {
-                            ui.close();
-                        }
-                    });
+                    egui::Popup::menu(&swatch_response)
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                        .show(|ui| {
+                            ui.set_width(super::swatches::CHOOSER_WIDTH);
+                            if look::color(ui, index, snapshot, commands) {
+                                ui.close();
+                            }
+                        });
 
                     let (icon, icon_response) =
                         ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());

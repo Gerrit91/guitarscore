@@ -99,6 +99,7 @@ pub(super) enum Window {
     Mute,
     Solo,
     RenameTrack,
+    TrackColors,
     PageBreak,
     MoveTrackUp,
     MoveTrackDown,
@@ -197,6 +198,7 @@ const WINDOWS: &[Window] = &[
     Window::Mute,
     Window::Solo,
     Window::RenameTrack,
+    Window::TrackColors,
     Window::MoveTrackUp,
     Window::MoveTrackDown,
     Window::Monitor,
@@ -367,6 +369,7 @@ impl Window {
                 "rename track name short name played by symbol color written pitch transposing instrument \
                  trumpet saxophone clarinet reads in",
             ),
+            Window::TrackColors => ("Track colors…", "gradient rainbow all tracks color palette"),
             Window::PageBreak => ("Page break before this bar", "start new page toggle on off"),
             Window::MoveTrackUp => ("Move track up", "order reorder sort"),
             Window::MoveTrackDown => ("Move track down", "order reorder sort"),
@@ -461,6 +464,7 @@ impl Window {
             Window::Mute => return Sign::Face(Face::Text("M")),
             Window::Solo => return Sign::Face(Face::Text("S")),
             Window::RenameTrack => Icon::Rename,
+            Window::TrackColors => Icon::Grid,
             Window::PageBreak => return Sign::Face(Face::Break),
             Window::MoveTrackUp => Icon::MoveUp,
             Window::MoveTrackDown => Icon::MoveDown,
@@ -925,6 +929,7 @@ impl GuitarScoreApp {
                 },
                 false,
             ),
+            Window::TrackColors => self.open_track_colors(),
             Window::RenameTrack => self.apply_grid_action(GridAction::TrackProperties { track }),
             Window::PageBreak => {
                 if let Some((_, command)) = self.page_break_here() {

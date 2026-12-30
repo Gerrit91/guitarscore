@@ -4885,16 +4885,10 @@ fn a_new_track_asks_for_name_color_and_symbol() {
     harness.get_by_label("Track name").click();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     harness.get_by_label("Track name").type_text("Bass 2");
-    harness
-        .get_all_by_role_and_label(egui::Role::Button, "Bass")
-        .last()
-        .expect("the Bass symbol")
-        .click();
-    harness
-        .get_all_by_role_and_label(egui::Role::Button, "Color Blue")
-        .last()
-        .expect("the blue color")
-        .click();
+    for label in ["Instruments: Bass", "Fingered bass", "Color", "Color Blue"] {
+        harness.get_by_label(label).click();
+        harness.run();
+    }
     harness.get_by_label("Create track").click();
     harness.run();
 
@@ -4935,9 +4929,13 @@ fn a_new_track_and_its_properties_have_the_same_fields() {
     harness.get_by_label("New track").click();
     harness.run();
     // Drums have no written pitch; a trumpet does.
-    last_button(&mut harness, "Drums");
+    let choose = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).click();
+        harness.run();
+    };
+    choose(&mut harness, "Instruments: Drums");
     assert!(harness.query_by_label("Written pitch").is_none());
-    last_button(&mut harness, "Trumpet");
+    choose(&mut harness, "Instruments: Brass");
     type_into(&mut harness, "Short name", "tpt.");
     type_into(&mut harness, "Played by", "Ada");
     harness.get_by_label("Written pitch").click();
@@ -4951,7 +4949,7 @@ fn a_new_track_and_its_properties_have_the_same_fields() {
     let song = harness.state().document().unwrap().song();
     let view = song.track(track).expect("the new track");
     assert_eq!((view.name(), view.short_name()), ("Trumpet", "tpt."));
-    assert_eq!(view.notation_transposition(), (-2, -1));
+    assert_eq!(view.notation_transposition(), (-2, 0));
     assert_eq!(song.track_sound(track).expect("a sound").program, 56);
     harness.get_by_label("Ada");
 
@@ -4959,7 +4957,9 @@ fn a_new_track_and_its_properties_have_the_same_fields() {
     harness.get_by_label("Track properties").click();
     harness.run();
     assert!(harness.query_by_label("Create track").is_none());
+    choose(&mut harness, "Symbol");
     last_button(&mut harness, "Flute");
+    choose(&mut harness, "Color");
     last_button(&mut harness, "Color Teal");
     harness.get_by_label("OK").click();
     harness.run();
@@ -4982,21 +4982,8 @@ fn a_new_tracks_symbol_and_sound_name_it_until_a_name_is_typed() {
     let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
     harness.get_by_label("New track").click();
     harness.run();
-    // The bass brings its sound and its name.
-    harness
-        .get_all_by_role_and_label(egui::Role::Button, "Bass")
-        .last()
-        .expect("the Bass symbol")
-        .click();
-    harness.run();
-    // The electric guitar's clean sound, then a distorted one from the list: the name
-    // follows the sound.
-    harness
-        .get_all_by_role_and_label(egui::Role::Button, "Electric guitar")
-        .last()
-        .expect("the electric guitar symbol")
-        .click();
-    harness.run();
+    // A clean guitar at first, then a distorted sound from the list: the name follows the
+    // sound.
     harness
         .get_by_role_and_label(egui::Role::ComboBox, "Sound")
         .click();

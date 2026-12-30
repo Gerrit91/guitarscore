@@ -12,7 +12,7 @@ use gscore_model::TrackIndex;
 pub(super) use rows::color32;
 
 use super::GuitarScoreApp;
-use super::media::{Heard, MediaState, heard_playable};
+use super::media::{Heard, MediaState, RowColors, heard_playable};
 use super::page_menu::MenuChoice;
 use crate::chain_settings::{BlockSetting, DrumPart};
 use crate::document::GridData;
@@ -278,6 +278,7 @@ impl GuitarScoreApp {
         let video_shown = !self.video.hidden;
         // Read before the document's tab is borrowed mutably.
         let recording_loaded = self.loaded_recording().is_some();
+        let colors = self.row_colors();
         let (monitored, input_view) = self.input_view();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
@@ -298,6 +299,14 @@ impl GuitarScoreApp {
             tab.grid_followed = Some(cursor_measure);
         }
         let mut rows = rows::track_rows(document, &shown, &sound);
+        // The gradient being chosen shows here at once.
+        if let Some(window) = &self.track_colors {
+            for (track, color) in window.track_colors(tab.id) {
+                if let Some(row) = rows.get_mut(track) {
+                    row.color = color;
+                }
+            }
+        }
         // While the song plays, the sliders move with the tracks' volume and pan changes.
         let automated = self.playback.automated_mix(document.song());
         for (row, mix) in rows.iter_mut().zip(&automated.tracks) {
@@ -526,6 +535,7 @@ impl GuitarScoreApp {
             },
             &readings,
             GridView {
+                colors,
                 measure_count,
                 cursor_measure: cursor.measure.get(),
                 cursor_track: cursor.track.get(),
@@ -1063,6 +1073,8 @@ impl GuitarScoreApp {
 /// What the grid needs to know about the app while drawing.
 #[derive(Clone, Copy)]
 pub(super) struct GridView<'a> {
+    /// The colors of the media and master rows.
+    colors: RowColors,
     measure_count: usize,
     cursor_measure: usize,
     cursor_track: usize,

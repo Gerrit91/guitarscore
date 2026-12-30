@@ -23,8 +23,21 @@ mod common;
 /// `note_lengths.gp` (nine bars, one track) with sections at bars 1, 3 and 6, rendered
 /// offscreen when `gpu` (for a snapshot).
 fn song_with_sections(gpu: bool) -> Harness<'static, GuitarScoreApp> {
-    let file =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    with_sections(
+        gpu,
+        "note_lengths.gp",
+        [(0, "Intro"), (2, "Verse"), (5, "Chorus")],
+    )
+}
+
+/// The app with the basic test song `name` and these sections, by their first bars.
+fn with_sections(
+    gpu: bool,
+    name: &str,
+    sections: [(usize, &str); 3],
+) -> Harness<'static, GuitarScoreApp> {
+    let basic = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic");
+    let file = basic.join(name);
     let builder = Harness::builder().with_size(egui::vec2(1000.0, 700.0));
     let builder = if gpu { builder.wgpu() } else { builder };
     let mut harness = builder.build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
@@ -41,7 +54,7 @@ fn song_with_sections(gpu: bool) -> Harness<'static, GuitarScoreApp> {
             .document_mut()
             .expect("a document")
             .editor_mut();
-        for (measure, title) in [(0, "Intro"), (2, "Verse"), (5, "Chorus")] {
+        for (measure, title) in sections {
             editor
                 .execute_command(Command::SetSection {
                     measure: MeasureIndex::new(measure),
@@ -1254,4 +1267,76 @@ fn the_paste_dialog_key_with_beats_copied_says_how_to_copy_bars_and_changes_noth
         "{:?}",
         harness.state().status()
     );
+}
+
+/// The Song tab has the layout of the view the score shows, and changes it as the layout
+/// manager does.
+#[test]
+fn the_song_tab_sets_the_layout_of_the_view_shown() {
+    use gscore_model::{LineBars, LineScope};
+    let mut harness = song_with_sections(false);
+    // High enough to show the whole tab.
+    harness.set_size(egui::vec2(1000.0, 1300.0));
+    harness.run();
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).click();
+        harness.run();
+    };
+    let bars = |harness: &Harness<'static, GuitarScoreApp>, scope| {
+        let song = harness.state().document().unwrap().song();
+        song.line_rules(scope).and_then(|rules| rules.bars)
+    };
+    let alone = LineScope::Track(gscore_model::TrackIndex::new(0));
+    click(&mut harness, "Song tab");
+    click(&mut harness, "Whole song: bars per line");
+    click(&mut harness, "3");
+    assert_eq!(bars(&harness, alone), Some(LineBars::Number(3)));
+    assert_eq!(bars(&harness, LineScope::Song), None);
+    // Another view has another layout; the score goes to it.
+    click(&mut harness, "View of the layout");
+    click(&mut harness, "All tracks");
+    click(&mut harness, "Whole song: bars per line");
+    click(&mut harness, "5");
+    assert_eq!(bars(&harness, LineScope::Song), Some(LineBars::Number(5)));
+    assert_eq!(bars(&harness, alone), Some(LineBars::Number(3)));
+    // The rest is in the layout manager, in the middle of the screen.
+    click(&mut harness, "Views and layouts\u{2026}");
+    let close = harness
+        .get_by_label("Close Views and layouts: All tracks")
+        .rect();
+    assert!(close.top() > 300.0 && close.top() < 600.0, "{close:?}");
+}
+
+/// Crowded bars have a sign in their section's row, or in the whole song's while the section has
+/// none; a click on it opens the layout manager.
+#[test]
+fn crowded_bars_have_a_sign_in_the_song_tab() {
+    let sections = [(0, "Verse"), (2, "Solo"), (10, "Chorus")];
+    let mut harness = with_sections(false, "ornaments.gp", sections);
+    // High enough to show the whole tab.
+    harness.set_size(egui::vec2(1000.0, 1300.0));
+    harness.run();
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).click();
+        harness.run();
+        harness.run();
+    };
+    let whole = "Crowded bars in the whole song";
+    let solo = "Crowded bars in Solo (bar 3)";
+    let signs = |harness: &Harness<'static, GuitarScoreApp>| {
+        [whole, solo].map(|label| harness.query_by_label(label).is_some())
+    };
+    click(&mut harness, "Song tab");
+    assert_eq!(signs(&harness), [false, false]);
+    click(&mut harness, "Whole song: bars per line");
+    click(&mut harness, "8");
+    click(&mut harness, "Whole song: even grid");
+    click(&mut harness, "On");
+    assert_eq!(signs(&harness), [true, false], "no section has a row yet");
+    click(&mut harness, "Add a section");
+    click(&mut harness, "Solo (bar 3)");
+    assert!(signs(&harness)[1], "the section's own row has it");
+    click(&mut harness, solo);
+    let manager = harness.query_by_label_contains("Close Views and layouts");
+    assert!(manager.is_some(), "the layout manager is open");
 }

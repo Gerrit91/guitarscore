@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use egui::{Align2, Color32, FontId, Rect, Response, Sense, Stroke, pos2, vec2};
 
-use crate::app::media::{MediaState, VideoLink};
-use crate::app::media_strip::draw_span_peaks;
+use crate::app::media::{ColorRow, MediaState, VideoLink};
+use crate::app::media_strip::{ROW_WAVE, draw_span_peaks, wave_color};
 use crate::app::page_menu;
 use crate::app::style;
 use crate::document::GridData;
@@ -634,6 +634,7 @@ pub(super) fn matrix(
                     audio,
                     shown,
                     wave,
+                    wave_color(view.colors.get(ColorRow::Audio), ROW_WAVE),
                     mw,
                     (first_measure, last_measure),
                     ui,
@@ -643,6 +644,10 @@ pub(super) fn matrix(
         }
         if let Some(video) = media.active_video() {
             let video_row = row_rect(rect, view, media_row);
+            if let Some(own) = view.colors.get(ColorRow::Video) {
+                let band = video_row.shrink2(vec2(0.0, 2.0));
+                painter.rect_filled(band, 2.0, color32(own).gamma_multiply(0.3));
+            }
             video_position(&painter, video_row, video, ui);
         }
     }
@@ -896,11 +901,13 @@ fn row_rect(rect: Rect, view: GridView, row: usize) -> Rect {
 /// The recording in its own row (`media`): every shown bar's first pass squeezed into
 /// its column, a faint line between bars, the sync points as lines and the position (the
 /// playhead, or stopped the cursor) as a white line.
+#[allow(clippy::too_many_arguments)]
 fn media_wave(
     painter: &egui::Painter,
     media: Rect,
     shown: Rect,
     wave: &MasterWave,
+    color: Color32,
     mw: f32,
     (first, last): (usize, usize),
     ui: &egui::Ui,
@@ -913,14 +920,7 @@ fn media_wave(
             pos2(x_of(measure, 1.0), media.bottom() - 1.0),
         );
         if let Some(Some(span)) = wave.bars.get(measure) {
-            draw_span_peaks(
-                painter,
-                column,
-                shown,
-                &wave.recording,
-                *span,
-                Color32::from_rgb(0x9C, 0xA3, 0xAE),
-            );
+            draw_span_peaks(painter, column, shown, &wave.recording, *span, color);
         }
     }
     let faint = Stroke::new(1.0, Color32::from_white_alpha(14));

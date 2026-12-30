@@ -1,4 +1,5 @@
-//! The track panel's Song tab: the song's text information and the list of its sections.
+//! The track panel's Song tab: the song's text information, the list of its sections and the
+//! layout of the view the score shows.
 //!
 //! The settings window's Song tab has every field; this keeps the ones a song is usually
 //! identified by at hand while editing. A section's row selects all its bars in every
@@ -11,6 +12,7 @@ use gscore_model::{MAX_SONG_TEXT_CHARS, Section, SongInfo, SongTextField};
 
 use super::super::GuitarScoreApp;
 use super::super::grid::GridAction;
+use super::super::score_views_dialog::{PanelLayout, PanelOpened};
 use super::super::style;
 use super::super::table;
 use crate::document::GridData;
@@ -43,6 +45,8 @@ pub(in crate::app) struct SongPanelState {
     target: Option<usize>,
     /// While several selected sections are dragged together: their first and last bar.
     run: Option<(usize, usize)>,
+    /// What is opened in the View Layout group.
+    layout: PanelOpened,
 }
 
 impl SongPanelState {
@@ -80,6 +84,7 @@ impl GuitarScoreApp {
         // What the grid shows as selected, to mark the section whose bars are.
         let selection = tab.loop_measures();
         let track = tab.track;
+        let mut layout = PanelLayout::of(tab, self.view.score_view.on_pages());
         let state = &mut tab.track_panel.song;
         state.sync(&info);
         let mut commands: Vec<Command> = Vec::new();
@@ -99,6 +104,11 @@ impl GuitarScoreApp {
                 style::section(ui, "song_sections", "Sections", |ui| {
                     sections(ui, &grid, measure_count, selection, state, &mut actions);
                 });
+                style::section(ui, "song_view_layout", "View layout", |ui| {
+                    let song = tab.document.song();
+                    let kept = &mut state.layout;
+                    layout.show(ui, song, &tab.lines, &tab.crowded, kept);
+                });
             });
         if break_merge && let Some(tab) = self.tabs.get_mut(self.active) {
             tab.document.editor_mut().break_merge();
@@ -112,6 +122,7 @@ impl GuitarScoreApp {
         if let (Some(info), Some(tab)) = (&info, self.tabs.get_mut(self.active)) {
             tab.track_panel.song.sync(info);
         }
+        self.apply_panel_layout(layout);
         // A drag starts by dropping the selection, so only the dragged section is marked.
         if actions.clear {
             self.apply_grid_action(GridAction::ClearSelection);

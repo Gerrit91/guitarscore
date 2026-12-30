@@ -51,6 +51,8 @@ const COLUMNS: [f32; 3] = [170.0, 32.0, 32.0];
 pub(super) struct ScoreViewsDialog {
     /// Where the window is; `None` until it is centered on its first frame.
     pos: Option<egui::Pos2>,
+    /// Whether it opens in the middle of the screen instead of at its bottom.
+    centered: bool,
     /// Where it was drawn last: the score shows a line above it.
     drawn: Option<egui::Rect>,
     /// The entry being edited.
@@ -121,6 +123,116 @@ impl Entry {
     }
 }
 
+/// The Song tab's View Layout group: the layout of the view the score shows.
+pub(super) struct PanelLayout {
+    entry: Entry,
+    /// The track that shows as "One track".
+    track: usize,
+    pages: Vec<(MeasureIndex, Vec<TrackIndex>)>,
+    on_pages: bool,
+    /// What was done in it.
+    edits: Vec<Edit>,
+    /// Whether the window was asked for.
+    open: bool,
+}
+
+/// What the group keeps between frames: what is opened in its table, and for which view.
+#[derive(Debug, Default)]
+pub(super) struct PanelOpened {
+    entry: Entry,
+    opened: Opened,
+}
+
+/// The rows of the group's table that show at once.
+const PANEL_ROWS: usize = 7;
+
+impl PanelLayout {
+    /// For what `tab` shows; `on_pages`: as pages, which have lines to arrange.
+    pub(super) fn of(tab: &Tab, on_pages: bool) -> Self {
+        PanelLayout {
+            entry: Entry::of(tab),
+            track: tab.track,
+            pages: page_breaks(tab.document.song(), &tab.shown_tracks()),
+            on_pages,
+            edits: Vec::new(),
+            open: false,
+        }
+    }
+
+    /// Which view the layout is of, and the others to go to; the score shows the one chosen.
+    fn view_list(&mut self, ui: &mut egui::Ui, song: &Song) {
+        let text = |entry: Entry| match entry {
+            Entry::Track(track) => format!("One track: {}", track_name(song, track)),
+            _ => entry.name(song),
+        };
+        let views = (0..song.score_views().len()).map(Entry::View);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("View").weak());
+            let list = egui::ComboBox::from_id_salt("song_view")
+                .selected_text(text(self.entry))
+                .width(ui.available_width())
+                .truncate()
+                .show_ui(ui, |ui| {
+                    let entries = [Entry::Track(self.track), Entry::All].into_iter();
+                    for entry in entries.chain(views) {
+                        let on = entry == self.entry;
+                        if ui.selectable_label(on, text(entry)).clicked() && !on {
+                            self.edits.push(Edit::Select(entry));
+                        }
+                    }
+                });
+            ui.ctx().accesskit_node_builder(list.response.id, |node| {
+                node.set_label("View of the layout");
+            });
+            list.response
+                .on_hover_text("The score shows the view chosen, and the changes below are for it");
+        });
+    }
+
+    /// Draws it.
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        song: &Song,
+        lines: &[ArrangedLine],
+        crowded: &[gscore_layout::CrowdedBars],
+        kept: &mut PanelOpened,
+    ) {
+        if kept.entry != self.entry {
+            *kept = PanelOpened {
+                entry: self.entry,
+                opened: Opened::default(),
+            };
+        }
+        self.view_list(ui, song);
+        let hint = "Each view has a layout of its own.";
+        ui.label(RichText::new(hint).small().weak());
+        let table = LineTable {
+            song,
+            scope: self.entry.lines(),
+            crowded: if self.on_pages { crowded } else { &[] },
+            lines,
+            pages: &self.pages,
+            narrow: true,
+        };
+        let answer = table.show(ui, PANEL_ROWS, &mut kept.opened);
+        self.edits.extend(answer.command.map(Edit::Layout));
+        self.edits.extend(answer.go_to.map(Edit::GoTo));
+        self.open |= answer.crowded;
+        if !self.on_pages {
+            let show = ui.link(RichText::new("Show the score as pages").small());
+            let tip = "The score is shown for the screen, which has no lines to arrange";
+            if show.on_hover_text(tip).clicked() {
+                self.edits.push(Edit::ShowPages);
+            }
+        }
+        let button = egui::Button::new("Views and layouts\u{2026}");
+        let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+        let tip = "Open the layout manager: all views, their tracks and their layouts";
+        self.open |= ui.add_sized(size, button).on_hover_text(tip).clicked();
+    }
+}
+
 /// One track's row.
 struct Row {
     track: usize,
@@ -174,6 +286,32 @@ impl GuitarScoreApp {
         dialog.page = Page::Layout;
         dialog.seen = None;
         dialog.name_of = None;
+    }
+
+    /// Opens it in the middle of the screen (from the Song tab, which shows the layout itself).
+    pub(super) fn open_score_views_centered(&mut self) {
+        self.open_score_views();
+        if let Some(dialog) = &mut self.score_views {
+            dialog.pos = None;
+            dialog.centered = true;
+        }
+    }
+
+    /// Makes the changes of the Song tab's View Layout group.
+    pub(super) fn apply_panel_layout(&mut self, layout: PanelLayout) {
+        if layout.open {
+            self.open_score_views_centered();
+        }
+        let mut dialog = ScoreViewsDialog {
+            selected: layout.entry,
+            ..ScoreViewsDialog::default()
+        };
+        for edit in layout.edits {
+            self.apply_view_edit(&mut dialog, edit);
+        }
+        if let Some(error) = dialog.error {
+            self.notice = Some(error);
+        }
     }
 
     /// Opens it at the section that starts at `measure`: its row is in the table and in sight.
@@ -246,6 +384,7 @@ impl GuitarScoreApp {
             } else {
                 &[]
             },
+            narrow: false,
         };
         let file_lines = (dialog.selected == shown && differ(song, lines.scope, lines.lines))
             .then(|| source(tab.document.format()));
@@ -254,6 +393,9 @@ impl GuitarScoreApp {
         let size = SIZE.min(screen.size() - vec2(48.0, 100.0));
         let pos = *dialog.pos.get_or_insert_with(|| {
             let centered = style::centered_window_pos(ctx, size);
+            if dialog.centered {
+                return centered;
+            }
             let low = screen.bottom() - size.y - BELOW;
             egui::pos2(centered.x, low.max(screen.top() + 40.0))
         });

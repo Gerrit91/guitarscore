@@ -192,12 +192,8 @@ fn the_action_bar_adds_moves_mutes_and_solos_tracks() {
     harness.get_by_label("New track").click();
     harness.run();
     assert_eq!(song(&harness).track_count(), 1, "the popup comes first");
-    // Nothing is chosen at first: a symbol gives the track its name.
-    harness
-        .get_all_by_role_and_label(egui::Role::Button, "Bass")
-        .last()
-        .expect("the Bass symbol")
-        .click();
+    // An instrument gives the track its name.
+    harness.get_by_label("Instruments: Bass").click();
     harness.run();
     harness.get_by_label("Create track").click();
     harness.run();
@@ -3949,4 +3945,174 @@ fn a_transposing_instrument_is_chosen_by_its_c_and_concert_tone_with_the_key() {
     harness.get_by_label("Standard notation").click();
     harness.run();
     assert!(harness.query_by_label("Written pitch").is_none());
+}
+
+/// A gradient over all tracks is one undo step, and Cancel leaves the colors alone.
+#[test]
+fn a_gradient_colors_all_tracks_in_one_step() {
+    let mut harness = app_with("basic/multi_staff.gp");
+    let colors = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<u32> {
+        song(harness)
+            .tracks()
+            .map(|track| track.color().rgb())
+            .collect()
+    };
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).click();
+        harness.run();
+    };
+    let before = colors(&harness);
+    for end in ["Cancel", "OK"] {
+        harness.get_by_label("Tools").click();
+        harness.run();
+        click(&mut harness, "Track colors\u{2026}");
+        click(&mut harness, "Sunset");
+        assert_eq!(colors(&harness), before, "only shown until OK");
+        click(&mut harness, end);
+        if end == "Cancel" {
+            assert_eq!(colors(&harness), before);
+        }
+    }
+    let after = colors(&harness);
+    assert_eq!((after[0], after[after.len() - 1]), (0xFF_D166, 0x5B_2A86));
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(colors(&harness), before);
+}
+
+/// The master row has a color of its own: from its strip in the grid, or as a step of the
+/// gradient once it is ticked. It is kept in the file.
+#[test]
+fn the_master_row_has_a_color_too() {
+    let mut harness = app_with("basic/multi_staff.gp");
+    let media = |harness: &Harness<'static, GuitarScoreApp>| {
+        song(harness).media_state().unwrap_or_default().to_owned()
+    };
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).click();
+        harness.run();
+    };
+    click(&mut harness, "Master color");
+    click(&mut harness, "Color Blue");
+    assert!(media(&harness).contains(&format!("\"master\":{}", 0x1E_88E5)));
+    let first = song(&harness).tracks().next().unwrap().color();
+    harness.get_by_label("Tools").click();
+    harness.run();
+    click(&mut harness, "Track colors\u{2026}");
+    click(&mut harness, "Sunset");
+    harness.get_by_label("Color row: Master").scroll_to_me();
+    harness.run();
+    click(&mut harness, "Color row: Master");
+    click(&mut harness, "OK");
+    // The last step is the master's.
+    assert!(media(&harness).contains(&format!("\"master\":{}", 0x5B_2A86)));
+    assert_ne!(song(&harness).tracks().next().unwrap().color(), first);
+    undo(&mut harness);
+    assert!(media(&harness).contains(&format!("\"master\":{}", 0x1E_88E5)));
+    assert_eq!(
+        song(&harness).tracks().next().unwrap().color(),
+        first,
+        "one step"
+    );
+    click(&mut harness, "Master color");
+    click(&mut harness, "No color");
+    assert!(!media(&harness).contains("master"));
+}
+
+/// What plays a new track is chosen in its window, and undone with the track.
+#[test]
+fn a_new_tracks_sound_source_is_chosen_in_its_window() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    let tracks = |harness: &Harness<'static, GuitarScoreApp>| song(harness).track_count();
+    assert_eq!(tracks(&harness), 1);
+    harness.state_mut().open_new_track();
+    harness.run();
+    harness.get_by_label("Instruments: Drums").click();
+    harness.run();
+    // The window is drawn after the track panel, which has the same switch.
+    let switch = harness.query_all_by_label("MIDI synth").last();
+    switch.unwrap().click();
+    harness.run();
+    harness.get_by_label("Create track").click();
+    harness.run();
+    assert_eq!(tracks(&harness), 2);
+    // The panel shows the SoundFont's kits, not the recorded ones a kit starts on.
+    harness.get_by_label("Group: Drum kits");
+    assert!(harness.query_by_label("Tight Metal Kit").is_none());
+    undo(&mut harness);
+    assert_eq!(tracks(&harness), 1, "one step");
+}
+
+/// The picker for any other color is in the menu of the track panel; a drag in it is one undo
+/// step.
+#[test]
+fn any_color_can_be_picked_in_the_track_panel() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    let color = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = song(harness);
+        song.track(TrackIndex::new(0)).unwrap().color().rgb()
+    };
+    let before = color(&harness);
+    harness.get_by_label("Track color").click();
+    harness.run();
+    let presets = harness.get_by_label("Color Black").rect();
+    let from = egui::pos2(
+        harness.get_by_label("Color Red").rect().left() + 60.0,
+        presets.bottom() + 90.0,
+    );
+    harness.hover_at(from);
+    harness.drag_at(from);
+    harness.run();
+    let first = color(&harness);
+    for step in 1..=4 {
+        harness.hover_at(from + egui::vec2(20.0 * step as f32, 5.0));
+        harness.run();
+    }
+    let last = color(&harness);
+    harness.drop_at(from + egui::vec2(80.0, 5.0));
+    harness.run();
+    assert!(
+        first != before && last != first,
+        "{before:x} {first:x} {last:x}"
+    );
+    harness.get_by_label("Color Red");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    undo(&mut harness);
+    assert_eq!(color(&harness), before, "one step");
+}
+
+/// A track that is not ticked keeps its color, and the gradient runs over the others.
+#[test]
+fn a_gradient_leaves_out_the_tracks_not_ticked() {
+    let mut harness = app_with("basic/multi_staff.gp");
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for _ in 0..2 {
+        let track = TrackIndex::new(0);
+        editor
+            .execute_command(gscore_edit::Command::DuplicateTrack { track })
+            .unwrap();
+    }
+    harness.run();
+    let colors = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<u32> {
+        let song = song(harness);
+        let colors = song.tracks().map(|track| track.color().rgb());
+        colors.collect()
+    };
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label_contains(label).click();
+        harness.run();
+    };
+    let before = colors(&harness);
+    assert!(before.len() >= 3);
+    harness.get_by_label("Tools").click();
+    harness.run();
+    click(&mut harness, "Track colors\u{2026}");
+    click(&mut harness, "Color track 1:");
+    click(&mut harness, "Sunset");
+    harness.get_by_label("OK").click();
+    harness.run();
+    let after = colors(&harness);
+    assert_eq!(after[0], before[0], "left out");
+    assert_eq!((after[1], after[after.len() - 1]), (0xFF_D166, 0x5B_2A86));
 }

@@ -13544,3 +13544,21 @@ means when the tab is edited later.
   list scroll to the previous and next section; the cursor stays.
 - The eye's menu is the View menu's own part: radio circles for the tracks, check boxes for the
   switches.
+
+## 2026-12-30 — New tracks start with an instrument, gradients, View Layout in the Song tab
+
+- The new track window lists instruments in groups (`app/instruments.rs`), each with its sound,
+  strings, staves, clef and written pitch. Strings, tuning, capo and staves can be changed before the
+  track exists. Color and symbol are a button each. A new track gets a color no other one has.
+- Tools › Track colors… (`app/track_colors.rs`) gives the ticked tracks the steps of a gradient,
+  mixed in Oklab; the others keep their color. The grid shows it until OK, which is one undo step.
+- The Song tab has the layout manager's table in a narrow form (`LineTable::narrow`), with a list of
+  the views above it. Its button opens the manager in the middle of the screen.
+- The audio, video and master rows have a color (`RowColors` in the song's media state): from the strip
+  in the grid or as a step of the gradient. The waveform is drawn in it, weaker in the tall sync strip
+  than in the grid.
+- The new track window has the track panel's switch for what plays the track (MIDI, PM or Samples,
+  MIDI out, Plugin). It is kept in the same undo step.
+- The track panel's color menu has the picker in it. Behind the "Custom" button it was a second
+  popup, which closed the menu and itself.
+- The count-in's bars are radio circles.

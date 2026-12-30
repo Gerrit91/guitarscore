@@ -572,7 +572,7 @@ pub(super) fn source_switch(
     const PM_TIP: &str =
         "Physical modelling: the strings are synthesized and played through the chain";
     const PM_DISABLED_TIP: &str = "Physical modelling: the strings are synthesized and played \
-         through the chain\nOnly string instruments can be played by modelled strings";
+         through the chain\nOnly guitars and basses can be played by modelled strings";
     const SAMPLES_TIP: &str =
         "A recorded drum kit plays the track, every part through its own chain";
     const PLUGIN_TIP: &str =
