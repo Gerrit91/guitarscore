@@ -496,9 +496,11 @@ const HAMMER_LETTER_HALF: f32 = 0.45;
 const HAMMER_LETTER_ABOVE: f32 = 0.8;
 /// How far that letter reaches above what it stands over: its gap and its height.
 pub(crate) const HAMMER_LETTER_REACH: f32 = HAMMER_LETTER_ABOVE + HAMMER_LETTER_SIZE * 0.75;
-/// How far a run's slur and its letters usually reach beyond its highest head: the slur's
-/// offset and a usual arch, the letters' gap and their height.
-pub(crate) const HAMMER_REACH: f32 = 1.0 + 1.4 + HAMMER_LETTER_GAP + HAMMER_LETTER_SIZE * 0.75;
+/// How far a run's slur usually reaches beyond its outermost head: its offset and its arch.
+pub(crate) const HAMMER_SLUR_REACH: f32 = 1.0 + 1.4;
+/// The same with its letters: their gap and their height.
+pub(crate) const HAMMER_REACH: f32 =
+    HAMMER_SLUR_REACH + HAMMER_LETTER_GAP + HAMMER_LETTER_SIZE * 0.75;
 
 /// One slur over a run of hammer-ons and pull-offs (each head at its x, in order), with an
 /// H (up) or a P (down) over the middle of each step: beyond a slur above the notes, and

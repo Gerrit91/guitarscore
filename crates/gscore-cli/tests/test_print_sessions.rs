@@ -324,3 +324,40 @@ fn a_song_is_printed_whole_and_readable() {
     }
     assert!(failures.is_empty(), "{} failed:\n{shown}", failures.len());
 }
+
+/// Edits after which something was once printed over something else.
+const FOUND: &[(&str, &[&str])] = &[
+    // An accent under a note, a tie under it and the "PH" of the tab, each with lyrics.
+    (
+        "ornaments.gp",
+        &[
+            "set_page_setup width=210 height=297 top=25 right=25 bottom=25 left=25 scale=200 \
+             header=false",
+            "insert_track track=1",
+            "set_lyric_line track=2 line=1 measure=7 text=%%la%20la",
+            "set_section measure=8 title=Solo",
+        ],
+    ),
+    (
+        "ornaments.gp",
+        &["set_lyric_line track=1 line=1 measure=6 text=%%la%20la"],
+    ),
+    (
+        "ornaments.gp",
+        &["set_lyric_line track=1 line=1 measure=11 text=%%la%20la"],
+    ),
+];
+
+#[test]
+fn prints_that_once_went_wrong_are_readable() {
+    let (fonts, pdf) = (Fonts::bundled().unwrap(), PdfFonts::bundled());
+    let songs = songs();
+    for (name, lines) in FOUND {
+        let (_, song) = songs.iter().find(|(song, _)| song == name).unwrap();
+        let mut editor = TabEditor::new(song.clone(), TrackIndex::new(0));
+        for line in *lines {
+            assert!(run(&mut editor, line), "{name}: {line} not taken");
+        }
+        assert_eq!(wrong(editor.song(), &fonts, &pdf), None, "{lines:?}");
+    }
+}

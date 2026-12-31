@@ -1819,6 +1819,17 @@ impl MeasureLayout {
             let bottom = signs
                 .map(|head| -(head.position as f32) / 2.0 + ACCIDENTAL_ABOVE)
                 .fold(bottom, f32::max);
+            // A tie or a slur bows under the notes when their stems point up.
+            let mut bottom = bottom;
+            if chord.stem_up() {
+                let under = -(low.position as f32) / 2.0;
+                if chord.heads.iter().any(|head| head.tied) {
+                    bottom = bottom.max(under + notation::TIE_REACH);
+                }
+                if chord.heads.iter().any(|head| head.hammer) {
+                    bottom = bottom.max(under + notation::HAMMER_SLUR_REACH);
+                }
+            }
             above = above.max(top);
             below = below.max(bottom);
         }
@@ -1841,6 +1852,8 @@ impl MeasureLayout {
             }
         }
         for index in 0..self.columns.len() {
+            // An accent, a staccato dot or a string number under the notes reaches lower.
+            below = below.max(self.column_depth(index).unwrap_or(0.0));
             match self.octave_reach(index) {
                 Some((true, reach)) => below = below.max(reach),
                 Some((false, reach)) => above = above.max(reach),

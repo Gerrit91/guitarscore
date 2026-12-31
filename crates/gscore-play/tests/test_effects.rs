@@ -930,6 +930,26 @@ fn left_hand_taps_and_grace_hammers_are_softer() {
 }
 
 #[test]
+fn a_hammer_on_reaches_the_next_beat_only() {
+    let velocities = |between: &[TestNote], hammer: bool| {
+        let mut song = testing::song_with_notes(&[
+            (4, &[TestNote::new(3, 2)]),
+            (4, between),
+            (4, &[TestNote::new(3, 4)]),
+        ])
+        .unwrap();
+        let hammer = NoteEffect::Hammer(hammer);
+        let _ = song.set_note_effect(at(0), string(3), hammer).unwrap();
+        let ons = note_ons(&Sequence::new(&song, None).unwrap());
+        ons.iter().map(|on| on.2).collect::<Vec<_>>()
+    };
+    // Past a note on another string or a rest the note is picked, as in Guitar Pro.
+    for between in [&[TestNote::new(5, 3)][..], &[]] {
+        assert_eq!(velocities(between, true), velocities(between, false));
+    }
+}
+
+#[test]
 fn a_hammered_note_and_a_legato_beat_are_not_picked() {
     let same_string = || {
         testing::song_with_notes(&[

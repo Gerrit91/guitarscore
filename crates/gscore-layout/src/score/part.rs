@@ -50,6 +50,8 @@ const LYRIC_LINE: f32 = 1.45;
 const LYRIC_BASELINE: f32 = 1.1;
 /// Between the lyrics and the tab below them (room for the tab's high fret numbers).
 const LYRICS_ABOVE_TAB: f32 = 1.2;
+/// Between the lyrics' last line and the marks above the tab.
+const LYRICS_ABOVE_TAB_MARKS: f32 = 0.2;
 
 /// The slash staff's height: one line in the middle of a five-line staff's room, so its
 /// slashes, stems and rests sit as on a notation staff.
@@ -247,23 +249,7 @@ impl<'a> Part<'a> {
             .iter()
             .enumerate()
             .map(|(index, layout)| {
-                // The tab's own marks above it: its lane marks (a tap, a trill, "PH",
-                // stacked), a whammy line's amounts, a vibrato over a bend.
-                let tab_marks = layout
-                    .lane_stack_reach(&self.ctx)
-                    .max(layout.whammy_reach())
-                    .max(layout.settled_reach(true, &self.ctx).1)
-                    .max(if layout.has_vibrato_over_bend() {
-                        crate::ornaments::BENT_VIBRATO_REACH
-                    } else {
-                        0.0
-                    });
-                // Over a rhythm above the tab its bends use up the usual gap's slack.
-                let tab_marks = if rise > 0.0 {
-                    tab_marks.max(layout.tab_lane_reach(&self.ctx))
-                } else {
-                    tab_marks
-                };
+                let tab_marks = self.tab_marks_reach(layout, rise > 0.0);
                 let above_tab = NOTES_ABOVE_TAB.max(tab_marks + VIBRATO_CLEARANCE);
                 // The notes as drawn: a beam may hang lower than its stems' own length.
                 let notes = layout.notation_ink_depth(true, &self.ctx) + above_tab;
@@ -281,13 +267,38 @@ impl<'a> Part<'a> {
         let needed = if lines == 0 {
             needed
         } else {
+            let tab_marks = layouts
+                .iter()
+                .map(|layout| self.tab_marks_reach(layout, rise > 0.0))
+                .fold(0.0, f32::max);
             let lyrics = self.ink_below_notation(measures)
                 + LYRIC_GAP
                 + LYRIC_LINE * lines as f32
-                + LYRICS_ABOVE_TAB;
+                + LYRICS_ABOVE_TAB.max(tab_marks + LYRICS_ABOVE_TAB_MARKS)
+                + rise;
             needed.max(lyrics)
         };
         slash + notation_height + needed
+    }
+
+    /// How far the tab's own marks reach above it: its lane marks (a tap, a trill, "PH",
+    /// stacked), a whammy line's amounts, a vibrato over a bend. Over a `rhythm` above the
+    /// tab its bends use up the usual gap's slack.
+    fn tab_marks_reach(&self, layout: &MeasureLayout, rhythm: bool) -> f32 {
+        let marks = layout
+            .lane_stack_reach(&self.ctx)
+            .max(layout.whammy_reach())
+            .max(layout.settled_reach(true, &self.ctx).1)
+            .max(if layout.has_vibrato_over_bend() {
+                crate::ornaments::BENT_VIBRATO_REACH
+            } else {
+                0.0
+            });
+        if rhythm {
+            marks.max(layout.tab_lane_reach(&self.ctx))
+        } else {
+            marks
+        }
     }
 
     /// Whether the lyrics go between the notation and the tab (both shown), not under the

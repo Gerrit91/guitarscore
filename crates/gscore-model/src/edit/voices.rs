@@ -56,13 +56,14 @@ fn rest(length: NoteValue) -> GpBeat {
     }
 }
 
-/// The voice made of `beats` in time order. Where a gap between them meets one of `changed`,
-/// rests are written anew; every other rest of `old` stays.
+/// The voice made of `beats` in time order, in a bar that lasts `length`. Where a gap between
+/// them meets one of `changed`, rests are written anew; every other rest of `old` stays.
 fn assemble(
     mut beats: Vec<Placed>,
     old: &[Placed],
     changed: &[(Duration, Duration)],
     signature: TimeSignature,
+    length: Duration,
 ) -> Option<Vec<GpBeat>> {
     // A grace beat starts where the beat it ornaments does, before it.
     beats.sort_by_key(|own| (own.from, !own.beat.grace));
@@ -77,7 +78,7 @@ fn assemble(
     let rests: Vec<&Placed> = rests.collect();
     let old_end = old.last().map_or(Duration::ZERO, |own| own.to);
     let own_end = beats.last().map_or(Duration::ZERO, |own| own.to);
-    let end = signature.measure_length().max(own_end);
+    let end = length.max(own_end);
     let mut out = Vec::new();
     let mut at = Duration::ZERO;
     let fill = |from: Duration, to: Duration, last: bool, out: &mut Vec<GpBeat>| {
@@ -468,6 +469,10 @@ impl Song {
         let missing = || ModelError::Invalid(format!("{from}: no such beat"));
         let bar = self.bar_of(from).ok_or_else(missing)?;
         let signature = TimeSignature::from_gp(&bar.time_signature)?;
+        // A pickup bar lasts as long as its longest voice with notes: rests up to the time
+        // signature would make it longer, and everything after it later.
+        let whole = signature.measure_length();
+        let length = self.bar_length(from.measure).unwrap_or(whole);
         let source = bar.voices.get(from.voice.get()).ok_or_else(missing)?;
         // Beat numbers count placeholders, which `placed` leaves out.
         let numbers: Vec<usize> = (0..)
@@ -536,9 +541,14 @@ impl Song {
                 from.measure
             ))
         };
-        let own = assemble(stay, &old, &gone, signature).ok_or_else(no_rests)?;
+        let own = assemble(stay, &old, &gone, signature, length).ok_or_else(no_rests)?;
 
-        let target = placed(before.as_ref().or_else(|| bar.voices.get(to.get())))?;
+        let there = before.as_ref().or_else(|| bar.voices.get(to.get()));
+        let mut target = placed(there)?;
+        // Without notes a voice's rests may be longer than the bar lasts.
+        if !there.is_some_and(|voice| has_music(&voice.beats)) {
+            target.retain(|own| own.to <= length);
+        }
         let mut beats: Vec<Placed> = target
             .iter()
             .filter(|own| !is_bare_rest(&own.beat))
@@ -581,7 +591,7 @@ impl Song {
                 from.measure
             )));
         }
-        let others = assemble(beats, &target, &new, signature).ok_or_else(no_rests)?;
+        let others = assemble(beats, &target, &new, signature, length).ok_or_else(no_rests)?;
         Ok((own, others))
     }
 
@@ -660,12 +670,18 @@ impl Song {
     }
 
     /// The fret of the struck note the tied note at `place` holds. `None` when the beat
-    /// before has no note on its string: it is then played by itself, at its own fret.
+    /// before has no note on its string, or when the voice is not used in the bar before: it
+    /// is then played by itself, at its own fret.
     fn held_fret(&self, (at, string): Place) -> Option<i16> {
         let mut before = self.beat_before(at);
+        let mut bar = at.measure.get();
         while let Some(here) = before {
             let beat = self.beat(here)?;
             if !beat.is_grace() && beat.kind() != BeatKind::Empty {
+                if bar > here.measure.get().saturating_add(1) {
+                    return None;
+                }
+                bar = here.measure.get();
                 let note = self.note_on(here, string)?;
                 if note.kind() != NoteKind::Tie {
                     return note.fret().ok().map(|fret| fret.get().into());
@@ -811,6 +827,52 @@ mod tests {
         let _ = song.move_to_voice(&all, voice(1)).unwrap();
         assert_eq!(shown(&song, 0, 0), "-/1");
         assert_eq!(shown(&song, 0, 1), "1:5/4 1:5/4 1:5/2");
+    }
+
+    #[test]
+    fn a_pickup_bar_stays_as_long_as_it_was() {
+        let both = [TestNote::new(6, 3), TestNote::new(1, 5)];
+        let mut pickup = testing::song_with_notes(&[(4, &both), (8, &both)]).unwrap();
+        let _ = pickup.set_pickup(true).unwrap();
+        let first = MeasureIndex::new(0);
+        let length = pickup.bar_length(first);
+        assert_eq!(length, Some(Duration::new(3, 8).unwrap()));
+        // The second voice is unused, or has the rests of a whole bar, which nobody hears.
+        let mut rests = pickup.clone();
+        let whole = NoteValue::new(1, 0, None).unwrap();
+        let _ = rests.insert_beat(at(0, 1, 0), whole).unwrap();
+        assert_eq!(rests.bar_length(first), length);
+        for (mut song, name) in [(pickup, "unused"), (rests, "rests")] {
+            let before = song.clone();
+            for (notes, stay, go) in [
+                (&[0][..], "1:5/4 6:3+1:5/8", "6:3/4 -/8"),
+                (&[0, 1], "1:5/4 1:5/8", "6:3/4 6:3/8"),
+            ] {
+                let bass: Vec<_> = notes.iter().map(|n| (at(0, 0, *n), string(6))).collect();
+                let change = song.move_to_voice(&bass, voice(1)).unwrap();
+                assert_eq!(shown(&song, 0, 0), stay, "{name}");
+                assert_eq!(shown(&song, 0, 1), go, "{name}");
+                assert_eq!(song.bar_length(first), length, "{name}");
+                undone(&before, &mut song, &change);
+            }
+        }
+    }
+
+    #[test]
+    fn a_tie_over_a_bar_without_notes_stays_one_when_voices_are_swapped() {
+        let mut song = testing::song(&[testing::GUITAR_6], 3).unwrap();
+        let fret = Fret::new(3).unwrap();
+        let _ = song.set_note(at(0, 0, 3), string(6), fret).unwrap();
+        for beat in [0, 1] {
+            let _ = song.set_note(at(1, 0, beat), string(6), fret).unwrap();
+            let _ = song.set_note_tie(at(1, 0, beat), string(6), true).unwrap();
+        }
+        let _ = song.insert_measure(MeasureIndex::new(1)).unwrap();
+        assert_eq!(shown(&song, 2, 0), "~6:3/4 ~6:3/4 -/4 -/4");
+        let last = MeasureIndex::new(2);
+        let _ = song.swap_voices(at(0, 0, 0), last, voice(1)).unwrap();
+        assert_eq!(shown(&song, 1, 1), "");
+        assert_eq!(shown(&song, 2, 1), "~6:3/4 ~6:3/4 -/4 -/4");
     }
 
     #[test]

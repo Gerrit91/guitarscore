@@ -1,6 +1,11 @@
 //! A value that changes along the written song, at once or gradually: a track's volume or
 //! pan, the tempo.
 
+use std::collections::BTreeMap;
+
+use gscore_model::MeasureIndex;
+
+use crate::sequence::MeasureSpan;
 use crate::tempo::PPQ;
 
 /// How often a gradual change moves: every 32nd note.
@@ -34,6 +39,60 @@ impl Line {
             }
             (Some(&(_, value, _)), _) => value,
         }
+    }
+
+    /// Whether a point is written from `start` up to and with `tick`.
+    fn has_point(&self, start: u64, tick: u64) -> bool {
+        let mut points = self.points.iter();
+        points.any(|&(at, ..)| (start..=tick).contains(&at))
+    }
+
+    /// Whether the value moves gradually over `tick`.
+    fn moves_over(&self, tick: u64) -> bool {
+        let after = self.points.partition_point(|&(at, ..)| at < tick);
+        let before = after.checked_sub(1).and_then(|last| self.points.get(last));
+        before.is_some_and(|&(.., gradual)| gradual) && self.points.get(after).is_some()
+    }
+
+    /// What each of the played `measures` starts with where that is not what is written
+    /// there: in force up to the first point in the bars from there on. A repeat or a jump
+    /// back plays a bar as it was the first time; a jump forward goes on with what is
+    /// playing, so a second ending does not get the value of a solo in the first one. A
+    /// gradual change that goes over the bar is heard as written. `bars` are the written
+    /// bars' first ticks and lengths.
+    pub(crate) fn held(&self, measures: &[MeasureSpan], bars: &[(u64, u64)]) -> Vec<Option<f64>> {
+        let mut began: BTreeMap<MeasureIndex, Option<f64>> = BTreeMap::new();
+        // The bar before, what it started with, and its first and last tick.
+        let mut before: Option<(MeasureIndex, Option<f64>, u64, u64)> = None;
+        let mut all = Vec::with_capacity(measures.len());
+        for span in measures {
+            let (start, length) = bars.get(span.measure.get()).copied().unwrap_or_default();
+            let held = before.and_then(|(measure, held, first, last)| {
+                if span.measure <= measure {
+                    return began.get(&span.measure).copied().flatten();
+                }
+                let held = held.filter(|_| !self.has_point(first, last));
+                if span.measure.get() == measure.get().saturating_add(1) {
+                    held
+                } else if self.moves_over(start) {
+                    None
+                } else {
+                    Some(held.unwrap_or_else(|| self.at(last)))
+                }
+            });
+            began.entry(span.measure).or_insert(held);
+            let last = start.saturating_add(length.saturating_sub(1));
+            before = Some((span.measure, held, start, last));
+            all.push(held);
+        }
+        all
+    }
+
+    /// The value at `tick` of the bar that starts at `bar`, when that starts with `held`
+    /// (see [`Self::held`]).
+    pub(crate) fn played_at(&self, held: Option<f64>, bar: u64, tick: u64) -> f64 {
+        held.filter(|_| !self.has_point(bar, tick))
+            .unwrap_or_else(|| self.at(tick))
     }
 
     /// The ticks from `start` up to `end` where the value may change, in order: the points
