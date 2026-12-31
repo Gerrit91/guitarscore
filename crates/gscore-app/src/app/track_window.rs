@@ -640,25 +640,41 @@ impl TrackWindow {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     heading(ui, "Strings");
-                    ui.horizontal(|ui| {
-                        let count = new.strings.len();
-                        ui.label(count.to_string());
-                        let (fewer, more) = ("Fewer strings", "More strings");
-                        let (down, up) = icons::step_pair(
-                            ui,
-                            (fewer, fewer, count > 1),
-                            (more, more, count < MAX_STRINGS),
-                        );
-                        if down || up {
-                            let count = if up {
-                                count.saturating_add(1)
+                    let count = new.strings.len();
+                    let (fewer, more) = ("Fewer strings", "More strings");
+                    let (least, most) = (count <= 1, count >= MAX_STRINGS);
+                    let (down, up) = icons::step_field(
+                        ui,
+                        &count.to_string(),
+                        52.0,
+                        (
+                            fewer,
+                            if least {
+                                "A track has at least one string"
                             } else {
-                                count.saturating_sub(1)
-                            };
-                            new.strings = with_count(&new.strings, count);
-                            new.tuning_name = None;
-                        }
-                    });
+                                fewer
+                            },
+                            !least,
+                        ),
+                        (
+                            more,
+                            if most {
+                                "A track has no more strings"
+                            } else {
+                                more
+                            },
+                            !most,
+                        ),
+                    );
+                    if down || up {
+                        let count = if up {
+                            count.saturating_add(1)
+                        } else {
+                            count.saturating_sub(1)
+                        };
+                        new.strings = with_count(&new.strings, count);
+                        new.tuning_name = None;
+                    }
                 });
                 ui.add_space(8.0);
                 ui.vertical(|ui| {

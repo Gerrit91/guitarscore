@@ -424,14 +424,9 @@ impl GuitarScoreApp {
                 } else {
                     let scroll_id = ("settings_tab", format!("{tab:?}"));
                     let scroll_id = if tab == SettingsTab::Audio {
-                        ui.horizontal(|ui| {
-                            ui.selectable_value(&mut window.show_inputs, false, "Output");
-                            ui.selectable_value(
-                                &mut window.show_inputs,
-                                true,
-                                "Audio & MIDI input",
-                            );
-                        });
+                        let parts = [(false, "Output"), (true, "Audio & MIDI input")];
+                        style::sub_tabs(ui, &mut window.show_inputs, &parts);
+                        ui.add_space(4.0);
                         ("settings_audio", window.show_inputs.to_string())
                     } else {
                         scroll_id
@@ -1117,7 +1112,12 @@ impl GuitarScoreApp {
         ui.horizontal(|ui| {
             ui.label("Volume");
             let mut percent = (self.playback.metronome_volume() * 100.0).round();
-            let response = ui.add(egui::Slider::new(&mut percent, 0.0..=100.0).suffix(" %"));
+            let response = ui.add(
+                super::grid::mixer::volume_slider(&mut percent, 0.0..=100.0)
+                    .show_value(true)
+                    .fixed_decimals(0)
+                    .suffix(" %"),
+            );
             ui.ctx()
                 .accesskit_node_builder(response.id, |node| node.set_label("Click volume"));
             if response.changed() {

@@ -13736,3 +13736,10 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
 - On a phone the track's chip covered the title. The page starts lower where it would
   (`room_under_chip`).
 - The README's pictures of the practice view are in a phone's frame, without the desktop's title bar.
+
+## 2026-12-31 — Small things in the settings and the track window
+
+- The parts of the settings' Page layout and Audio I/O tabs (`style::sub_tabs`) and the tuner's two
+  modes look like buttons.
+- The number of strings and the octave have a frame with their steps in it (`icons::step_field`).
+- The click volume and the note spacing have the grid's slider (`mixer::volume_slider`).

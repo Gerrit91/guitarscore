@@ -110,16 +110,18 @@ impl WrittenPitch {
             );
             ui.add_space(12.0);
             ui.label("Octave");
-            ui.label(
-                format!("{:+}", self.octave)
-                    .replace("+0", "0")
-                    .replace('-', "−"),
-            );
+            let octave = format!("{:+}", self.octave)
+                .replace("+0", "0")
+                .replace('-', "−");
             let (lower, higher) = ("Sounds an octave lower", "Sounds an octave higher");
-            let (down, up) = icons::step_pair(
+            let far = "Three octaves are the most";
+            let (least, most) = (self.octave <= -3, self.octave >= 3);
+            let (down, up) = icons::step_field(
                 ui,
-                (lower, lower, self.octave > -3),
-                (higher, higher, self.octave < 3),
+                &octave,
+                56.0,
+                (lower, if least { far } else { lower }, !least),
+                (higher, if most { far } else { higher }, !most),
             );
             if down {
                 self.octave = self.octave.saturating_sub(1);

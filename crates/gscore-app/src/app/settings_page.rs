@@ -495,7 +495,7 @@ fn spacing_slider(ui: &mut Ui, spacing: NoteSpacing) -> Option<NoteSpacing> {
         .unwrap_or_default();
     ui.horizontal(|ui| {
         let last = steps.len().saturating_sub(1);
-        let slider = ui.add(egui::Slider::new(&mut at, 0..=last).show_value(false));
+        let slider = ui.add(super::grid::mixer::volume_slider(&mut at, 0..=last));
         ui.ctx().accesskit_node_builder(slider.id, |node| {
             node.set_label("Note spacing slider");
         });
@@ -546,11 +546,7 @@ pub(super) fn page_tab(
     };
     let valid = problem.is_none();
     let mut contents = |ui: &mut Ui| {
-        ui.horizontal_wrapped(|ui| {
-            for (own, name) in PagePart::ALL {
-                ui.selectable_value(part, own, name);
-            }
-        });
+        super::style::sub_tabs(ui, part, &PagePart::ALL);
         ui.add_space(4.0);
         let shown = *part;
         egui::ScrollArea::vertical()
