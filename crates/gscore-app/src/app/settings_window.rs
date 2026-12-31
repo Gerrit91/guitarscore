@@ -11,7 +11,7 @@ use gscore_edit::Command;
 use gscore_model::{MAX_TEMPO, SONG_TEXT_FIELDS, SongInfo, SongTextField};
 
 use super::GuitarScoreApp;
-use super::settings_page::{PageDraft, PagePreview, page_tab};
+use super::settings_page::{PageDraft, PagePart, PagePreview, page_tab};
 use super::style;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::playback::Output;
@@ -63,6 +63,8 @@ pub(super) struct SettingsWindow {
     base: SongInfo,
     /// The page setup being edited.
     page: PageDraft,
+    /// The part of the Page layout tab shown.
+    page_part: PagePart,
     /// The lines of its header and footer.
     lines: super::page_lines::PageLines,
     /// Its preview's layout.
@@ -92,6 +94,7 @@ impl SettingsWindow {
             draft: info,
             pickup: None,
             page: PageDraft::new(page),
+            page_part: PagePart::default(),
             lines: super::page_lines::PageLines::default(),
             preview: PagePreview::default(),
             pos: None,
@@ -406,12 +409,14 @@ impl GuitarScoreApp {
                     let has_song = self.document().is_some();
                     chosen = page_tab(
                         ui,
+                        &mut window.page_part,
                         &mut window.page,
                         &mut window.lines,
                         preview.as_deref(),
                         has_song,
                         editable,
                         self.view.music_font,
+                        self.view.note_spacing,
                     );
                 } else if tab == SettingsTab::Song {
                     // Its notes take the room left.
@@ -457,6 +462,10 @@ impl GuitarScoreApp {
         }
         if let Some(music) = chosen.music {
             self.set_music_font(music);
+        }
+        if let Some(spacing) = chosen.spacing {
+            self.view.note_spacing = spacing;
+            self.recent.forget_preview_keeping_selection();
         }
         // A number changes with every pixel of a drag and every digit typed: the song takes
         // it when it is let go or its field is left, as one undo step.

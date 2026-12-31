@@ -261,6 +261,10 @@ enum Command {
         /// The music font the score is drawn with
         #[arg(long, value_enum, default_value = "bravura")]
         music_font: render::MusicFontArg,
+        /// How much room the notes get (in a PDF or PNG only where the bars per line are
+        /// automatic)
+        #[arg(long, value_enum, default_value = "normal")]
+        note_spacing: render::NoteSpacingArg,
         /// Color theme
         #[arg(long, value_enum, default_value = "light")]
         theme: render::ThemeArg,
@@ -706,6 +710,7 @@ where
             hide_empty_staves,
             multi_bar_rests,
             music_font,
+            note_spacing,
             theme,
         } => render::run(
             &file,
@@ -720,6 +725,7 @@ where
             render::Staves {
                 hide_empty: hide_empty_staves,
                 multi_bar_rests,
+                note_spacing,
             },
             theme,
             music_font,

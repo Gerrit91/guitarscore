@@ -13622,3 +13622,18 @@ means when the tab is edited later.
 - Buses are drawn with level, mute and knobs side by side (`diff/detail.rs` `show_mixer_bus`), the
   master as its board. The text diff names the bus: a changed "Size" could be any bus's.
 - The side taken is outlined for buses and drum kits too (`Sides::taken`).
+
+## 2026-12-31 — Note spacing
+
+- Settings › Page layout has a slider for the room between the notes, in seven steps
+  (`LayoutOptions::note_spacing`, `gscore-cli render --note-spacing`). Normal has about half as
+  much room again as before; the spacing there was is now "dense" (`NoteSpacing::PLAIN`).
+- It is the reader's taste, so it is kept in the app's settings like the music font: one for every
+  song, track and view, nothing in the song's file, no undo step, nothing in a diff. A first version
+  had it among the layout manager's rules, where each view and section could differ.
+- On pages, sections with a number of bars per line keep the plain spacing: their lines are filled
+  to the page's width anyway. The screen view has no such lines and always follows the slider. The
+  wider steps give fast notes the most (`Spacing::with`).
+- Diff and merge show their pages with it, too. Previews of single bars keep the plain spacing.
+- The Page layout tab has parts of its own: paper and margins, score, header and footer, and what
+  is the same for every song (spacing and font).

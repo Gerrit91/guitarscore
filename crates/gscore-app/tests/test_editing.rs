@@ -1674,6 +1674,9 @@ fn right_click_score(harness: &mut Harness<'static, GuitarScoreApp>, at: egui::P
 #[test]
 fn a_sound_automation_point_uses_the_clicked_beat_inside_a_selection() {
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    // The places clicked are those of the plain spacing.
+    harness.state_mut().view_mut().note_spacing = gscore_layout::NoteSpacing::PLAIN;
+    harness.run();
     let track = TrackIndex::new(0);
     let editor = harness.state_mut().document_mut().unwrap().editor_mut();
     let _ = editor
@@ -2286,7 +2289,7 @@ fn the_screen_view_uses_the_whole_window_and_shows_more_bars_when_it_is_wide() {
     settle(&mut harness);
     let page = measures_per_line(&harness);
     let page_bars = page.iter().copied().max().unwrap_or(0);
-    assert_eq!(page_bars, 6, "the file's A4 line");
+    assert_eq!(page_bars, 5, "the file's A4 line");
 
     harness.state_mut().view_mut().score_view = gscore_app::ScoreView::ScreenVertical;
     harness.run_steps(3);
@@ -3441,6 +3444,9 @@ fn a_shift_press_that_moves_a_little_grows_the_selection() {
 #[test]
 fn shift_click_extends_the_selection_from_the_cursor_to_the_beat_clicked() {
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    // The places clicked are those of the plain spacing.
+    harness.state_mut().view_mut().note_spacing = gscore_layout::NoteSpacing::PLAIN;
+    harness.run();
     let spot = |harness: &Harness<'static, GuitarScoreApp>| {
         let cursor = harness.state().document().unwrap().editor().cursor();
         (cursor.measure, cursor.beat)
@@ -3923,7 +3929,7 @@ fn the_ends_of_a_selection_are_dragged() {
         track: None,
     }));
     harness.run();
-    let right = held(&mut harness, 300.0, page.width()) + 2.0;
+    let right = held(&mut harness, 270.0, page.width()) + 2.0;
     drag_page(&mut harness, at(right), at(right + 60.0), Modifiers::NONE);
     let bars = selection(&harness);
     assert!(matches!(bars, Selection::Measures { track: None, .. }));

@@ -4435,6 +4435,8 @@ fn the_music_font_can_be_chosen_in_the_page_layout_settings() {
     harness.run();
     harness.get_by_label("Page layout").click();
     harness.run();
+    harness.get_by_label("Spacing and font").click();
+    harness.run();
     harness.get_by_label("Petaluma music font").scroll_to_me();
     harness.run();
     harness.get_by_label("Petaluma music font").click();
@@ -4466,6 +4468,8 @@ fn the_tabs_stems_can_be_shown_beside_standard_notation() {
     harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Page layout").click();
+    harness.run();
+    harness.get_by_label("Score").click();
     harness.run();
     let stems = "Tablature stems with standard notation";
     harness.get_by_label(stems).scroll_to_me();
@@ -5379,6 +5383,8 @@ fn a_header_lines_text_and_place_change_as_they_are_set() {
     harness.state_mut().open_settings();
     harness.run();
     harness.get_by_label("Page layout").click();
+    harness.run();
+    harness.get_by_label("Header and footer").click();
     harness.run();
     harness.get_by_label("Title: text").focus();
     harness.run();
@@ -7393,6 +7399,8 @@ fn the_page_layout_says_what_the_score_shows() {
     harness.run();
     harness.get_by_label("Page layout").click();
     harness.run();
+    harness.get_by_label("Score").click();
+    harness.run();
     for label in [
         "Each line",
         "Dynamics in the score",
@@ -7490,6 +7498,8 @@ fn the_design_mode_sets_where_the_tab_has_its_stems() {
     harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Page layout").click();
+    harness.run();
+    harness.get_by_label("Score").click();
     harness.run();
     let switch = "Tablature stems with standard notation";
     harness.get_by_label(switch).scroll_to_me();
@@ -7997,4 +8007,79 @@ fn a_sections_name_leads_to_its_layout() {
     harness.get_by_label("Layout of this section…").click();
     settle(&mut harness);
     harness.get_by_label("Verse (bar 2)");
+}
+
+/// The note spacing is a slider in the page layout settings: the score follows it in every song,
+/// track and score view, and the song itself stays as it is.
+#[test]
+fn the_note_spacing_is_a_slider_in_the_page_layout_settings() {
+    use gscore_app::ScoreView;
+    let _gpu = common::lock_gpu();
+    let mut harness = wide_app_with(Some(testdata("basic/advanced_ornaments.gp")));
+    // The bars of the first line and where its first one ends.
+    let line = |harness: &Harness<'static, GuitarScoreApp>| {
+        let layout = harness.state().document().unwrap().shown_layout().unwrap();
+        let places = &layout.places.measures;
+        let on_first = places.iter().filter(|place| place.system == 0).count();
+        (on_first, places.first().unwrap().right)
+    };
+    let views = [
+        ScoreView::PageVertical,
+        ScoreView::ScreenVertical,
+        ScoreView::ScreenHorizontal,
+    ];
+    let shown = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        views.map(|view| {
+            harness.state_mut().view_mut().score_view = view;
+            harness.run();
+            harness.run();
+            line(harness)
+        })
+    };
+    assert_eq!(harness.state().settings().note_spacing, "normal");
+    let usual = shown(&mut harness);
+    let undo = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        document.editor().undo_depth()
+    };
+    let before = undo(&harness);
+    harness.state_mut().open_settings();
+    harness.run();
+    harness.get_by_label("Page layout").click();
+    harness.run();
+    harness.get_by_label("Spacing and font").click();
+    harness.run();
+    harness.get_by_label("Note spacing slider").scroll_to_me();
+    harness.run();
+    harness.run();
+    let choose = |harness: &mut Harness<'static, GuitarScoreApp>, part: f32| {
+        let slider = harness.get_by_label("Note spacing slider").rect();
+        let at = slider.lerp_inside(egui::vec2(part, 0.5));
+        harness.hover_at(at);
+        harness.run();
+        harness.drag_at(at);
+        harness.run();
+        harness.drop_at(at);
+        harness.run();
+    };
+    choose(&mut harness, 0.98);
+    assert_eq!(harness.state().settings().note_spacing, "very-wide");
+    harness.get_by_label("Very wide");
+    harness.snapshot("settings_note_spacing");
+    let wide = shown(&mut harness);
+    choose(&mut harness, 0.02);
+    assert_eq!(harness.state().settings().note_spacing, "extremely-dense");
+    let dense = shown(&mut harness);
+    for (view, (usual, (dense, wide))) in
+        views.iter().zip(usual.iter().zip(dense.iter().zip(&wide)))
+    {
+        assert!(
+            wide.0 < dense.0 || wide.1 > dense.1,
+            "{view:?}: {dense:?} {usual:?} {wide:?}"
+        );
+    }
+    assert_eq!(undo(&harness), before, "nothing in the song changed");
+    harness.get_by_label("Close Settings").click();
+    harness.run();
+    assert_eq!(harness.state().settings().note_spacing, "extremely-dense");
 }

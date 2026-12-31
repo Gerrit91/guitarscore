@@ -66,6 +66,13 @@ hand don't.
 **Settings › Page layout** has the paper, bar numbers, header and footer, tablature stems and
 **Chords at the top of the score**. They are saved with the song.
 
+**Spacing and font** there is yours and applies to every song:
+
+| Setting | Effect |
+|---|---|
+| **Note spacing** | How much room the notes get, in seven steps. Lines with a fixed number of bars stay as they are |
+| **Music font** | How the notation looks |
+
 Header and footer fill in `%TITLE%`, `%ARTIST%`, `%PAGE%` and `%PAGES%`.
 
 ## Print

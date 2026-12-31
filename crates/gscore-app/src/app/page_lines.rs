@@ -2,7 +2,7 @@
 //! switch, its text, where it stands, its size and bold. The score and the preview follow
 //! while a text is typed.
 
-use egui::{RichText, Ui, vec2};
+use egui::{Ui, vec2};
 use gscore_edit::Command;
 use gscore_model::{PAGE_LINE_SIZES, PageAlign, PageLine, PageLineKind, Song};
 
@@ -118,7 +118,6 @@ impl PageLines {
         if self.lines.is_empty() {
             return;
         }
-        ui.label(RichText::new("Header and footer").strong());
         for draft in &mut self.lines {
             row(ui, draft);
         }

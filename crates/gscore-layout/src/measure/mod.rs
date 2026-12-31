@@ -34,6 +34,7 @@ use crate::draw::{ColorToken, DrawOp, Point};
 use crate::error::LayoutError;
 use crate::glyph::Glyph;
 use crate::notation::{self, BeamPlan, KeySigLayout, Notation, NotationItem};
+use crate::options::{NoteSpacing, Spacing};
 use crate::ornaments::{self, ColumnMarks, Fret};
 
 use columns::{as_f64, beat_length, beat_starts, column_items};
@@ -67,6 +68,8 @@ pub(crate) struct BarContext {
     /// Where the tab writes the rhythm of voices 1 to 4; a voice the staff never uses is
     /// hidden.
     pub(crate) tab_voices: [TabRhythm; 4],
+    /// How much room its notes get.
+    pub(crate) spacing: NoteSpacing,
 }
 
 /// Space before and after a time signature.
@@ -195,6 +198,8 @@ pub(crate) struct MeasureLayout {
     end: Duration,
     /// Guitar Pro's design mode: the bar's width scale (1 at its natural width).
     scale: f32,
+    /// How much room its notes get.
+    note_spacing: NoteSpacing,
     /// Guitar Pro's design mode: room after the last column, in staff spaces. Lined up
     /// across tracks, another track's column moved after this one's last moves the barline
     /// (0 on its own; set by [`align`]).
@@ -500,7 +505,9 @@ impl MeasureLayout {
             ref beam_groups,
             dynamics_of,
             tab_voices,
+            spacing: note_spacing,
         } = bar;
+        let spacing = ctx.options.spacing.with(note_spacing);
         // The staff's items and key signature are laid out in this measure's clef.
         let local;
         let ctx = match ctx.notation {
@@ -650,7 +657,7 @@ impl MeasureLayout {
                 .iter()
                 .filter(|(voice, _)| written(*voice))
                 .find_map(|(_, beat)| beat.dynamic());
-            columns.push((data, ctx.options.spacing.after(length), dynamic));
+            columns.push((data, spacing.after(length), dynamic));
             onsets.push(*onset);
         }
         if columns.is_empty() {
@@ -673,7 +680,7 @@ impl MeasureLayout {
                     text: None,
                     spacing: None,
                 },
-                ctx.options.spacing.after(as_f64(starts.end)),
+                spacing.after(as_f64(starts.end)),
                 None,
             ));
             onsets.push(Duration::new(0, 1)?);
@@ -867,7 +874,8 @@ impl MeasureLayout {
                 // columns (never below the room its notes need), keeping its lead and
                 // signatures as they are.
                 let room = room.max(0.0);
-                let natural = (space.max(room) * scale).max(room);
+                let wanted = space.max(room * Spacing::beyond_need(note_spacing));
+                let natural = (wanted * scale).max(room);
                 let (left, right) = extents.get(i).map_or((0.0, 0.0), |own| (own.1, own.2));
                 Column {
                     readable: match readable.get(i) {
@@ -934,6 +942,7 @@ impl MeasureLayout {
             columns,
             end: starts.end,
             scale,
+            note_spacing,
             tail_spacing: 0.0,
             rest_run: RestRun::None,
             rhythm_depth: 0.0,

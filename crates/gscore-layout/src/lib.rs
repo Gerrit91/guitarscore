@@ -72,7 +72,7 @@ pub use header::HeaderText;
 pub use metrics::{EngravingDefaults, GlyphBox, MusicFont, TextMetrics};
 pub use movable::{MarkEnd, MarkTag, MovableMark};
 pub use music_font::MusicFontChoice;
-pub use options::{EmptyStaves, LayoutOptions, Spacing};
+pub use options::{EmptyStaves, LayoutOptions, NoteSpacing, Spacing};
 pub use pdf::{PdfFonts, to_pdf, to_pdf_sheets};
 pub use place::{BeatPlace, Hit, MeasurePlace, Places, SystemPlace};
 pub use png::{PNG_DPI, page_to_png};

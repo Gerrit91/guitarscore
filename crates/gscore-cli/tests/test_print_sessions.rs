@@ -15,7 +15,8 @@ use std::collections::BTreeMap;
 
 use gscore_edit::TabEditor;
 use gscore_layout::{
-    ColorToken, DrawOp, EmptyStaves, Fonts, Layout, LayoutOptions, PdfFonts, Point, Theme,
+    ColorToken, DrawOp, EmptyStaves, Fonts, Layout, LayoutOptions, NoteSpacing, PdfFonts, Point,
+    Theme,
 };
 use gscore_model::{Song, TrackIndex};
 
@@ -181,9 +182,11 @@ fn wrong_pages(layout: &Layout, bars: usize, fonts: &Fonts) -> Option<String> {
 
 /// The ways a song is printed: each track alone, and all of them.
 fn prints(song: &Song) -> Vec<(String, Vec<TrackIndex>, LayoutOptions)> {
-    let options = LayoutOptions::default()
-        .with_page_setup(&song.page_setup())
-        .on_pages();
+    let options = LayoutOptions {
+        note_spacing: NoteSpacing::Normal,
+        ..LayoutOptions::default()
+    };
+    let options = options.with_page_setup(&song.page_setup()).on_pages();
     let tracks: Vec<TrackIndex> = (0..song.tracks().len()).map(TrackIndex::new).collect();
     let mut prints: Vec<_> = tracks
         .iter()

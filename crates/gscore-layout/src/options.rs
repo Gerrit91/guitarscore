@@ -103,6 +103,9 @@ pub struct LayoutOptions {
     /// Whose rules the lines follow when the song has any ([`gscore_model::LineRules`]). `None`:
     /// those of the one track laid out, or the song's when there are several.
     pub line_scope: Option<LineScope>,
+    /// How much room the notes get. On paper, lines with a number of bars keep the plain room:
+    /// they are filled anyway.
+    pub note_spacing: NoteSpacing,
     /// The times of the beats with a timer (see [`LayoutOptions::with_timers`]).
     pub timers: Timers,
 }
@@ -132,6 +135,69 @@ pub enum EmptyStaves {
     /// An empty track is left out, but never the primary track (the cursor's, which an
     /// editor must still reach).
     HiddenButPrimary,
+}
+
+/// How much room the notes get, in seven steps: a matter of taste, so the reader's choice and
+/// not the song's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum NoteSpacing {
+    ExtremelyDense,
+    VeryDense,
+    Dense,
+    SlightlyDense,
+    #[default]
+    Normal,
+    Wide,
+    VeryWide,
+}
+
+impl NoteSpacing {
+    /// Every step, from the densest.
+    pub const ALL: [NoteSpacing; 7] = [
+        NoteSpacing::ExtremelyDense,
+        NoteSpacing::VeryDense,
+        NoteSpacing::Dense,
+        NoteSpacing::SlightlyDense,
+        NoteSpacing::Normal,
+        NoteSpacing::Wide,
+        NoteSpacing::VeryWide,
+    ];
+
+    /// The room [`Spacing`] gives, neither more nor less: that of lines that are filled anyway,
+    /// and of the bars shown on their own.
+    pub const PLAIN: NoteSpacing = NoteSpacing::Dense;
+
+    /// Its name in the interface.
+    pub fn name(self) -> &'static str {
+        match self {
+            NoteSpacing::ExtremelyDense => "Extremely dense",
+            NoteSpacing::VeryDense => "Very dense",
+            NoteSpacing::Dense => "Dense",
+            NoteSpacing::SlightlyDense => "Slightly dense",
+            NoteSpacing::Normal => "Normal",
+            NoteSpacing::Wide => "Wide",
+            NoteSpacing::VeryWide => "Very wide",
+        }
+    }
+
+    /// Its name in a settings file.
+    pub fn id(self) -> &'static str {
+        match self {
+            NoteSpacing::ExtremelyDense => "extremely-dense",
+            NoteSpacing::VeryDense => "very-dense",
+            NoteSpacing::Dense => "dense",
+            NoteSpacing::SlightlyDense => "slightly-dense",
+            NoteSpacing::Normal => "normal",
+            NoteSpacing::Wide => "wide",
+            NoteSpacing::VeryWide => "very-wide",
+        }
+    }
+
+    /// The step called `id`; the normal one for a name this build does not know.
+    pub fn from_id(id: &str) -> Self {
+        let mut known = NoteSpacing::ALL.into_iter();
+        known.find(|step| step.id() == id).unwrap_or_default()
+    }
 }
 
 /// How much horizontal space a beat gets, depending on how long it lasts.
@@ -255,6 +321,8 @@ impl LayoutOptions {
             // Each bar's context names the voice, so the bars of the voices seen are kept.
             dynamics_of: None,
             line_scope: None,
+            // Each bar's context has its own.
+            note_spacing: NoteSpacing::PLAIN,
             ..self.clone()
         }
     }
@@ -325,6 +393,7 @@ impl Default for LayoutOptions {
             mark_voices: false,
             dynamics_of: None,
             line_scope: None,
+            note_spacing: NoteSpacing::PLAIN,
             timers: Timers::default(),
         }
     }
@@ -344,6 +413,37 @@ impl Default for Spacing {
 }
 
 impl Spacing {
+    /// This spacing with more or less room, fast notes gaining the most: they stand closest.
+    pub(crate) fn with(self, notes: NoteSpacing) -> Self {
+        let flatter = |by: f32| 1.0 + (self.halving_ratio - 1.0) * by;
+        let (room, halving_ratio) = match notes {
+            NoteSpacing::ExtremelyDense => (0.45, self.halving_ratio),
+            NoteSpacing::VeryDense => (0.7, self.halving_ratio),
+            NoteSpacing::Dense => return self,
+            NoteSpacing::SlightlyDense => (1.2, flatter(0.85)),
+            NoteSpacing::Normal => (1.45, flatter(0.7)),
+            NoteSpacing::Wide => (1.8, flatter(0.6)),
+            NoteSpacing::VeryWide => (2.3, flatter(0.5)),
+        };
+        Spacing {
+            quarter: self.quarter * room,
+            halving_ratio,
+            min_space: self.min_space * room,
+            ..self
+        }
+    }
+
+    /// How much more than they need notes get that need more than their length gives them.
+    pub(crate) fn beyond_need(notes: NoteSpacing) -> f32 {
+        match notes {
+            NoteSpacing::ExtremelyDense | NoteSpacing::VeryDense | NoteSpacing::Dense => 1.0,
+            NoteSpacing::SlightlyDense => 1.2,
+            NoteSpacing::Normal => 1.45,
+            NoteSpacing::Wide => 1.8,
+            NoteSpacing::VeryWide => 2.3,
+        }
+    }
+
     /// The space after a beat that lasts `length` whole notes.
     pub fn after(&self, length: f64) -> f32 {
         if !(length.is_finite() && length > 0.0) {

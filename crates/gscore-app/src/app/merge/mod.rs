@@ -199,6 +199,8 @@ pub(super) struct MergeTab {
     /// The first page of mine's and theirs' track for the conflict shown (a line layout
     /// conflict), made when first shown.
     page_layouts: std::cell::RefCell<Option<(usize, PageLayouts)>>,
+    /// How much room the notes get on those pages, as in the score.
+    note_spacing: gscore_layout::NoteSpacing,
     /// Base to mine and base to theirs, for what each side changed in a bar.
     side_diffs: std::cell::OnceCell<(gscore_model::SongDiff, gscore_model::SongDiff)>,
     /// Theirs to mine, for two versions without an original.
@@ -261,6 +263,7 @@ impl MergeTab {
             sound_states: std::cell::OnceCell::new(),
             sound_diffs: std::cell::OnceCell::new(),
             page_layouts: std::cell::RefCell::new(None),
+            note_spacing: gscore_layout::NoteSpacing::Normal,
         };
         merge.refresh_auto(&loaded.song);
         let first = merge.table_rows().first().copied().unwrap_or(0);
@@ -531,6 +534,10 @@ impl MergeTab {
                     .with_page_setup(&song.page_setup())
                     .on_pages()
                     .with_timers(gscore_play::timers(song));
+                let options = gscore_layout::LayoutOptions {
+                    note_spacing: self.note_spacing,
+                    ..options
+                };
                 if let Some(track) = track {
                     gscore_layout::LayoutCache::default()
                         .layout(song, TrackIndex::new(track), &options, fonts)
@@ -677,6 +684,14 @@ impl MergeTab {
     /// The shown conflict's preview is laid out again (staves or the result changed).
     pub(super) fn clear_preview(&mut self) {
         self.preview = None;
+    }
+
+    /// The pages shown give the notes as much room as the score does.
+    pub(super) fn follow_note_spacing(&mut self, spacing: gscore_layout::NoteSpacing) {
+        if self.note_spacing != spacing {
+            self.note_spacing = spacing;
+            *self.page_layouts.borrow_mut() = None;
+        }
     }
 
     #[allow(clippy::type_complexity)]
@@ -1065,6 +1080,7 @@ impl GuitarScoreApp {
             let Some(merge) = tab.merge.as_deref_mut() else {
                 return;
             };
+            merge.follow_note_spacing(self.view.note_spacing);
             let document = &mut tab.document;
             let mut actions: Vec<MergeAction> = Vec::new();
 
