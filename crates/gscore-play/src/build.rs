@@ -220,7 +220,7 @@ pub(crate) fn collect(
 ) -> Result<Collected, ModelError> {
     let mut tracks = Vec::with_capacity(selected.len());
     let mut notes: Vec<Sounding> = Vec::new();
-    let tempos = song.measure_tempos();
+    let tempo = crate::tempo::TempoMap::of_song(song, measures);
     let mut skipped_notes = 0_usize;
     // The engine keys of the lane 0s are the song's track indices; further lanes take the
     // free keys after them.
@@ -379,15 +379,8 @@ pub(crate) fn collect(
                             .filter(|grace| grace.hammer)
                             .map(|grace| grace.string)
                             .collect();
-                        let (grace_notes, delays) = graces::place(
-                            &graces,
-                            start,
-                            tempos
-                                .get(span.measure.get())
-                                .copied()
-                                .unwrap_or_else(|| song.tempo()),
-                            number,
-                        );
+                        let (grace_notes, delays) =
+                            graces::place(&graces, start, tempo.bpm_at(span.start), number);
                         notes.extend(grace_notes);
                         let first_note = notes.len();
                         let reached: HashSet<u8> = hammering

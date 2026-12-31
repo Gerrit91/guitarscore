@@ -63,7 +63,7 @@ fn midi(value: f64) -> u8 {
 
 /// Where the volume and pan of `track` change while `measures` are played, by its own
 /// changes and the master's. After a repeat or a jump they follow the same rule as the
-/// track's sound (see [`Line::held`]).
+/// tempo (see [`Line::held`]).
 pub(crate) fn mix_changes(
     song: &Song,
     track: TrackIndex,
@@ -330,87 +330,101 @@ mod tests {
         .collect()
     }
 
-    /// Bars 1 to 5: bar 2 is a first ending and bar 3 a second one.
+    /// Bars 1 to 6: an intro, a repeated riff, bar 3 as its first ending and bar 4 as its
+    /// second. Each of `points` is a change of the volume and of the tempo.
     fn with_endings(points: &[(usize, f32, u8, bool)]) -> Song {
-        let mut song = gscore_model::testing::song(&[&[64]], 5).unwrap();
+        let mut song = gscore_model::testing::song(&[&[64]], 6).unwrap();
         let track = TrackIndex::new(0);
         let _ = song.set_track_volume(track, 50).unwrap();
-        let repeat = |start, end, endings| gscore_model::Repeat {
-            start,
-            end_repeats: end,
-            endings,
-        };
-        for (bar, repeat) in [
-            (0, repeat(true, None, 0)),
-            (1, repeat(false, Some(1), 0b1)),
-            (2, repeat(false, None, 0b10)),
+        let _ = song.set_tempo(50).unwrap();
+        for (bar, start, end_repeats, endings) in [
+            (1, true, None, 0),
+            (2, false, Some(1), 0b1),
+            (3, false, None, 0b10),
         ] {
+            let repeat = gscore_model::Repeat {
+                start,
+                end_repeats,
+                endings,
+            };
             let _ = song.set_repeat(MeasureIndex::new(bar), repeat).unwrap();
         }
         for &(bar, position, value, gradual) in points {
+            let bar = MeasureIndex::new(bar - 1);
             let point = MixPoint {
                 position,
                 target: MixTarget::Volume,
                 value,
                 gradual,
             };
+            let _ = song.set_mix_point(track, bar, point).unwrap();
             let _ = song
-                .set_mix_point(track, MeasureIndex::new(bar - 1), point)
+                .set_tempo_point(bar, position, value.into(), gradual)
                 .unwrap();
         }
         song
     }
 
+    /// The [`volumes`] of the song with `points`, after a check that the tempo is the same.
+    fn heard(points: &[(usize, f32, u8, bool)]) -> Vec<(usize, u8, u8)> {
+        let song = with_endings(points);
+        let volumes = volumes(&song);
+        let sequence = Sequence::new(&song, None).unwrap();
+        let bars = sequence.measures.iter();
+        let tempos: Vec<_> = bars
+            .map(|span| {
+                let at = |beats| sequence.tempo.bpm_at(span.start + beats * u64::from(PPQ));
+                (span.measure.get() + 1, at(0) as u8, at(2) as u8)
+            })
+            .collect();
+        assert_eq!(tempos, volumes, "the tempo and the volume follow one rule");
+        volumes
+    }
+
     #[test]
-    fn a_second_ending_does_not_get_the_volume_of_a_solo_in_the_first() {
-        let song = with_endings(&[(2, 0.0, 90, false), (5, 0.0, 70, false)]);
-        let heard = volumes(&song);
+    fn a_repeat_brings_no_earlier_value_back() {
         assert_eq!(
-            heard,
+            heard(&[(3, 0.0, 90, false), (6, 0.0, 70, false)]),
             [
                 (1, 50, 50),
+                (2, 50, 50),
+                (3, 90, 90),
                 (2, 90, 90),
-                (1, 50, 50),
-                (3, 50, 50),
-                (4, 50, 50),
-                (5, 70, 70)
+                (4, 90, 90),
+                (5, 90, 90),
+                (6, 70, 70)
             ]
         );
     }
 
     #[test]
-    fn a_change_in_the_second_ending_starts_where_it_is_written() {
-        let song = with_endings(&[(2, 0.0, 90, false), (3, 0.5, 30, false)]);
-        let heard = volumes(&song);
-        assert_eq!(heard[3..], [(3, 50, 30), (4, 30, 30), (5, 30, 30)]);
-    }
-
-    #[test]
-    fn a_gradual_change_over_a_jump_is_heard_as_written() {
-        // From 100 in bar 2 down to 20 where bar 4 starts.
-        let song = with_endings(&[(2, 0.0, 100, true), (4, 0.0, 20, false)]);
-        let heard = volumes(&song);
-        assert_eq!(heard[1], (2, 100, 80));
+    fn a_change_that_is_jumped_over_is_not_heard_after_it() {
+        // The riff ends at 30, both times; the first ending's 90 is skipped the second time.
+        let heard = heard(&[(2, 0.5, 30, false), (3, 0.0, 90, false)]);
         assert_eq!(
-            heard[2..],
-            [(1, 50, 50), (3, 60, 40), (4, 20, 20), (5, 20, 20)]
+            heard[2..5],
+            [(3, 90, 90), (2, 90, 30), (4, 30, 30)],
+            "{heard:?}"
         );
     }
 
     #[test]
-    fn a_bar_played_again_starts_as_it_did_the_first_time() {
-        // Bars 3 and 4 are repeated: bar 3 was first reached past the first ending.
-        let mut song = with_endings(&[(2, 0.0, 90, false), (4, 0.5, 30, false)]);
-        for (bar, start, end) in [(2, true, None), (3, false, Some(1))] {
-            let repeat = gscore_model::Repeat {
-                start,
-                end_repeats: end,
-                endings: 0,
-            };
-            let _ = song.set_repeat(MeasureIndex::new(bar), repeat).unwrap();
-        }
+    fn a_gradual_change_over_a_jump_is_heard_as_written() {
+        // From 100 in bar 3 down to 20 where bar 5 starts.
+        let heard = heard(&[(3, 0.0, 100, true), (5, 0.0, 20, false)]);
+        assert_eq!(heard[2], (3, 100, 80));
+        assert_eq!(heard[4..], [(4, 60, 40), (5, 20, 20), (6, 20, 20)]);
+    }
+
+    #[test]
+    fn the_first_bar_has_the_songs_own_value_again() {
+        let mut song = with_endings(&[(3, 0.0, 90, false)]);
+        let riff = MeasureIndex::new(1);
+        let _ = song.set_repeat(riff, Default::default()).unwrap();
+        // The repeat goes back to the start now.
         let heard = volumes(&song);
-        let again: Vec<_> = heard.iter().filter(|(bar, ..)| *bar == 3).collect();
-        assert_eq!(again, [&(3, 50, 50); 2], "{heard:?}");
+        assert_eq!(heard[2..4], [(3, 90, 90), (1, 50, 50)], "{heard:?}");
+        let sequence = Sequence::new(&song, None).unwrap();
+        assert_eq!(sequence.tempo.bpm_at(sequence.measures[3].start), 50);
     }
 }

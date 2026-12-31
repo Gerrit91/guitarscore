@@ -1,10 +1,6 @@
 //! A value that changes along the written song, at once or gradually: a track's volume or
 //! pan, the tempo.
 
-use std::collections::BTreeMap;
-
-use gscore_model::MeasureIndex;
-
 use crate::sequence::MeasureSpan;
 use crate::tempo::PPQ;
 
@@ -55,34 +51,30 @@ impl Line {
     }
 
     /// What each of the played `measures` starts with where that is not what is written
-    /// there: in force up to the first point in the bars from there on. A repeat or a jump
-    /// back plays a bar as it was the first time; a jump forward goes on with what is
-    /// playing, so a second ending does not get the value of a solo in the first one. A
-    /// gradual change that goes over the bar is heard as written. `bars` are the written
-    /// bars' first ticks and lengths.
+    /// there: in force up to the first point in the bars from there on. The latest change
+    /// played holds until the next one: a repeat or a jump brings no earlier value back, and
+    /// a change in a bar that is jumped over is not heard after it. Only the song's first bar
+    /// has the song's own value again, and a gradual change that goes over the bar is heard
+    /// as written. `bars` are the written bars' first ticks and lengths.
     pub(crate) fn held(&self, measures: &[MeasureSpan], bars: &[(u64, u64)]) -> Vec<Option<f64>> {
-        let mut began: BTreeMap<MeasureIndex, Option<f64>> = BTreeMap::new();
         // The bar before, what it started with, and its first and last tick.
-        let mut before: Option<(MeasureIndex, Option<f64>, u64, u64)> = None;
+        let mut before: Option<(usize, Option<f64>, u64, u64)> = None;
         let mut all = Vec::with_capacity(measures.len());
         for span in measures {
-            let (start, length) = bars.get(span.measure.get()).copied().unwrap_or_default();
+            let bar = span.measure.get();
+            let (start, length) = bars.get(bar).copied().unwrap_or_default();
             let held = before.and_then(|(measure, held, first, last)| {
-                if span.measure <= measure {
-                    return began.get(&span.measure).copied().flatten();
-                }
                 let held = held.filter(|_| !self.has_point(first, last));
-                if span.measure.get() == measure.get().saturating_add(1) {
+                if bar == measure.saturating_add(1) {
                     held
-                } else if self.moves_over(start) {
+                } else if bar == 0 || self.moves_over(start) {
                     None
                 } else {
                     Some(held.unwrap_or_else(|| self.at(last)))
                 }
             });
-            began.entry(span.measure).or_insert(held);
             let last = start.saturating_add(length.saturating_sub(1));
-            before = Some((span.measure, held, start, last));
+            before = Some((bar, held, start, last));
             all.push(held);
         }
         all

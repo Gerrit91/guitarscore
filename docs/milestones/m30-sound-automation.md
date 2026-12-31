@@ -12,7 +12,7 @@ had a milestone number; numbered M30 on 2026-12-15. What was built:
       none, and the volume and pan lanes do it. All sounds of a track share its mixer strip.
 - [ ] The maintainer's check in Guitar Pro 7 that a saved song shows its sounds and switches
       (step 2; one file per fresh Guitar Pro start).
-- [ ] Tempo changes after a repeat, and the checks of volume, pan and tempo (next section).
+- [ ] The checks of volume, pan and tempo (next section).
 
 ## Volume, pan and tempo (added 2026-12-25, maintainer)
 
@@ -35,16 +35,16 @@ exported, compared, merged, shared and saved.
       its bar. GuitarScore keeps any place: the command key while dragging, or typed.
 - [ ] Listening: lanes, the tempo switch, exports.
 - [ ] Volume and pan changes in the score: not drawn; whether and how, to be decided.
-- [x] After a repeat or a jump, a track's **sound** (2026-12-25, `track_sound_plan` in
-      `gscore-play/src/build.rs`) and the **volume and pan**, the master's too (2026-12-31,
-      `Line::held`), follow one rule: a bar that is jumped back to begins with what it had the
-      first time, and a jump forward goes on with what is playing. A gradual change that goes
-      over the bar is heard as written.
-- [ ] The **tempo** after a repeat (`gscore-play/src/tempo.rs`) goes on after a jump back, except
-      in the song's first bar: after a faster first ending the riff stays faster unless its bar
-      has a tempo of its own. Stays so until Guitar Pro 7 is
-      checked: 120 BPM, a repeated riff, 140 in the first ending; is the riff at 120 again?
-- [ ] What Guitar Pro 7 does in these cases, for the sound too.
+- [x] After a repeat or a jump (maintainer, 2026-12-31): the latest change of the **tempo, volume
+      and pan** (the master's too) holds until the next one that is played; a repeat brings no
+      earlier value back (`Line::held` in `gscore-play/src/line.rs`, one rule for all). Only the
+      song's first bar has the song's own values again. A gradual change that goes over the bar is
+      heard as written.
+- [x] A track's **sound** is the exception (2026-12-25, `track_sound_plan` in
+      `gscore-play/src/build.rs`): a bar that is jumped back to begins with the sound it had the
+      first time.
+- [ ] What Guitar Pro 7 does in these cases: 120 BPM, a repeated riff, 140 and another volume and
+      sound in the first ending. Is the riff at 120 again? If it resets, change them together.
 
 ## Settled 2026-12-16 (maintainer)
 
