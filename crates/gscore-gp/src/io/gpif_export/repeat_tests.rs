@@ -320,12 +320,14 @@ fn track_sounds_and_switches_round_trip_through_gpif() {
             path: distortion.to_owned(),
             role: Some("Factory".to_owned()),
             program: Some(27),
+            ..SoundEntry::default()
         },
         SoundEntry {
             name: "Rhythm".to_owned(),
             path: distortion.to_owned(),
             role: Some("Factory".to_owned()),
             program: Some(30),
+            ..SoundEntry::default()
         },
     ];
     song.tracks[0].measures[1].sound_switches = vec![SoundSwitch {
@@ -365,12 +367,14 @@ fn a_guitar_pro_sound_automation_names_its_sound_by_path_and_name() {
             path: path.to_owned(),
             role: Some("Factory".to_owned()),
             program: Some(30),
+            ..SoundEntry::default()
         },
         SoundEntry {
             name: "Rhythm".to_owned(),
             path: path.to_owned(),
             role: Some("Factory".to_owned()),
             program: Some(30),
+            ..SoundEntry::default()
         },
     ];
     assert_eq!(
@@ -432,6 +436,170 @@ fn a_change_to_an_added_sound_round_trips_and_is_found_in_older_saves() {
     assert_eq!(sound_of_automation(&entries, &old), Some(1));
     entries.push(entries[1].clone());
     assert_eq!(sound_of_automation(&entries, &old), None, "either of two");
+}
+
+/// One `<Sound>` as Guitar Pro writes it, with a patch and an effect of its own (`own`).
+fn file_sound(name: &str, label: &str, own: &str) -> String {
+    format!(
+        "<Sound><Name><![CDATA[{name}]]></Name><Label><![CDATA[{label}]]></Label>\
+         <Path>Stringed/Electric Guitars/Distortion Guitar</Path><Role>Factory</Role>\
+         <MIDI><LSB>0</LSB><MSB>0</MSB><Program>30</Program></MIDI>\
+         <RSE><SoundbankPatch>{own}-Patch</SoundbankPatch>\
+         <Pickups><OverloudPosition>2</OverloudPosition><Volumes>1 1</Volumes></Pickups>\
+         <EffectChain><Effect id=\"{own}\"><Parameters>0.51 0.17</Parameters></Effect>\
+         <Effect /></EffectChain></RSE></Sound>"
+    )
+}
+
+/// A song read from a file whose first track has `sounds`.
+fn song_with_sounds(sounds: &[String]) -> Song {
+    let mut song = Song::default();
+    song.read_gp(include_bytes!(
+        "../../../../../testdata/basic/note_lengths.gp"
+    ))
+    .expect("read");
+    song.tracks[0].gpif_sounds = Some(format!("<Sounds>{}</Sounds>", sounds.concat()));
+    song.tracks[0].sound_entries.clear();
+    reread(&song)
+}
+
+/// `song` saved and read again.
+fn reread(song: &Song) -> Song {
+    let mut back = Song::default();
+    back.read_gp(&song.write_gp().expect("written"))
+        .expect("read back");
+    back
+}
+
+/// The first track's `<Sounds>` after a save.
+fn saved_sounds(song: &Song) -> String {
+    let sounds = reread(song).tracks[0].gpif_sounds.clone();
+    sounds.expect("the track has sounds")
+}
+
+fn all_sounds(sounds: &[String]) -> String {
+    format!("<Sounds>{}</Sounds>", sounds.concat())
+}
+
+/// Renaming a sound wrote its `<Sound>` anew: its patch, pickups and effects were lost.
+#[test]
+fn a_renamed_sound_keeps_everything_but_its_name() {
+    use crate::model::SoundSwitch;
+    let clean = file_sound("Clean", "Clean", "A");
+    let mut song = song_with_sounds(&[clean.clone(), file_sound("Rhythm", "My label", "B")]);
+    song.tracks[0].measures[1].sound_switches = vec![SoundSwitch {
+        position: 0.5,
+        sound: 1,
+        value: Some("Stringed/Electric Guitars/Distortion Guitar;Rhythm;Factory".to_owned()),
+    }];
+    song.tracks[0].sound_entries[1].rename("Lead & <b> ]]> é".to_owned());
+
+    // A label of its own stays; the other sound is as it was.
+    let written = "Lead & <b> ]]]]><![CDATA[> é";
+    assert_eq!(
+        saved_sounds(&song),
+        all_sounds(&[clean, file_sound(written, "My label", "B")])
+    );
+    // The change to it says its new name.
+    let xml = song.write_gpif_xml().expect("written");
+    assert!(!xml.contains("Guitar;Rhythm;"), "{xml}");
+    let back = reread(&song);
+    assert_eq!(back.tracks[0].sound_entries, song.tracks[0].sound_entries);
+    let switches = &back.tracks[0].measures[1].sound_switches;
+    assert_eq!(switches.len(), 1);
+    assert_eq!(switches[0].sound, 1);
+    assert_eq!(
+        switches[0].value.as_deref(),
+        Some("Stringed/Electric Guitars/Distortion Guitar;Lead & <b> ]]> é;Factory")
+    );
+
+    // A label that said the old name says the new one; a name taken back is the file's.
+    song.tracks[0].sound_entries[0].rename("Warm".to_owned());
+    song.tracks[0].sound_entries[1].rename("Rhythm".to_owned());
+    assert_eq!(
+        saved_sounds(&song),
+        all_sounds(&[
+            file_sound("Warm", "Warm", "A"),
+            file_sound("Rhythm", "My label", "B")
+        ])
+    );
+}
+
+/// Sounds that differ in nothing but their name keep their own data when one is renamed,
+/// also after a move or a delete, or when they change names with each other.
+#[test]
+fn a_renamed_sound_is_told_from_others_of_the_same_instrument() {
+    let named = |name: &str, own: &str| file_sound(name, name, own);
+    let song = song_with_sounds(&[named("One", "A"), named("Two", "B")]);
+
+    for renamed in 0..2 {
+        let mut song = song.clone();
+        song.tracks[0].sound_entries[renamed].rename("New".to_owned());
+        let mut names = ["One", "Two"];
+        names[renamed] = "New";
+        let expected = all_sounds(&[named(names[0], "A"), named(names[1], "B")]);
+        assert_eq!(saved_sounds(&song), expected);
+        song.tracks[0].sound_entries.reverse();
+        let expected = all_sounds(&[named(names[1], "B"), named(names[0], "A")]);
+        assert_eq!(saved_sounds(&song), expected);
+    }
+
+    let mut swapped = song.clone();
+    let entries = &mut swapped.tracks[0].sound_entries;
+    entries[0].rename("Other".to_owned());
+    entries[1].rename("One".to_owned());
+    entries[0].rename("Two".to_owned());
+    let expected = all_sounds(&[named("Two", "A"), named("One", "B")]);
+    assert_eq!(saved_sounds(&swapped), expected);
+
+    let mut deleted = song;
+    deleted.tracks[0].sound_entries.remove(0);
+    deleted.tracks[0].sound_entries[0].rename("New".to_owned());
+    assert_eq!(saved_sounds(&deleted), all_sounds(&[named("New", "B")]));
+
+    // Two of one name: the place decides.
+    let mut twins = song_with_sounds(&[named("One", "A"), named("One", "B")]);
+    twins.tracks[0].sound_entries[1].rename("New".to_owned());
+    let expected = all_sounds(&[named("One", "A"), named("New", "B")]);
+    assert_eq!(saved_sounds(&twins), expected);
+}
+
+/// A new sound gets nothing of a deleted one with its instrument, nor of a renamed one whose
+/// old name it takes; a renamed sound with another program is written anew.
+#[test]
+fn an_added_sound_does_not_inherit_a_deleted_or_renamed_ones_data() {
+    use crate::model::SoundEntry;
+    let named = |name: &str, own: &str| file_sound(name, name, own);
+    let song = song_with_sounds(&[named("One", "A"), named("Two", "B")]);
+    let added = |name: &str| SoundEntry {
+        name: name.to_owned(),
+        ..song.tracks[0].sound_entries[1].clone()
+    };
+
+    let mut replaced = song.clone();
+    replaced.tracks[0].sound_entries[1] = added("Lead");
+    let sounds = saved_sounds(&replaced);
+    assert!(sounds.contains(&named("One", "A")), "{sounds}");
+    assert!(sounds.contains("<![CDATA[Lead]]>"), "{sounds}");
+    assert!(!sounds.contains("B-Patch"), "{sounds}");
+    // Nor when it is renamed itself.
+    replaced.tracks[0].sound_entries[1].rename("Solo".to_owned());
+    assert!(!saved_sounds(&replaced).contains("B-Patch"));
+
+    let mut taken = song.clone();
+    taken.tracks[0].sound_entries[1].rename("New".to_owned());
+    taken.tracks[0].sound_entries.insert(0, added("Two"));
+    let sounds = saved_sounds(&taken);
+    let kept = [named("One", "A"), named("New", "B")].concat();
+    assert!(sounds.ends_with(&format!("{kept}</Sounds>")), "{sounds}");
+    assert_eq!(sounds.matches("B-Patch").count(), 1, "{sounds}");
+
+    let mut reprogrammed = song.clone();
+    reprogrammed.tracks[0].sound_entries[1].rename("New".to_owned());
+    reprogrammed.tracks[0].sound_entries[1].program = Some(27);
+    let sounds = saved_sounds(&reprogrammed);
+    assert!(sounds.contains("<![CDATA[New]]>"), "{sounds}");
+    assert!(!sounds.contains("B-Patch"), "{sounds}");
 }
 
 /// The page header and footer templates, the words-and-music credit, Guitar Pro 8's audio

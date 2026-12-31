@@ -17,12 +17,14 @@ fn a_sound_switch_written_as_a_mix_table_change_reads_back() {
             path: String::new(),
             role: None,
             program: Some(27),
+            ..SoundEntry::default()
         },
         SoundEntry {
             name: "Distorted".to_owned(),
             path: String::new(),
             role: None,
             program: Some(30),
+            ..SoundEntry::default()
         },
     ];
     song.tracks[0].measures[0].sound_switches = vec![SoundSwitch {

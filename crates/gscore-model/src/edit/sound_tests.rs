@@ -428,3 +428,35 @@ fn a_deleted_sound_leaves_no_change_without_effect() {
         assert!(points(&song).iter().all(|p| (p.0, p.1) == (0, 0.0)));
     }
 }
+
+/// Renaming a sound lost what Guitar Pro keeps for it (patch, pickups, effect chain).
+#[test]
+fn renaming_a_sound_keeps_its_guitar_pro_data_in_a_save() {
+    let mut inner = gscore_gp::Song::default();
+    inner
+        .read_gp(include_bytes!("../../../../testdata/basic/staff.gp"))
+        .expect("read");
+    let mut song = from_gp(inner).expect("a song");
+    let saved = |song: &crate::Song| {
+        let mut back = gscore_gp::Song::default();
+        back.read_gp(&song.inner().write_gp().expect("written"))
+            .expect("read back");
+        back.tracks[0].gpif_sounds.clone().expect("its sounds")
+    };
+    let before = saved(&song);
+    assert!(before.contains("<![CDATA[Blues]]>") && before.contains("<EffectChain>"));
+
+    let first = song
+        .rename_track_sound(TrackIndex::new(0), 0, "Crunch")
+        .expect("renamed");
+    let second = song
+        .rename_track_sound(TrackIndex::new(0), 0, "Lead")
+        .expect("renamed again");
+    assert_eq!(
+        saved(&song),
+        before.replace("<![CDATA[Blues]]>", "<![CDATA[Lead]]>")
+    );
+    song.revert(&second).expect("undone");
+    song.revert(&first).expect("undone");
+    assert_eq!(saved(&song), before);
+}

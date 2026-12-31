@@ -768,6 +768,7 @@ impl SongGpifOps for Song {
                             .map(|role| role.trim().to_owned())
                             .filter(|role| !role.is_empty()),
                         program: sound.midi.as_ref().and_then(|midi| midi.program),
+                        renamed_from: None,
                     })
                     .collect();
             }

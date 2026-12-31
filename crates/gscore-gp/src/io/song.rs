@@ -526,6 +526,7 @@ pub(crate) fn change_programs(
             path: String::new(),
             role: None,
             program: Some(i32::from(program)),
+            renamed_from: None,
         });
     }
     for (measure_index, position, program) in changes {
@@ -540,6 +541,7 @@ pub(crate) fn change_programs(
                     path: String::new(),
                     role: None,
                     program: Some(program),
+                    renamed_from: None,
                 });
                 track.sound_entries.len().saturating_sub(1)
             });
