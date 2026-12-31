@@ -280,17 +280,13 @@ impl GuitarScoreApp {
 /// The row that switches between the reference tone and listening, with the space under it.
 fn modes(ui: &mut egui::Ui, tuner: &mut TunerState) {
     ui.horizontal(|ui| {
-        if ui
-            .selectable_label(tuner.listen.is_none(), "Play a tone")
-            .clicked()
-        {
+        let tokens = style::tokens(ui);
+        let tone = style::choice_button(tuner.listen.is_none(), "Play a tone", tokens);
+        let listen = style::choice_button(tuner.listen.is_some(), "Listen", tokens);
+        if ui.add(tone).clicked() {
             tuner.listen = None;
         }
-        if ui
-            .selectable_label(tuner.listen.is_some(), "Listen")
-            .clicked()
-            && tuner.listen.is_none()
-        {
+        if ui.add(listen).clicked() && tuner.listen.is_none() {
             tuner.tone = Tone::default();
             tuner.listen = Some(listen::Listening::default());
         }

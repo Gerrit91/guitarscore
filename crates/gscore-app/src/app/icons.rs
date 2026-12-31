@@ -371,14 +371,17 @@ pub(crate) fn tiny_button(
     } else {
         ui.visuals().weak_text_color()
     };
-    // Drawn, not typed: the font's "+" and "−" sit at different heights and widths, so
-    // the pair would not line up. Both arms are 7 pixels long, through one pixel centre.
-    let painter = ui.painter();
+    paint_sign(ui.painter(), rect.center(), plus, 3.0, color);
+    response.on_hover_text(tip)
+}
+
+/// A "+" or a "−". Drawn, not typed: the font's sit at different heights and widths, so a pair
+/// would not line up. Both arms go `arm` points either way from one pixel's center.
+fn paint_sign(painter: &Painter, center: Pos2, plus: bool, arm: f32, color: Color32) {
     let center = pos2(
-        painter.round_to_pixel_center(rect.center().x),
-        painter.round_to_pixel_center(rect.center().y),
+        painter.round_to_pixel_center(center.x),
+        painter.round_to_pixel_center(center.y),
     );
-    let arm = 3.0;
     let stroke = Stroke::new(1.0, color);
     painter.line_segment(
         [
@@ -396,7 +399,70 @@ pub(crate) fn tiny_button(
             stroke,
         );
     }
-    response.on_hover_text(tip)
+}
+
+/// A value in a frame as high as the lists beside it, with its steps in the frame's right end:
+/// a step up over a step down, as in [`step_pair`]. `width` is the whole frame's.
+pub(crate) fn step_field(
+    ui: &mut egui::Ui,
+    value: &str,
+    width: f32,
+    down: (&str, &str, bool),
+    up: (&str, &str, bool),
+) -> (bool, bool) {
+    /// The steps' room.
+    const STEPS: f32 = 18.0;
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let color = ui.visuals().text_color();
+    let galley = ui.painter().layout_no_wrap(value.to_owned(), font, color);
+    let pad = ui.spacing().button_padding;
+    let height = (galley.size().y + 2.0 * pad.y).max(ui.spacing().interact_size.y);
+    // An even number, so that both halves are as high.
+    let height = (height / 2.0).round() * 2.0;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, value));
+    let tokens = crate::app::style::tokens(ui);
+    let round = ui.visuals().widgets.inactive.corner_radius;
+    ui.painter().rect_filled(rect, round, tokens.control);
+    let (field, steps) = rect.split_left_right_at_x(rect.right() - STEPS);
+    let at = pos2(
+        field.left() + pad.x,
+        field.center().y - galley.size().y / 2.0,
+    );
+    ui.painter().galley(at, galley, color);
+    let (upper, lower) = steps.split_top_bottom_at_y(steps.center().y);
+    let corners = |top: bool| egui::CornerRadius {
+        ne: if top { round.ne } else { 0 },
+        se: if top { 0 } else { round.se },
+        ..egui::CornerRadius::ZERO
+    };
+    let step = |half: Rect, plus: bool, (label, tip, enabled): (&str, &str, bool)| {
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let response = ui.interact(half, response.id.with(plus), sense);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+        if enabled && (response.hovered() || response.has_focus()) {
+            ui.painter()
+                .rect_filled(half, corners(plus), tokens.control_hover);
+        }
+        let ink = if enabled {
+            tokens.text
+        } else {
+            tokens.text_weak.gamma_multiply(0.6)
+        };
+        paint_sign(ui.painter(), half.center(), plus, 2.0, ink);
+        response.on_hover_text(tip).clicked()
+    };
+    let up = step(upper, true, up);
+    let down = step(lower, false, down);
+    // Between the value and its steps, over a step's fill.
+    let line = Stroke::new(1.0, tokens.panel);
+    let x = ui.painter().round_to_pixel_center(steps.left());
+    ui.painter().vline(x, rect.y_range(), line);
+    (down, up)
 }
 
 /// The small split pair for stepping a value: one button over the other (a step up over
@@ -2276,4 +2342,54 @@ fn paint_triangle(painter: &Painter, center: Pos2, half: f32, right: bool, color
         color,
         Stroke::NONE,
     ));
+}
+
+#[cfg(test)]
+mod step_field_tests {
+    #![allow(clippy::unwrap_used)]
+    use egui_kittest::{Harness, kittest::Queryable as _};
+
+    /// The field is as high as a list beside it, its steps are two equal halves, and a step at
+    /// its end does nothing.
+    #[test]
+    fn a_stepped_value_lines_up_with_a_list_and_steps_within_its_limits() {
+        let mut harness = Harness::new_ui_state(
+            |ui, value: &mut i32| {
+                crate::app::style::install(ui.ctx());
+                ui.horizontal(|ui| {
+                    let down = ("Fewer", "Fewer", *value > 1);
+                    let up = ("More", "More", *value < 3);
+                    let (down, up) = super::step_field(ui, &value.to_string(), 52.0, down, up);
+                    *value += i32::from(up) - i32::from(down);
+                    let list = egui::ComboBox::from_label("List").selected_text("One");
+                    let _ = list.show_ui(ui, |_| ());
+                });
+            },
+            2,
+        );
+        harness.run();
+        let field = harness.get_by_label("2").rect();
+        let list = harness.get_by_role(egui::Role::ComboBox).rect();
+        assert!(
+            (field.height() - list.height()).abs() <= 1.0,
+            "{field:?} {list:?}"
+        );
+        let (more, fewer) = (
+            harness.get_by_label("More").rect(),
+            harness.get_by_label("Fewer").rect(),
+        );
+        assert!((more.height() - fewer.height()).abs() < 0.01);
+        assert!(field.contains_rect(more) && field.contains_rect(fewer));
+        for (label, value) in [
+            ("More", 3),
+            ("More", 3),
+            ("Fewer", 2),
+            ("Fewer", 1),
+            ("Fewer", 1),
+        ] {
+            harness.get_by_label(label).click();
+            harness.run();
+            assert_eq!(*harness.state(), value, "{label}");
+        }
+    }
 }

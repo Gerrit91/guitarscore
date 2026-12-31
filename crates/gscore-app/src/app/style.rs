@@ -738,6 +738,18 @@ impl egui::Widget for Switch<'_> {
     }
 }
 
+/// The parts of a window's tab, as a row of [`choice_button`]s.
+pub(crate) fn sub_tabs<T: Copy + PartialEq>(ui: &mut egui::Ui, shown: &mut T, parts: &[(T, &str)]) {
+    ui.horizontal_wrapped(|ui| {
+        for (part, name) in parts {
+            let button = choice_button(*shown == *part, name, tokens(ui));
+            if ui.add(button).clicked() {
+                *shown = *part;
+            }
+        }
+    });
+}
+
 /// A button of a row of choices (tabs, Portrait | Landscape): the chosen one in the
 /// selection colour, the others with a control's fill, so every choice reads as a button
 /// (a frameless one has the panel's colour and cannot be seen).

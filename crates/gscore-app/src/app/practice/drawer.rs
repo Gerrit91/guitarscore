@@ -586,7 +586,12 @@ impl GuitarScoreApp {
             ui.label("Click volume");
             let mut percent = (self.playback.metronome_volume() * 100.0).round();
             ui.spacing_mut().slider_width = (ui.available_width() - 60.0).max(60.0);
-            let slider = ui.add(egui::Slider::new(&mut percent, 0.0..=100.0).suffix(" %"));
+            let slider = ui.add(
+                super::super::grid::mixer::volume_slider(&mut percent, 0.0..=100.0)
+                    .show_value(true)
+                    .fixed_decimals(0)
+                    .suffix(" %"),
+            );
             ui.ctx()
                 .accesskit_node_builder(slider.id, |node| node.set_label("Click volume"));
             if slider.changed() {
