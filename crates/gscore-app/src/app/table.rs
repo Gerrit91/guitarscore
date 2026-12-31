@@ -173,6 +173,10 @@ pub(super) fn row(ui: &mut egui::Ui, row: &Row<'_>) -> (Rect, Response) {
         ],
         Stroke::new(1.0, tokens.line.gamma_multiply(0.55)),
     );
+    // An empty hint would show as an empty box.
+    if row.hint.is_empty() {
+        return (rect, response);
+    }
     (rect, response.on_hover_text(row.hint))
 }
 

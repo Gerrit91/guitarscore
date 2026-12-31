@@ -4958,7 +4958,11 @@ fn a_new_track_and_its_properties_have_the_same_fields() {
     harness.get_by_label("Written pitch").click();
     harness.run();
     harness
-        .get_by(|node| node.label().is_some_and(|label| label.contains("trumpet")))
+        .get_by(|node| {
+            // The list has a muted trumpet, too.
+            node.label()
+                .is_some_and(|label| label.contains("trumpet") && label != "Muted trumpet")
+        })
         .click();
     harness.run();
     harness.get_by_label("Create track").click();

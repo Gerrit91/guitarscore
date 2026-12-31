@@ -42,7 +42,7 @@ const GROUPS_WIDTH: f32 = 136.0;
 const LIST_WIDTH: f32 = 176.0;
 const GAP: f32 = 10.0;
 /// The rows the lists show.
-const LIST_ROWS: usize = 11;
+const LIST_ROWS: usize = 17;
 /// About the window's height, to center it.
 const HEIGHT: f32 = 450.0;
 /// The color and the symbol beside the name.
@@ -77,10 +77,15 @@ pub(super) struct TrackWindow {
     performer: String,
     color: TrackColor,
     symbol: InstrumentSymbol,
+    /// Keep a deliberate icon choice when browsing MIDI sounds.
+    symbol_chosen: bool,
     /// How the instrument is written, for a track with pitches.
     written: Option<WrittenPitch>,
     /// Whether the name field has been focused yet.
     focused: bool,
+    /// For how many frames more the lists show the chosen instrument: the first frame of a
+    /// window only measures it.
+    reveal: u8,
     /// Where the window is; `None` until it is centered on its first frame.
     pos: Option<egui::Pos2>,
 }
@@ -220,8 +225,10 @@ impl GuitarScoreApp {
             performer: tab.sound().performer(track).to_owned(),
             color: view.color(),
             symbol,
+            symbol_chosen: view.symbol().is_some(),
             written,
             focused: false,
+            reveal: 2,
             pos: None,
         };
         if let Some(tab) = self.tabs.get_mut(self.active) {
@@ -418,8 +425,10 @@ impl TrackWindow {
             performer: String::new(),
             color,
             symbol: InstrumentSymbol::ElectricGuitar,
+            symbol_chosen: false,
             written: Some(WrittenPitch::GUITAR),
             focused: false,
+            reveal: 2,
             pos: None,
         };
         window.choose_instrument((0, 0));
@@ -483,6 +492,8 @@ impl TrackWindow {
         let place = self.choices.place;
         let mut chosen = None;
         let mut create = false;
+        let reveal = self.reveal > 0;
+        self.reveal = self.reveal.saturating_sub(1);
         let row = |ui: &mut egui::Ui, label, symbol, selected, accessible: &str| {
             let row = table::Row {
                 label,
@@ -505,6 +516,9 @@ impl TrackWindow {
                     let symbol = own.instruments.first().map(|first| first.symbol);
                     let name = format!("Instruments: {}", own.name);
                     let click = row(ui, own.name, symbol, index == group, &name);
+                    if reveal && index == group {
+                        click.scroll_to_me(None);
+                    }
                     if click.clicked() && index != group {
                         self.group = index;
                         // A track of the song stays what it is until an instrument is chosen.
@@ -523,7 +537,10 @@ impl TrackWindow {
                 let own = instruments::GROUPS.get(group);
                 for (index, own) in own.iter().flat_map(|own| own.instruments).enumerate() {
                     let selected = place == Some((group, index));
-                    let click = row(ui, own.name, None, selected, own.name);
+                    let click = row(ui, own.name, Some(own.symbol), selected, own.name);
+                    if reveal && selected {
+                        click.scroll_to_me(Some(Align::Center));
+                    }
                     if click.clicked() {
                         chosen = Some((group, index));
                     }
@@ -609,10 +626,10 @@ impl TrackWindow {
         let picture = egui::Rect::from_center_size(rect.center(), vec2(20.0, 18.0));
         instrument::paint(ui.painter(), picture, self.symbol, tokens.text);
         egui::Popup::menu(&response).show(|ui| {
-            ui.set_width(5.0 * (SYMBOL_CELL.x + 2.0));
             let current = Some(self.symbol);
             if let Some(symbol) = super::track_panel::symbol_grid(ui, current, SYMBOL_CELL) {
                 self.symbol = symbol;
+                self.symbol_chosen = true;
                 ui.close();
             }
         });
@@ -846,12 +863,14 @@ impl TrackWindow {
             reveal_sound: false,
         };
         self.symbol = own.symbol;
+        self.symbol_chosen = false;
         self.written = Some(own.written);
         if let Some(was) = &self.was {
             let before = &was.choices;
             if before.place == Some(place) {
                 choices = before.clone();
                 (self.symbol, self.written) = (was.symbol, was.written);
+                self.symbol_chosen = true;
             } else if let Some(old) = before.place.map(instruments::at) {
                 if old.strings == own.strings {
                     choices.strings.clone_from(&before.strings);
@@ -900,6 +919,12 @@ impl TrackWindow {
             }
             return;
         };
+        if !self.symbol_chosen
+            && new.program != program
+            && let Some(symbol) = choice.symbol()
+        {
+            self.symbol = symbol;
+        }
         new.program = program;
         new.drum_preset = None;
         // Strings are modelled for guitars and basses alone.
@@ -1289,9 +1314,27 @@ fn sound_list(
                         ui.label(RichText::new(name).weak().small());
                     }
                 }
-                let response = ui
-                    .selectable_label(row.selected, &row.label)
-                    .on_hover_text(&row.hint);
+                let response = if let Some(symbol) = row.choice.symbol() {
+                    table::row(
+                        ui,
+                        &table::Row {
+                            label: &row.label,
+                            detail: None,
+                            swatch: None,
+                            symbol: Some(symbol),
+                            selected: row.selected,
+                            draggable: false,
+                            accessible: &row.label,
+                            hint: &row.hint,
+                            reserve_right: 0.0,
+                            check: None,
+                        },
+                    )
+                    .1
+                } else {
+                    ui.selectable_label(row.selected, &row.label)
+                        .on_hover_text(&row.hint)
+                };
                 if row.selected && reveal {
                     response.scroll_to_me(Some(Align::Center));
                 }
@@ -1341,6 +1384,12 @@ mod tests {
         window.choose_instrument(place("Clean guitar"));
         window.choose_sound(PickerChoice::Program(30), &[]);
         assert_eq!(window.name, "Distortion Guitar");
+        assert_eq!(window.symbol, InstrumentSymbol::DistortionGuitar);
+        window.choose_sound(PickerChoice::Program(9), &[]);
+        assert_eq!(window.symbol, InstrumentSymbol::Glockenspiel);
+        window.symbol_chosen = true;
+        window.choose_sound(PickerChoice::Program(11), &[]);
+        assert_eq!(window.symbol, InstrumentSymbol::Glockenspiel);
         window.choices.name_typed = true;
         window.name = "Lead".to_owned();
         window.choose_instrument(place("Violin"));

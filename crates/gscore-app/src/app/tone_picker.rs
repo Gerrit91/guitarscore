@@ -29,6 +29,15 @@ pub(super) enum PickerChoice {
 }
 
 impl PickerChoice {
+    /// Instrument shown for a MIDI row, in the bank this choice belongs to.
+    pub(super) fn symbol(&self) -> Option<gscore_model::InstrumentSymbol> {
+        super::instruments::program_symbol(
+            choice_program(self)?,
+            matches!(self, Self::DrumKit(_)),
+            0,
+        )
+    }
+
     /// A stable id, for scrolling the current choice into view.
     pub(super) fn id(&self) -> String {
         match self {
@@ -398,7 +407,7 @@ fn table_row(
             label: &label,
             detail: None,
             swatch: None,
-            symbol: None,
+            symbol: row.choice.symbol(),
             selected: row.selected,
             draggable: false,
             accessible: &label,

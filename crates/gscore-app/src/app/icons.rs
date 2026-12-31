@@ -4,6 +4,7 @@
 use egui::{Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Vec2, pos2, vec2};
 use gscore_model::InstrumentSymbol;
 
+use super::vector_icon::{self, Part};
 use crate::playback::BeatLight;
 
 /// The icons the app draws.
@@ -17,9 +18,9 @@ pub(crate) enum Icon {
     Stop,
     /// Metronome.
     Metronome,
-    /// Count-in (counting numbers in a box).
+    /// Count-in (two counts above four beats).
     CountIn,
-    /// Loop (two arrows going round a circle).
+    /// Loop (two arrows on a rounded path).
     Loop,
     /// Copy (two overlapping sheets).
     Copy,
@@ -29,7 +30,7 @@ pub(crate) enum Icon {
     Export,
     /// Import from a file (an arrow coming down into a tray).
     Import,
-    /// Back to the start on Stop (a start bar and an arrow turning back to it).
+    /// Back to the start on Stop (a left arrow returning to a start bar).
     ReturnOnStop,
     /// Go to the top of the score (a bar and a left-pointing triangle).
     ToStart,
@@ -735,6 +736,9 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
     let stroke = Stroke::new(1.5, color);
     let center = rect.center();
     let size = rect.width().min(rect.height());
+    // At normal toolbar scale a 16 px mask lands on whole pixels instead of
+    // straddling two pixels with every key and string.
+    let glyph = |name, parts| vector_icon::paint(painter, rect.expand(0.5), name, parts, color);
     match icon {
         Icon::Play => {
             let half = size * 0.45;
@@ -765,40 +769,9 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 color,
             );
         }
-        Icon::Metronome => {
-            paint_metronome(painter, center, size, color);
-        }
-        Icon::CountIn => {
-            // A square keycap with 1 2 over 3 4 (like the 🔢 sign), unlike the metronome
-            // beside it.
-            let frame = Rect::from_center_size(center, vec2(size * 0.92, size * 0.92));
-            painter.rect_stroke(frame, size * 0.14, stroke, egui::StrokeKind::Inside);
-            let font = egui::FontId::proportional(size * 0.36);
-            let dx = size * 0.19;
-            let dy = size * 0.19;
-            for (digit, offset) in [
-                ("1", vec2(-dx, -dy)),
-                ("2", vec2(dx, -dy)),
-                ("3", vec2(-dx, dy)),
-                ("4", vec2(dx, dy)),
-            ] {
-                painter.text(
-                    center + offset,
-                    egui::Align2::CENTER_CENTER,
-                    digit,
-                    font.clone(),
-                    color,
-                );
-            }
-        }
-        Icon::Loop => {
-            // Two arrows chasing each other round a circle (repeat), unlike the single
-            // backwards arrow of Revert.
-            let radius = size * 0.4;
-            let deg = |d: f32| d.to_radians();
-            paint_arc_arrow(painter, center, radius, deg(195.0), deg(325.0), size, color);
-            paint_arc_arrow(painter, center, radius, deg(15.0), deg(145.0), size, color);
-        }
+        Icon::Metronome => glyph("metronome", METRONOME),
+        Icon::CountIn => glyph("count-in", COUNT_IN),
+        Icon::Loop => glyph("loop", LOOP),
         Icon::Copy => {
             // Two sheets, the front one offset down and to the right.
             let sheet = vec2(size * 0.5, size * 0.62);
@@ -852,30 +825,7 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 stroke,
             ));
         }
-        Icon::ReturnOnStop => {
-            // Where playback started, as a bar at the bottom; an arrow comes round from
-            // the left and turns back down towards it (the first design turned a quarter
-            // to the left).
-            let bar_y = center.y + size * 0.36;
-            painter.line_segment(
-                [
-                    pos2(center.x - size * 0.4, bar_y),
-                    pos2(center.x + size * 0.4, bar_y),
-                ],
-                Stroke::new(stroke.width * 1.4, color),
-            );
-            let deg = |d: f32| d.to_radians();
-            let turn = center - vec2(0.0, size * 0.1);
-            paint_arc_arrow(
-                painter,
-                turn,
-                size * 0.3,
-                deg(30.0),
-                deg(-180.0),
-                size,
-                color,
-            );
-        }
+        Icon::ReturnOnStop => glyph("return-on-stop", RETURN),
         Icon::ToStart => {
             let x = rect.left() + size * 0.22;
             painter.line_segment(
@@ -1520,7 +1470,7 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
             // A magnifying glass, the clearest small sign for narrowing a list: drawn from
             // outlines (a ring and a round-ended handle) so its curve stays smooth at the
             // small sizes it is shown at.
-            super::vector_icon::paint(painter, rect, "filter", MAGNIFIER, color);
+            vector_icon::paint(painter, rect, "filter", MAGNIFIER, color);
         }
         Icon::StompBox => {
             // A pedal from the front: a tall rounded box with four corner screws, a meter
@@ -1679,47 +1629,8 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 stroke,
             ));
         }
-        Icon::Fretboard => {
-            // Three strings crossed by three frets, with one note on the middle string.
-            let (half_w, half_h) = (size * 0.44, size * 0.3);
-            for share in [-1.0_f32, 0.0, 1.0] {
-                let y = center.y + half_h * share;
-                painter.line_segment(
-                    [pos2(center.x - half_w, y), pos2(center.x + half_w, y)],
-                    stroke,
-                );
-            }
-            for share in [-1.0_f32, -0.2, 0.6] {
-                let x = center.x + half_w * share;
-                painter.line_segment(
-                    [pos2(x, center.y - half_h), pos2(x, center.y + half_h)],
-                    stroke,
-                );
-            }
-            painter.circle_filled(
-                pos2(center.x + half_w * 0.2, center.y),
-                size * 0.13,
-                stroke.color,
-            );
-        }
-        Icon::PianoKeys => {
-            // Three white keys in a frame, a black key over each gap.
-            let (half_w, half_h) = (size * 0.42, size * 0.36);
-            let frame = Rect::from_center_size(center, vec2(2.0 * half_w, 2.0 * half_h));
-            painter.rect_stroke(frame, 1.5, stroke, egui::StrokeKind::Inside);
-            for share in [-1.0_f32 / 3.0, 1.0 / 3.0] {
-                let x = center.x + half_w * share;
-                painter.line_segment([pos2(x, frame.top()), pos2(x, frame.bottom())], stroke);
-                painter.rect_filled(
-                    Rect::from_min_max(
-                        pos2(x - size * 0.09, frame.top()),
-                        pos2(x + size * 0.09, center.y + half_h * 0.15),
-                    ),
-                    0.0,
-                    stroke.color,
-                );
-            }
-        }
+        Icon::Fretboard => glyph("fretboard", FRETBOARD),
+        Icon::PianoKeys => glyph("piano-keys", KEYS),
         Icon::Samples => {
             // Bars about a middle line, falling off as a struck sound does, in a frame.
             let half = vec2(size * 0.42, size * 0.36);
@@ -1739,24 +1650,7 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 );
             }
         }
-        Icon::DrumMap => {
-            // A drum from the side (its shell between two hoops) and two crossed sticks.
-            let (half_w, half_h) = (size * 0.36, size * 0.2);
-            let shell = Rect::from_center_size(
-                pos2(center.x, center.y + size * 0.16),
-                vec2(2.0 * half_w, 2.0 * half_h),
-            );
-            painter.rect_stroke(shell, 2.0, stroke, egui::StrokeKind::Inside);
-            for (from, to) in [(-0.42_f32, 0.12_f32), (0.42, -0.12)] {
-                painter.line_segment(
-                    [
-                        pos2(center.x + size * from, center.y - size * 0.42),
-                        pos2(center.x + size * to, shell.top()),
-                    ],
-                    stroke,
-                );
-            }
-        }
+        Icon::DrumMap => glyph("drum-map", SNARE),
         Icon::SpeedTrainer => {
             // A line that climbs, dips and climbs again to an arrow at the top right:
             // faster and faster.
@@ -2258,39 +2152,77 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
     }
 }
 
-/// A metronome body with its pendulum, centered on `center` at `size`.
-fn paint_metronome(painter: &Painter, center: Pos2, size: f32, color: Color32) {
-    let stroke = Stroke::new(1.5, color);
-    let bottom = center.y + size * 0.44;
-    let top = center.y - size * 0.44;
-    let half_bottom = size * 0.36;
-    let half_top = size * 0.16;
-    painter.add(Shape::closed_line(
-        vec![
-            pos2(center.x - half_bottom, bottom),
-            pos2(center.x - half_top, top),
-            pos2(center.x + half_top, top),
-            pos2(center.x + half_bottom, bottom),
-        ],
-        stroke,
-    ));
-    // The pendulum leans right from the foot, with a small weight on it.
-    let foot = pos2(center.x, bottom - size * 0.12);
-    let end = pos2(center.x + size * 0.34, top + size * 0.08);
-    painter.line_segment([foot, end], Stroke::new(1.2, color));
-    let weight = foot + (end - foot) * 0.62;
-    painter.circle_filled(weight, size * 0.1, color);
-}
+// Leave a break in the case where the pendulum crosses it.
+const METRONOME: &[Part] = &[
+    Part::Line("M 58 20 L 55 9 L 36 9 L 10 89 L 81 89 L 70 56", 10.0),
+    Part::Line("M 19 70 L 74 70 M 44 69 L 91 13", 10.0),
+    Part::Line("M 66 30 L 77 39", 13.0),
+];
+
+const COUNT_IN: &[Part] = &[
+    Part::Line("M 11 28 L 28 15 L 28 62 M 15 62 L 41 62", 11.0),
+    Part::Line(
+        "M 55 26 C 58 8 90 10 88 29 C 87 40 65 48 55 62 L 90 62",
+        11.0,
+    ),
+    Part::Line(
+        "M 12 85 L 13 85 M 37 85 L 38 85 M 62 85 L 63 85 M 87 85 L 88 85",
+        14.0,
+    ),
+];
+
+const LOOP: &[Part] = &[
+    Part::Line(
+        "M 11 46 C 11 31 18 24 33 24 L 85 24 M 69 8 L 85 24 L 69 40",
+        11.0,
+    ),
+    Part::Line(
+        "M 89 54 C 89 69 82 76 67 76 L 15 76 M 31 60 L 15 76 L 31 92",
+        11.0,
+    ),
+];
+
+const RETURN: &[Part] = &[
+    Part::Line(
+        "M 10 15 L 10 85 M 34 31 L 65 31 C 98 31 98 81 65 81 L 43 81",
+        11.0,
+    ),
+    Part::Line("M 50 14 L 33 31 L 50 48", 11.0),
+];
+
+const FRETBOARD: &[Part] = &[
+    Part::Line("M 8 19 L 92 19 L 92 81 L 8 81 L 8 19 M 8 50 L 92 50", 8.0),
+    Part::Line("M 12 19 L 12 81 M 37 19 L 37 81 M 70 19 L 70 81", 7.0),
+    Part::Line("M 53 49 L 53 51", 21.0),
+];
+
+const KEYS: &[Part] = &[
+    Part::Fill(&[
+        "M 3 21 C 3 15 6 12 12 12 L 88 12 C 94 12 97 15 97 21 L 97 79 C 97 85 94 88 88 88 L 12 88 C 6 88 3 85 3 79 Z",
+        "M 12 21 L 88 21 L 88 79 L 12 79 Z",
+    ]),
+    Part::Fill(&["M 29 18 L 43 18 L 43 55 L 29 55 Z M 57 18 L 71 18 L 71 55 L 57 55 Z"]),
+    Part::Line("M 36 52 L 36 80 M 64 52 L 64 80", 6.0),
+];
+
+const SNARE: &[Part] = &[
+    Part::Line("M 7 11 L 38 33 M 93 11 L 62 33", 11.0),
+    Part::Line(
+        "M 9 48 L 91 48 M 9 88 L 91 88 M 13 48 L 13 88 M 87 48 L 87 88",
+        10.0,
+    ),
+    Part::Line("M 13 48 L 32 88 L 50 48 L 68 88 L 87 48", 7.0),
+];
 
 /// The filter's magnifying glass in a 100 by 100 box: a ring (lens) and its handle.
-const MAGNIFIER: &[super::vector_icon::Part] = &[
-    super::vector_icon::Part::Fill(&[
+const MAGNIFIER: &[Part] = &[
+    Part::Fill(&[
         "M 42 12 C 58.6 12 72 25.4 72 42 C 72 58.6 58.6 72 42 72 C 25.4 72 12 58.6 12 42 \
          C 12 25.4 25.4 12 42 12 Z",
         "M 42 21 C 53.6 21 63 30.4 63 42 C 63 53.6 53.6 63 42 63 C 30.4 63 21 53.6 21 42 \
          C 21 30.4 30.4 21 42 21 Z",
     ]),
-    super::vector_icon::Part::Line("M 64 64 L 86 86", 11.0),
+    Part::Line("M 64 64 L 86 86", 11.0),
 ];
 
 /// An arc around `center` from angle `from` to `to` (radians; increasing is clockwise on

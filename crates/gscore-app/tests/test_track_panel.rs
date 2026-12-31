@@ -4148,6 +4148,34 @@ fn a_new_piano_has_a_grand_staff() {
     assert_eq!(song(&harness).track_count(), 2, "one step");
 }
 
+/// A MIDI sound far down the list becomes a track, and its properties open where it is.
+#[test]
+fn an_exotic_instrument_is_chosen_and_found_again() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    harness.state_mut().open_new_track();
+    harness.run();
+    choose_instrument(&mut harness, "Synth sounds", "Square wave");
+    harness.get_by_label("Sci-fi").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Sci-fi").click();
+    harness.run();
+    harness.get_by_label("Create track").click();
+    harness.run();
+    let track = TrackIndex::new(1);
+    let own = song(&harness);
+    assert_eq!(own.track_sound(track).unwrap().program, 103);
+    let symbol = own.track(track).unwrap().symbol();
+    assert_eq!(symbol, Some(gscore_model::InstrumentSymbol::SciFi));
+
+    // The list is longer than the window: it opens at the track's instrument.
+    open_properties(&mut harness);
+    let groups = harness.get_by_label("Instruments: Electric guitar").rect();
+    let buttons = harness.get_by_label("OK").rect();
+    let row = harness.get_by_label("Sci-fi").rect();
+    assert!(row.top() >= groups.top() && row.bottom() < buttons.top());
+    harness.snapshot("track_properties_exotic");
+}
+
 /// Opens the properties of the first track.
 fn open_properties(harness: &mut Harness<'static, GuitarScoreApp>) {
     harness.get_by_label("Track properties").click();
@@ -4347,4 +4375,32 @@ fn a_gradient_leaves_out_the_tracks_not_ticked() {
     let after = colors(&harness);
     assert_eq!(after[0], before[0], "left out");
     assert_eq!((after[1], after[after.len() - 1]), (0xFF_D166, 0x5B_2A86));
+}
+
+/// The instruments say what they are, so only the symbols have a tooltip; a row without one
+/// shows no empty box.
+#[test]
+fn only_what_has_a_hint_shows_a_tooltip() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    let tooltip = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        // It shows once the mouse has rested.
+        for _ in 0..60 {
+            harness.step();
+        }
+        harness.ctx.memory(|memory| {
+            let layers = memory.areas().visible_layer_ids();
+            layers
+                .iter()
+                .any(|layer| layer.order == egui::Order::Tooltip)
+        })
+    };
+    harness.state_mut().open_new_track();
+    harness.run();
+    harness.get_by_label("Overdriven guitar").hover();
+    assert!(!tooltip(&mut harness));
+    harness.get_by_label("Symbol").click();
+    harness.run();
+    let symbol = harness.get_all_by_label("Muted guitar").last();
+    symbol.unwrap().hover();
+    assert!(tooltip(&mut harness));
 }

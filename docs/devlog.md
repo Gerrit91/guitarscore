@@ -13750,3 +13750,16 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
   (`Cargo.toml`, `profile.dev`). The checks for overflow and the debug assertions stay on.
 - Tests that open Audio I/O or picture a scrolled list wait until the app rests
   (`common::settle`): a fixed number of steps was too few on a fast or a busy machine.
+
+## 2026-12-31 — Instrument symbols and toolbar
+
+- 145 symbols: one for each of the 128 General MIDI programs, the nine drum kits, the instruments
+  that share a program (7-string guitar, ukulele, ...) and two general ones. The IDs in the GP7
+  property are stable; the earlier ones still read. The outlines are in `instrument/outlines/`.
+- Variants of an instrument reuse its artwork with a mark (`Part::Placed`); `Part::Gap` separates
+  overlapping shapes.
+- A track without a chosen symbol gets one by its program, percussion bank and string count.
+- New Track and Track properties offer every MIDI sound, with percussion, world instruments, synth
+  sounds and effects in groups at the end. The symbol picker has the same groups. Both open at the
+  track's own instrument.
+- Redrew the playback and note tool buttons. The transposition controls share their height.
