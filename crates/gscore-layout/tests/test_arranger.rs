@@ -6,7 +6,7 @@
 
 mod common;
 
-use gscore_layout::{CrowdedBars, Fonts, Layout, LayoutOptions, layout_tracks};
+use gscore_layout::{CrowdedBars, Fonts, Layout, LayoutOptions, NoteSpacing, layout_tracks};
 use gscore_model::testing::{self, GUITAR_6};
 use gscore_model::{
     BeatIndex, BeatPosition, Fret, LineBars, LineRules, LineScope, MeasureIndex, SectionStart,
@@ -324,4 +324,126 @@ fn only_notes_that_touch_are_crowded() {
         assert_eq!(notes.measure, place.measure);
         assert!(place.left < notes.left && notes.left < notes.right);
     }
+}
+
+/// Bars of quarter notes and rests, in two sections.
+fn quarters(tracks: usize, bars: usize) -> Song {
+    use gscore_model::NoteValue;
+    let mut song = song(tracks, bars, 0..0);
+    let _ = song
+        .set_section(MeasureIndex::new(bars / 2), "Solo", TrackColor::new(1))
+        .unwrap();
+    for track in 0..tracks {
+        for bar in 0..bars {
+            for beat in 0..4 {
+                let at = BeatPosition {
+                    staff: StaffIndex::new(0),
+                    track: TrackIndex::new(track),
+                    measure: MeasureIndex::new(bar),
+                    voice: VoiceIndex::new(0),
+                    beat: BeatIndex::new(beat),
+                };
+                let quarter = NoteValue::new(4, 0, None).unwrap();
+                let _ = match beat {
+                    0 => song.set_duration(at, quarter).unwrap(),
+                    _ => song.insert_beat(at, quarter).unwrap(),
+                };
+                let (string, fret) = (StringNumber::new(1).unwrap(), Fret::new(3).unwrap());
+                let _ = song.set_note(at, string, fret).unwrap();
+            }
+        }
+    }
+    song
+}
+
+#[test]
+fn wider_notes_leave_fewer_bars_on_a_line() {
+    for tracks in [1, 2] {
+        let mut song = quarters(tracks, 48);
+        let spaced = |song: &Song| {
+            NoteSpacing::ALL.map(|step| laid_out(song, |options| options.note_spacing = step))
+        };
+        let steps = spaced(&song);
+        let lines = steps.each_ref().map(|layout| starts(layout).len());
+        assert!(lines.is_sorted(), "{lines:?}");
+        for more in [2, 4, 6] {
+            assert!(lines[more - 2] < lines[more], "{lines:?}");
+        }
+        assert_eq!(steps[2], laid_out(&song, |_| {}));
+        // A number of bars fills the line anyway.
+        let four = LineRules {
+            bars: Some(LineBars::Number(4)),
+            ..LineRules::default()
+        };
+        let _ = song.set_line_rules(scope_of(&song), Some(four)).unwrap();
+        let steps = spaced(&song);
+        assert!(steps.iter().all(|layout| *layout == steps[2]));
+    }
+}
+
+#[test]
+fn only_the_sections_without_a_number_of_bars_follow_the_note_spacing() {
+    let mut song = quarters(1, 48);
+    let own = LineRules {
+        bars: Some(LineBars::Number(4)),
+        ..LineRules::default()
+    };
+    let _ = song
+        .set_section_line_rules(scope_of(&song), MeasureIndex::new(24), own)
+        .unwrap();
+    let fonts = Fonts::bundled().unwrap();
+    let track = TrackIndex::new(0);
+    let mut cache = gscore_layout::LayoutCache::default();
+    let mut lines = |note_spacing| {
+        let options = LayoutOptions {
+            note_spacing,
+            ..LayoutOptions::default().on_pages()
+        };
+        let layout = cache.layout_tracks(&song, &[track], track, &options, &fonts);
+        let layout = layout.unwrap();
+        // The bars kept from before are not taken for ones with another spacing.
+        let fresh = layout_tracks(&song, &[track], track, &options, &fonts).unwrap();
+        assert_eq!(layout, fresh);
+        let starts = starts(&layout);
+        let solo = starts.iter().filter(|bar| **bar >= 24).count();
+        (starts.len() - solo, solo)
+    };
+    let before = lines(NoteSpacing::PLAIN);
+    let after = lines(NoteSpacing::VeryWide);
+    assert!(after.0 > before.0, "{before:?} {after:?}");
+    assert_eq!(after.1, before.1);
+}
+
+#[test]
+fn the_screen_follows_the_note_spacing_whatever_the_rules_for_paper() {
+    for (tracks, bars) in [(1, None), (2, None), (1, Some(LineBars::Number(4)))] {
+        let mut song = quarters(tracks, 48);
+        let own = LineRules {
+            bars,
+            ..LineRules::default()
+        };
+        let _ = song.set_line_rules(scope_of(&song), Some(own)).unwrap();
+        let on_screen = |note_spacing, single_line| {
+            laid_out(&song, |options| {
+                options.ignore_bars_per_system = true;
+                options.single_line = single_line;
+                options.note_spacing = note_spacing;
+            })
+        };
+        let lines = |step| starts(&on_screen(step, false)).len();
+        assert!(lines(NoteSpacing::VeryWide) > lines(NoteSpacing::PLAIN));
+        let end = |step| {
+            let layout = on_screen(step, true);
+            layout.places.measures.last().unwrap().right
+        };
+        assert!(end(NoteSpacing::VeryWide) > end(NoteSpacing::PLAIN));
+    }
+}
+
+#[test]
+fn a_note_spacing_is_found_by_its_id() {
+    for step in NoteSpacing::ALL {
+        assert_eq!(NoteSpacing::from_id(step.id()), step);
+    }
+    assert_eq!(NoteSpacing::from_id("airy"), NoteSpacing::Normal);
 }

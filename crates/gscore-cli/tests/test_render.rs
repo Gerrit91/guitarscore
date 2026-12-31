@@ -7,6 +7,8 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use gscore_layout::NoteSpacing;
+
 fn testdata(relative: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata")
@@ -182,5 +184,37 @@ fn several_tracks_render_together() {
     ] {
         assert!(render_with(&file, &chosen, bad).is_err(), "{bad:?}");
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_note_spacing_is_chosen_like_the_music_font() {
+    let dir = temp_dir();
+    let file = testdata("basic/advanced_ornaments.gp");
+    let drawn = |name: &str, extra: &[&str]| {
+        let svg = dir.join(name);
+        render_with(&file, &svg, extra).unwrap();
+        std::fs::read_to_string(svg).unwrap()
+    };
+    let usual = drawn("usual.svg", &[]);
+    assert_eq!(usual, drawn("normal.svg", &["--note-spacing", "normal"]));
+    assert_eq!(
+        NoteSpacing::ALL.map(NoteSpacing::id),
+        [
+            "extremely-dense",
+            "very-dense",
+            "dense",
+            "slightly-dense",
+            "normal",
+            "wide",
+            "very-wide"
+        ]
+    );
+    for step in NoteSpacing::ALL {
+        let same = drawn("step.svg", &["--note-spacing", step.id()]) == usual;
+        assert_eq!(same, step == NoteSpacing::Normal, "{step:?}");
+    }
+    let bad = render_with(&file, &dir.join("bad.svg"), &["--note-spacing", "airy"]);
+    assert!(bad.is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }

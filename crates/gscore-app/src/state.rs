@@ -204,6 +204,8 @@ pub struct ViewState {
     pub theme: ThemeChoice,
     /// The music font the score is drawn with.
     pub music_font: MusicFontChoice,
+    /// How much room the notes get, in every song and view.
+    pub note_spacing: gscore_layout::NoteSpacing,
     /// Zoom factor; 1.0 is the normal size.
     zoom: f32,
     /// The size of the whole interface (menus, panels, icons); 1.0 is the normal size.
@@ -243,6 +245,7 @@ impl Default for ViewState {
         ViewState {
             theme: ThemeChoice::Light,
             music_font: MusicFontChoice::Bravura,
+            note_spacing: gscore_layout::NoteSpacing::Normal,
             zoom: 1.0,
             interface_zoom: 1.0,
             show_track_grid: true,

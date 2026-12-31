@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use gscore_model::{ArrangedSection, LastLine, MeasureIndex, StaffIndex, TrackIndex};
 
-use crate::options::LayoutOptions;
+use crate::options::{LayoutOptions, NoteSpacing};
 use crate::system::{LAST_SYSTEM_STRETCH_FROM, MeasureWidth, SystemPlan, justify};
 
 /// Below this the notes keep so little of the room they need that nothing can be read, and
@@ -190,6 +190,19 @@ pub(crate) type Arranged = (Vec<SystemPlan>, Vec<Range<usize>>, Vec<ArrangedLine
 /// The section whose rules the line starting at `first` follows.
 fn followed(sections: &[ArrangedSection], first: usize) -> Option<&ArrangedSection> {
     sections.iter().rev().find(|own| own.first.get() <= first)
+}
+
+/// How much room the notes of `measure` get: what `options` say, but the plain room where a line
+/// holds a number of bars.
+pub(crate) fn spacing_at(
+    sections: &[ArrangedSection],
+    measure: MeasureIndex,
+    options: &LayoutOptions,
+) -> NoteSpacing {
+    match followed(sections, measure.get()) {
+        Some(ArrangedSection { bars: Some(_), .. }) => NoteSpacing::PLAIN,
+        _ => options.note_spacing,
+    }
 }
 
 /// Works the lines out. Every measure is on exactly one, in order.

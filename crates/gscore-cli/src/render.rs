@@ -5,8 +5,8 @@ use std::path::Path;
 
 use clap::ValueEnum;
 use gscore_layout::{
-    EmptyStaves, Fonts, LayoutOptions, MusicFontChoice, PNG_DPI, PdfFonts, Theme, layout_tracks,
-    page_to_png, to_pdf, to_svg_with_music,
+    EmptyStaves, Fonts, LayoutOptions, MusicFontChoice, NoteSpacing, PNG_DPI, PdfFonts, Theme,
+    layout_tracks, page_to_png, to_pdf, to_svg_with_music,
 };
 use gscore_model::TrackIndex;
 
@@ -51,13 +51,40 @@ impl MusicFontArg {
     }
 }
 
+/// How much room the notes get, as given on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum NoteSpacingArg {
+    ExtremelyDense,
+    VeryDense,
+    Dense,
+    SlightlyDense,
+    Normal,
+    Wide,
+    VeryWide,
+}
+
+impl NoteSpacingArg {
+    fn choice(self) -> NoteSpacing {
+        match self {
+            NoteSpacingArg::ExtremelyDense => NoteSpacing::ExtremelyDense,
+            NoteSpacingArg::VeryDense => NoteSpacing::VeryDense,
+            NoteSpacingArg::Dense => NoteSpacing::Dense,
+            NoteSpacingArg::SlightlyDense => NoteSpacing::SlightlyDense,
+            NoteSpacingArg::Normal => NoteSpacing::Normal,
+            NoteSpacingArg::Wide => NoteSpacing::Wide,
+            NoteSpacingArg::VeryWide => NoteSpacing::VeryWide,
+        }
+    }
+}
+
 /// How the score's staves are written.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Staves {
     /// With several tracks, a track is left out of a line where it has no note.
     pub(crate) hide_empty: bool,
     /// A run of bars where every track rests is one multi-bar rest.
     pub(crate) multi_bar_rests: bool,
+    pub(crate) note_spacing: NoteSpacingArg,
 }
 
 /// Where and how a rendered score goes.
@@ -152,6 +179,7 @@ pub(crate) fn run(
             EmptyStaves::Shown
         },
         multi_bar_rests: staves.multi_bar_rests,
+        note_spacing: staves.note_spacing.choice(),
         ..options
     }
     .with_timers(gscore_play::timers(&imported.song));

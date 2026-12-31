@@ -376,3 +376,24 @@ fn closing_the_last_tab_takes_the_last_file_out_of_the_file() {
     assert_eq!((read.active_file, read.last_file), (None, None));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn the_note_spacing_is_remembered_and_an_unknown_one_is_the_normal_one() {
+    use gscore_layout::NoteSpacing;
+    for step in NoteSpacing::ALL {
+        let mut view = crate::state::ViewState::default();
+        view.note_spacing = step;
+        let mut again = crate::state::ViewState::default();
+        Settings::from_view(&view).apply_to_view(&mut again);
+        assert_eq!(again.note_spacing, step);
+    }
+    let dir = temp_dir("spacing");
+    let path = dir.join(gscore_session::SETTINGS_FILE);
+    std::fs::write(&path, "schema_version = 1\nnote_spacing = \"airy\"\n").unwrap();
+    let (store, _) = open_in(&dir);
+    let mut view = crate::state::ViewState::default();
+    store.get().apply_to_view(&mut view);
+    assert_eq!(view.note_spacing, NoteSpacing::Normal);
+    drop(store);
+    let _ = std::fs::remove_dir_all(&dir);
+}

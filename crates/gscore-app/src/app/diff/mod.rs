@@ -129,6 +129,8 @@ pub(super) struct DiffTab {
     /// previews: the key is the track previewed (`usize::MAX` for every track); made when
     /// first shown.
     page_layouts: std::cell::RefCell<Option<(usize, PageLayouts)>>,
+    /// How much room the notes get on those pages, as in the score.
+    note_spacing: gscore_layout::NoteSpacing,
     /// The old side's bars were played last: playback has the old song's sound (see
     /// `Tab::sound_song`) until they end.
     pub(super) heard_old: bool,
@@ -187,6 +189,7 @@ impl DiffTab {
             closed: std::collections::BTreeSet::new(),
             sound_states: std::cell::OnceCell::new(),
             page_layouts: std::cell::RefCell::new(None),
+            note_spacing: gscore_layout::NoteSpacing::Normal,
             heard_old: false,
             playing: None,
             playing_bars: None,
@@ -429,6 +432,10 @@ impl DiffTab {
                     .with_page_setup(&song.page_setup())
                     .on_pages()
                     .with_timers(gscore_play::timers(song));
+                let options = gscore_layout::LayoutOptions {
+                    note_spacing: self.note_spacing,
+                    ..options
+                };
                 if let Some(track) = track {
                     if track >= song.track_count() {
                         return None;
@@ -486,6 +493,14 @@ impl DiffTab {
     /// Drops the cached bar preview (after a music font change).
     pub(super) fn clear_preview(&mut self) {
         self.preview = None;
+    }
+
+    /// The pages shown give the notes as much room as the score does.
+    pub(super) fn follow_note_spacing(&mut self, spacing: gscore_layout::NoteSpacing) {
+        if self.note_spacing != spacing {
+            self.note_spacing = spacing;
+            *self.page_layouts.borrow_mut() = None;
+        }
     }
 }
 
@@ -729,6 +744,7 @@ impl GuitarScoreApp {
         let Some(diff) = tab.diff.as_deref_mut() else {
             return;
         };
+        diff.follow_note_spacing(self.view.note_spacing);
         if !sounding && diff.playing.is_some() {
             diff.playing = None;
             diff.playing_bars = None;

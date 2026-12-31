@@ -1275,12 +1275,14 @@ impl Tasks {
         &mut self,
         path: PathBuf,
         music: gscore_layout::MusicFontChoice,
+        spacing: gscore_layout::NoteSpacing,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         self.spawn("preview", ctx, move || {
             let result = first_page(
                 || gscore_session::open(&path).map_err(|error| error.to_string()),
                 music,
+                spacing,
             );
             Event::Previewed { path, result }
         })
@@ -1294,6 +1296,7 @@ impl Tasks {
         &mut self,
         path: PathBuf,
         music: gscore_layout::MusicFontChoice,
+        spacing: gscore_layout::NoteSpacing,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         let bytes = self.picked_bytes.get(&path).cloned().or_else(|| {
@@ -1313,6 +1316,7 @@ impl Tasks {
                     .map_err(|error| error.to_string())
             },
             music,
+            spacing,
         );
         self.deliver(Event::Previewed { path, result }, ctx);
         Ok(())
@@ -1870,15 +1874,18 @@ impl Tasks {
 fn first_page(
     import: impl FnOnce() -> Result<gscore_io::Imported, String>,
     music: gscore_layout::MusicFontChoice,
+    note_spacing: gscore_layout::NoteSpacing,
 ) -> Result<Arc<gscore_layout::Layout>, String> {
     catch_unwind(AssertUnwindSafe(
         || -> Result<Arc<gscore_layout::Layout>, String> {
             let song = import()?.song;
             let fonts =
                 gscore_layout::Fonts::with_music(music).map_err(|error| error.to_string())?;
-            let options = gscore_layout::LayoutOptions::default()
-                .with_page_setup(&song.page_setup())
-                .on_pages();
+            let options = gscore_layout::LayoutOptions {
+                note_spacing,
+                ..Default::default()
+            };
+            let options = options.with_page_setup(&song.page_setup()).on_pages();
             let layout = gscore_layout::LayoutCache::default()
                 .layout(&song, gscore_model::TrackIndex::new(0), &options, &fonts)
                 .map_err(|error| error.to_string())?;

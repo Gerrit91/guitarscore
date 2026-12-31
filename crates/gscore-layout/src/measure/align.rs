@@ -28,6 +28,9 @@ pub(crate) fn align(measures: &[Arc<MeasureLayout>], spacing: &Spacing) -> Vec<A
     if measures.len() < 2 {
         return measures.to_vec();
     }
+    // The tracks' bars of one column have the same.
+    let notes = measures.first().map(|m| m.note_spacing);
+    let spacing = spacing.with(notes.unwrap_or_default());
     let key_width = |m: &MeasureLayout| m.key_width();
     let time_width = |m: &MeasureLayout| m.time_signature.as_ref().map_or(0.0, |t| t.width);
     let widest =

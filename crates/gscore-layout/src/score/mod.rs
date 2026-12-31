@@ -69,6 +69,17 @@ pub(crate) fn layout_with(
     align: &mut AlignSource<'_>,
 ) -> Result<Layout, LayoutError> {
     let first = *tracks.first().ok_or(LayoutError::NoSuchTrack(primary))?;
+    let usual = match tracks {
+        [track] => gscore_model::LineScope::Track(*track),
+        _ => gscore_model::LineScope::Song,
+    };
+    // The layout arranger's rules take the place of the line breaks. The screen has no paper
+    // to arrange.
+    let sections = if options.ignore_bars_per_system || options.single_line {
+        Vec::new()
+    } else {
+        song.arranged_sections(options.line_scope.unwrap_or(usual))
+    };
     // A row of a system is one staff of one track.
     let mut parts = Vec::new();
     for &track in tracks {
@@ -81,6 +92,7 @@ pub(crate) fn layout_with(
                 StaffIndex::new(staff),
                 options,
                 fonts,
+                &sections,
                 measure_layout,
             )?);
         }
@@ -154,17 +166,6 @@ pub(crate) fn layout_with(
             }
         })
         .collect();
-    // The layout arranger's rules take the place of the line breaks. The screen has no paper
-    // to arrange.
-    let sections = if options.ignore_bars_per_system || options.single_line {
-        Vec::new()
-    } else {
-        let shown = options.line_scope.unwrap_or(match tracks {
-            [track] => gscore_model::LineScope::Track(*track),
-            _ => gscore_model::LineScope::Song,
-        });
-        song.arranged_sections(shown)
-    };
     let mut system_breaks = system_breaks;
     for section in sections.iter().skip(1) {
         if section.start == gscore_model::SectionStart::Page

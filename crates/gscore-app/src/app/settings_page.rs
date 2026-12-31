@@ -9,7 +9,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use egui::{RichText, Sense, Ui};
 use gscore_edit::Command;
-use gscore_layout::{Fonts, Layout, LayoutCache, LayoutOptions, MusicFontChoice, Theme};
+use gscore_layout::{
+    Fonts, Layout, LayoutCache, LayoutOptions, MusicFontChoice, NoteSpacing, Theme,
+};
 use gscore_model::{
     BarNumbers, MAX_FIRST_INDENT_MM, MAX_LINE_SPACE, MAX_MARGIN_MM, PAGE_SIZE_MM, PageSetup,
     PaperSize, SCALE_RANGE, Song, TabRhythm, TrackIndex,
@@ -60,8 +62,8 @@ fn millimetres(ui: &mut Ui, label: &str, value: &mut u16, range: (u16, u16)) {
     ui.end_row();
 }
 
-/// The fields: paper, orientation, size, margins, score size, what the score shows.
-fn fields(ui: &mut Ui, setup: &mut PageSetup) {
+/// The fields of the paper: size, orientation, margins, score size.
+fn paper_fields(ui: &mut Ui, setup: &mut PageSetup) {
     egui::Grid::new("page_fields")
         .num_columns(2)
         .spacing([8.0, 4.0])
@@ -138,6 +140,15 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
             ui.ctx()
                 .accesskit_node_builder(response.id, |node| node.set_label("Score size"));
             ui.end_row();
+        });
+}
+
+/// The fields of what the score shows.
+fn score_fields(ui: &mut Ui, setup: &mut PageSetup) {
+    egui::Grid::new("score_fields")
+        .num_columns(2)
+        .spacing([8.0, 4.0])
+        .show(ui, |ui| {
             ui.label("Bar numbers");
             ui.horizontal(|ui| {
                 let tokens = super::style::tokens(ui);
@@ -437,26 +448,91 @@ impl PagePreview {
     }
 }
 
+/// The parts of the page tab. The last one is the app's: it applies to every song.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum PagePart {
+    #[default]
+    Paper,
+    Score,
+    Lines,
+    Look,
+}
+
+impl PagePart {
+    const ALL: [(PagePart, &str); 4] = [
+        (PagePart::Paper, "Paper and margins"),
+        (PagePart::Score, "Score"),
+        (PagePart::Lines, "Header and footer"),
+        (PagePart::Look, "Spacing and font"),
+    ];
+}
+
 /// What was chosen on the page tab, beside the song's page setup.
 #[derive(Debug, Default)]
 pub(super) struct PageAnswer {
     /// Another music font.
     pub(super) music: Option<MusicFontChoice>,
+    /// Another room for the notes.
+    pub(super) spacing: Option<NoteSpacing>,
     /// The layout arranger was asked for.
     pub(super) arrange: bool,
 }
 
-/// The tab: the page fields, the header's and footer's lines and the music font scroll beside
+/// The slider for the room between the notes; the step chosen, if it is another.
+fn spacing_slider(ui: &mut Ui, spacing: NoteSpacing) -> Option<NoteSpacing> {
+    ui.label(RichText::new("Note spacing").strong());
+    ui.label(
+        RichText::new(
+            "How much room the notes get, on screen and in PDFs, for every song and track. On \
+             pages, lines with a fixed number of bars stay as they are.",
+        )
+        .weak(),
+    );
+    let steps = NoteSpacing::ALL;
+    let mut at = steps
+        .iter()
+        .position(|step| *step == spacing)
+        .unwrap_or_default();
+    ui.horizontal(|ui| {
+        let last = steps.len().saturating_sub(1);
+        let slider = ui.add(egui::Slider::new(&mut at, 0..=last).show_value(false));
+        ui.ctx().accesskit_node_builder(slider.id, |node| {
+            node.set_label("Note spacing slider");
+        });
+        ui.label(steps.get(at).map_or("", |step| step.name()));
+    });
+    steps.get(at).copied().filter(|step| *step != spacing)
+}
+
+/// The cards of the music fonts; the one chosen, if it is another.
+fn font_choice(ui: &mut Ui, music: MusicFontChoice) -> Option<MusicFontChoice> {
+    if MusicFontChoice::available().len() < 2 {
+        return None;
+    }
+    ui.label(RichText::new("Music font").strong());
+    ui.label(
+        RichText::new("How notation and tablature look, on screen and in PDFs, for every song.")
+            .weak(),
+    );
+    let mut chosen = music;
+    super::music_font_picker::picker(ui, &mut chosen).then_some(chosen)
+}
+
+/// The tab: the page fields, the header's and footer's lines, the note spacing and the music
+/// font scroll beside
 /// the preview, which stays in view; where there is no room beside it, it stands under them.
 /// Not `editable`: the fields only show.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn page_tab(
     ui: &mut Ui,
+    part: &mut PagePart,
     page: &mut PageDraft,
     lines: &mut PageLines,
     preview: Option<&Layout>,
     has_song: bool,
     editable: bool,
     music: MusicFontChoice,
+    spacing: NoteSpacing,
 ) -> PageAnswer {
     let mut answer = PageAnswer::default();
     let setup = &mut page.draft;
@@ -470,54 +546,61 @@ pub(super) fn page_tab(
     };
     let valid = problem.is_none();
     let mut contents = |ui: &mut Ui| {
+        ui.horizontal_wrapped(|ui| {
+            for (own, name) in PagePart::ALL {
+                ui.selectable_value(part, own, name);
+            }
+        });
+        ui.add_space(4.0);
+        let shown = *part;
         egui::ScrollArea::vertical()
-            .id_salt("page_tab")
+            .id_salt(("page_tab", format!("{shown:?}")))
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                if !has_song {
-                    ui.label(RichText::new("Open a song to set up its pages.").weak());
-                }
-                ui.add_enabled_ui(editable, |ui| {
-                    fields(ui, setup);
+                if shown == PagePart::Look {
+                    // The app's own, not the song's. They stand here, where the preview shows
+                    // what they do.
+                    answer.spacing = spacing_slider(ui, spacing);
                     ui.add_space(8.0);
-                    answer.arrange |= ui
-                        .button("Views and layouts…")
-                        .on_hover_text(
-                            "How many bars the lines of the song and of its sections hold, and \
-                             where a section starts",
-                        )
-                        .clicked();
-                    ui.add_space(8.0);
-                    lines.show(ui);
-                    ui.add_space(8.0);
-                    if ui.button("Guitar Pro defaults").clicked() {
-                        *setup = PageSetup::default();
-                        lines.reset();
+                    answer.music = font_choice(ui, music);
+                } else {
+                    if !has_song {
+                        ui.label(RichText::new("Open a song to set up its pages.").weak());
                     }
-                });
+                    ui.add_enabled_ui(editable, |ui| {
+                        match shown {
+                            PagePart::Paper => paper_fields(ui, setup),
+                            PagePart::Score => {
+                                score_fields(ui, setup);
+                                ui.add_space(8.0);
+                                answer.arrange |= ui
+                                    .button("Views and layouts…")
+                                    .on_hover_text(
+                                        "How many bars the lines of the song and of its \
+                                         sections hold, and where a section starts",
+                                    )
+                                    .clicked();
+                            }
+                            PagePart::Lines => lines.show(ui),
+                            PagePart::Look => {}
+                        }
+                        ui.add_space(8.0);
+                        let usual = ui.button("Guitar Pro defaults").on_hover_text(
+                            "Sets the paper, the score and the header and footer of this song \
+                             back",
+                        );
+                        if usual.clicked() {
+                            *setup = PageSetup::default();
+                            lines.reset();
+                        }
+                    });
+                }
                 if let Some(problem) = &problem {
                     ui.colored_label(ui.visuals().error_fg_color, problem.to_string());
                 }
                 if !beside {
                     ui.add_space(8.0);
                     preview_panel(ui, preview, valid, music);
-                }
-                // The music font, where its effect shows in the preview. It is the app's, not
-                // the song's: it applies to every song.
-                if MusicFontChoice::available().len() > 1 {
-                    ui.add_space(8.0);
-                    ui.label(RichText::new("Music font").strong());
-                    ui.label(
-                        RichText::new(
-                            "How notation and tablature look, on screen and in PDFs, for every \
-                             song.",
-                        )
-                        .weak(),
-                    );
-                    let mut chosen = music;
-                    if super::music_font_picker::picker(ui, &mut chosen) {
-                        answer.music = Some(chosen);
-                    }
                 }
             });
     };

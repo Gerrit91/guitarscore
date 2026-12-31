@@ -226,6 +226,8 @@ fn two_pages_to_a_sheet_are_previewed_and_printed() {
         ..Kept::default()
     });
     let mut harness = app(&kept, false);
+    // Three pages with the plain spacing.
+    harness.state_mut().view_mut().note_spacing = gscore_layout::NoteSpacing::PLAIN;
     harness.get_by_label("View").click();
     harness.run();
     harness.get_by_label("All tracks").click();

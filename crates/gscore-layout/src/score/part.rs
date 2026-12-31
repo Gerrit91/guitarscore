@@ -4,7 +4,9 @@
 
 use std::sync::Arc;
 
-use gscore_model::{LyricSyllable, Song, StaffIndex, TabRhythm, TrackIndex, TrackView, VoiceIndex};
+use gscore_model::{
+    ArrangedSection, LyricSyllable, Song, StaffIndex, TabRhythm, TrackIndex, TrackView, VoiceIndex,
+};
 
 use super::NAME_SIZE;
 use crate::marks::MeasureMarks;
@@ -71,6 +73,7 @@ impl<'a> Part<'a> {
         staff: StaffIndex,
         options: &'a LayoutOptions,
         fonts: &'a Fonts,
+        sections: &[ArrangedSection],
         measure_layout: &mut MeasureSource<'_>,
     ) -> Result<Self, LayoutError> {
         let track_view = song.track(track).ok_or(LayoutError::NoSuchTrack(track))?;
@@ -176,6 +179,7 @@ impl<'a> Part<'a> {
                     beam_groups: song.beam_groups(measure.index()),
                     dynamics_of,
                     tab_voices,
+                    spacing: crate::arrange::spacing_at(sections, measure.index(), options),
                 },
                 &ctx,
             )?);

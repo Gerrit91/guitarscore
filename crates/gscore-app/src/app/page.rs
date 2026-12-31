@@ -460,6 +460,7 @@ impl GuitarScoreApp {
                 gscore_layout::EmptyStaves::Shown
             },
             line_scope: Some(lines_of),
+            note_spacing: self.view.note_spacing,
             track_staves: score.staves,
             multi_bar_rests: self.view.multi_bar_rests,
             // An empty bar the cursor is in stays a bar of its own, not part of a
@@ -1613,7 +1614,9 @@ impl GuitarScoreApp {
             self.open(path, &ctx);
         }
         if let Some(path) = actions.preview
-            && let Err(error) = self.tasks.preview(path.clone(), music, &ctx)
+            && let Err(error) =
+                self.tasks
+                    .preview(path.clone(), music, self.view.note_spacing, &ctx)
         {
             self.recent.failed(path, error);
         }
