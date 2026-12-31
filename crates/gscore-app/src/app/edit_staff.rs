@@ -466,20 +466,9 @@ enum StaffTile<'a> {
     PageBreak,
     DoubleBar,
     FreeTime,
-    /// Opens the views and layouts, where the bars per line are chosen.
-    Layout,
-    /// Guitar Pro's design mode: a switch on the page's layout handles.
-    Design,
     BarRepeat {
         double: bool,
     },
-}
-
-/// What the tiles for the page do.
-pub(super) struct PageTiles<'a> {
-    pub(super) design_mode: &'a mut bool,
-    /// Set when the views and layouts are asked for.
-    pub(super) layout: &'a mut bool,
 }
 
 /// The Staff section: icon tiles, each opening a dialog. Returns the palette action of a
@@ -490,7 +479,6 @@ pub(super) fn section(
     snapshot: &PaletteSnapshot,
     hint: &dyn Fn(ActionId) -> String,
     commands: &mut Vec<Command>,
-    page: PageTiles<'_>,
 ) -> Option<ActionId> {
     let mut action = None;
     style::section(ui, "staff", "Staff", |ui| {
@@ -583,9 +571,7 @@ pub(super) fn section(
                 StaffTile::BarRepeat { double: false },
                 StaffTile::BarRepeat { double: true },
                 StaffTile::PageBreak,
-                StaffTile::Layout,
                 // Guitar Pro's design mode closes the row: where the page is laid out by hand.
-                StaffTile::Design,
             ];
             let measure = snapshot.measure.get();
             let mark = snapshot.similes.get(measure).copied().flatten();
@@ -674,32 +660,6 @@ pub(super) fn section(
                                 measure: snapshot.measure,
                                 kind: page_break_switched(snapshot.system_break),
                             });
-                        }
-                    }
-                    StaffTile::Layout => {
-                        let tip = "Views and layouts: how many bars the lines hold, for the whole \
-                                   song and for each section";
-                        let label = "Bars per line…";
-                        if tiles::dialog_tile(ui, Face::Bars, false, true, label, tip).clicked() {
-                            *page.layout = true;
-                        }
-                    }
-                    StaffTile::Design => {
-                        // A switch: the page shows the layout's handles (and the bar's own
-                        // width and moved beats can be dragged).
-                        if tiles::tile(
-                            ui,
-                            Face::Design,
-                            *page.design_mode,
-                            true,
-                            "Design mode",
-                            "Design mode: drag a beat or a bar line above the staff to \
-                             fine-tune the layout; + and - at the end of a line give it one \
-                             bar more or fewer, and x puts a line's layout back",
-                        )
-                        .clicked()
-                        {
-                            *page.design_mode = !*page.design_mode;
                         }
                     }
                     StaffTile::FreeTime => {

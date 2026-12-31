@@ -13715,3 +13715,13 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
   every key, line and a transposing instrument.
 - Fixed: B sharp and C flat were drawn an octave off in the keys that have them (C sharp, G flat and
   C flat major).
+
+## 2026-12-31 — The palette starts with the score's modes; pictures by a task
+
+- The edit palette's first section is "Score": step entry, design mode, and views and layouts. They
+  stood among the tiles that write something ("Note input", "Staff"). Multi-voice editing stays with
+  the voices.
+- Step entry and design mode are never on together: each gives a click on the score its meaning.
+- `cargo xtask pictures` takes the 24 pictures of the README and the manual (the `pictures` example
+  of `gscore-app`). It makes its songs and a recording itself and finds windows, panels and controls
+  by name. Only a picture that looks different is written; `--check` lists those.

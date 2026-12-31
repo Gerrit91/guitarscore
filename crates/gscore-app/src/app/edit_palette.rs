@@ -610,8 +610,7 @@ impl GuitarScoreApp {
 
         tab.edit_palette.follow_cursor(&snapshot);
         let step_entry = document.editor().step_entry();
-        let mut toggle_step_entry = false;
-        let mut open_layout = false;
+        let mut mode = None;
         let mut commands: Vec<Command> = Vec::new();
         // A beat to play although nothing changed (its dynamic chosen again).
         let mut heard = None;
@@ -621,17 +620,13 @@ impl GuitarScoreApp {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 let keymap = &self.keymap;
                 let hint = |action: ActionId| key_hint(keymap, action);
-                let page = edit_staff::PageTiles {
-                    design_mode: &mut self.view.design_mode,
-                    layout: &mut open_layout,
-                };
+                mode = score_tiles(ui, step_entry, self.view.design_mode, &hint);
                 let beat_text = edit_staff::section(
                     ui,
                     &mut tab.edit_palette.staff,
                     &snapshot,
                     &hint,
                     &mut commands,
-                    page,
                 );
                 if beat_text == Some(ActionId::EditBeatText) {
                     tab.edit_palette.effects.open_beat_text(&snapshot);
@@ -640,14 +635,7 @@ impl GuitarScoreApp {
                 }
                 style::section(ui, "note_input", "Note input", |ui| {
                     note_length(ui, &mut tab.edit_palette, &snapshot, &hint, &mut commands);
-                    toggle_step_entry = beat_buttons(
-                        ui,
-                        &mut tab.edit_palette,
-                        &snapshot,
-                        step_entry,
-                        &hint,
-                        &mut commands,
-                    );
+                    beat_buttons(ui, &mut tab.edit_palette, &snapshot, &hint, &mut commands);
                 });
                 edit_dynamics::section(ui, &snapshot, &hint, &mut commands, &mut heard);
                 let palette = &mut tab.edit_palette;
@@ -679,12 +667,13 @@ impl GuitarScoreApp {
         } else {
             self.apply_commands(commands);
         }
-        if open_layout {
-            self.open_score_views();
-        }
-        if toggle_step_entry {
-            let ctx = ui.ctx().clone();
-            self.perform_action(gscore_edit::Action::Plain(ActionId::ToggleStepEntry), &ctx);
+        match mode {
+            Some(ModeTile::Switch(id)) => {
+                let ctx = ui.ctx().clone();
+                self.perform_action(gscore_edit::Action::Plain(id), &ctx);
+            }
+            Some(ModeTile::Layouts) => self.open_score_views(),
+            None => {}
         }
         if let Some(at) = heard {
             self.preview_beat(at);
@@ -1375,28 +1364,67 @@ fn note_value_name(value: u16) -> String {
     }
 }
 
+/// What a tile of the Score section does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModeTile {
+    /// Switches a mode on or off.
+    Switch(ActionId),
+    /// Opens the views and layouts.
+    Layouts,
+}
+
+/// The first section: what changes how the whole score is worked on, and enters nothing.
+fn score_tiles(
+    ui: &mut egui::Ui,
+    step_entry: bool,
+    design_mode: bool,
+    hint: &dyn Fn(ActionId) -> String,
+) -> Option<ModeTile> {
+    let mut clicked = None;
+    style::section(ui, "score", "Score", |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(2.0, 3.0);
+            let tip = format!(
+                "Step entry{}: each note, chord or rest from the keyboard or MIDI moves the \
+                 cursor on. A click writes the note under the pointer and stays on the beat: on \
+                 standard notation the line's, on the tab the last fret (drag up or down for \
+                 another). Letters a-g enter notes by name (capitals add to the chord), digits \
+                 type frets (alt+digit for a chord), r a rest",
+                hint(ActionId::ToggleStepEntry)
+            );
+            let face = Face::Icon(icons::Icon::StepEntry);
+            if tiles::tile(ui, face, step_entry, true, "Step entry", &tip).clicked() {
+                clicked = Some(ModeTile::Switch(ActionId::ToggleStepEntry));
+            }
+            let tip = format!(
+                "Design mode{}: drag a beat or a bar line above the staff to fine-tune the \
+                 layout; + and - at the end of a line give it one bar more or fewer, and x puts a \
+                 line's layout back",
+                hint(ActionId::ToggleDesignMode)
+            );
+            if tiles::tile(ui, Face::Design, design_mode, true, "Design mode", &tip).clicked() {
+                clicked = Some(ModeTile::Switch(ActionId::ToggleDesignMode));
+            }
+            let tip = "Views and layouts: which tracks each view shows, and how many bars its \
+                       lines hold, for the whole song and for each section";
+            if tiles::dialog_tile(ui, Face::Bars, false, true, "Views and layouts", tip).clicked() {
+                clicked = Some(ModeTile::Layouts);
+            }
+        });
+    });
+    clicked
+}
+
 /// Rest and tie tiles and the voice choice.
 fn beat_buttons(
     ui: &mut egui::Ui,
     state: &mut EditPaletteState,
     snapshot: &PaletteSnapshot,
-    step_entry: bool,
     hint: &dyn Fn(ActionId) -> String,
     commands: &mut Vec<Command>,
-) -> bool {
-    let mut toggle_step_entry = false;
+) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(2.0, 3.0);
-        let tip = format!(
-            "Step entry{}: each note, chord or rest from the keyboard or MIDI moves the cursor on. \
-             A click writes the note under the pointer and stays on the beat: on standard notation \
-             the line's, on the tab the last fret (drag up or down for another). \
-             Letters a-g enter notes by name (capitals add to the chord), digits type frets \
-             (alt+digit for a chord), r a rest",
-            hint(ActionId::ToggleStepEntry)
-        );
-        let face = Face::Icon(icons::Icon::StepEntry);
-        toggle_step_entry = tiles::tile(ui, face, step_entry, true, "Step entry", &tip).clicked();
         let rest = REST_FACE;
         let tip = format!(
             "Rest: the selected beats become rests (click again to get their notes back); \
@@ -1455,7 +1483,6 @@ fn beat_buttons(
         // Octave signs change where the notes are written: the last of Note input.
         super::edit_effects::octave_tiles(ui, snapshot, hint, commands);
     });
-    toggle_step_entry
 }
 
 /// The tiles that move notes to the string beside theirs, in the Notation section: the pitch

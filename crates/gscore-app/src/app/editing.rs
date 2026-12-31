@@ -635,8 +635,18 @@ impl GuitarScoreApp {
                 // Guitar Pro's design mode (the palette's Design tile toggles it too).
                 ActionId::ToggleDesignMode => {
                     self.view.design_mode = !self.view.design_mode;
+                    if self.view.design_mode {
+                        // One mode at a time: each gives a click on the score its meaning.
+                        for tab in &mut self.tabs {
+                            let _ = tab.document.editor_mut().set_step_entry(false);
+                        }
+                    }
                     ctx.request_repaint();
                     return;
+                }
+                ActionId::ToggleStepEntry => {
+                    // The editor switches it below.
+                    self.view.design_mode = false;
                 }
                 ActionId::ResetDesign => {
                     let commands = self.tabs.get(self.active).map_or_else(Vec::new, |tab| {

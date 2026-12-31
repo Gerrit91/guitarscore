@@ -2,8 +2,8 @@
 
 ## Arrange the lines
 
-The **layout manager** gives each section its own rules. Click the eye in the toolbar and choose
-**Views and layouts…**
+The **layout manager** gives each section its own rules. Click its tile at the top
+of the edit palette, or choose **Views and layouts…** under the eye in the toolbar.
 
 ![The layout manager: four bars per line in the whole song, two in the solo](../media/manual/layout-manager.png)
 
@@ -49,7 +49,8 @@ hand don't.
 
 ## Move signs by hand
 
-`Ctrl+Alt+D` turns **design mode** on and off.
+`Ctrl+Alt+D`, or its tile at the top of the edit palette, turns **design mode** on and off. It ends
+step entry, and step entry ends it.
 
 ![Design mode, with handles above the beats and a moved text in orange](../media/manual/design-mode.png)
 

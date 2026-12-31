@@ -68,6 +68,15 @@ pub(crate) struct Place {
 }
 
 impl Place {
+    /// The sandbox where it can be made, for the pictures of the manual
+    /// ([`crate::pictures`]).
+    pub(crate) fn for_pictures(root: &Path) -> Self {
+        Self {
+            folder: root.join("target").join("pictures-env"),
+            sandboxed: cfg!(target_os = "linux") && has_bwrap(),
+        }
+    }
+
     /// The folder for what the test run keeps.
     pub(crate) fn folder(&self) -> &Path {
         &self.folder
