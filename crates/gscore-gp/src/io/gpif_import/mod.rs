@@ -833,6 +833,11 @@ impl SongGpifOps for Song {
                 &diagrams,
                 &libraries,
             );
+            // GuitarScore addition: which kinds a track shows is said outside the GPIF, if at all
+            // (`Content/PartConfiguration`); a grand staff is a keyboard's then.
+            if !track.staves.is_empty() {
+                track.settings.tablature = false;
+            }
             track.bars_per_system = g_track.bars_per_system.filter(|bars| *bars > 0);
             // GuitarScore addition: the track's bars-per-line layout as written, and its
             // bypassed automations, so a save writes them back.

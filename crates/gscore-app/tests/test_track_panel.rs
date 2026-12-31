@@ -138,6 +138,80 @@ fn a_preset_color_and_the_staves_are_one_click_each() {
     );
 }
 
+/// Every track with standard notation is put on a grand staff with one click and back with
+/// another: a guitar by mistake, too.
+#[test]
+fn every_track_is_put_on_a_grand_staff_and_back() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    let track = TrackIndex::new(0);
+    let staves = |harness: &Harness<'static, GuitarScoreApp>| {
+        song(harness).track(track).unwrap().staff_count()
+    };
+    let before = song(&harness);
+    harness.get_by_label("Grand staff").click();
+    harness.run();
+    assert_eq!(staves(&harness), 2);
+    // Each staff shows what the track did: here standard notation and a tab.
+    harness.snapshot("track_panel_grand_staff");
+    let shown =
+        |harness: &Harness<'static, GuitarScoreApp>| song(harness).track(track).unwrap().staves();
+    assert_eq!(shown(&harness), before.track(track).unwrap().staves());
+    // The screen view has no paper margin: the brace still fits.
+    let page = harness.state().view().score_view;
+    harness.state_mut().view_mut().score_view = gscore_app::ScoreView::ScreenVertical;
+    harness.run();
+    harness.snapshot("grand_staff_screen_view");
+    harness.state_mut().view_mut().score_view = page;
+    harness.run();
+    harness.get_by_label("Tablature").click();
+    harness.run();
+    assert_eq!(shown(&harness), TrackStaves::NOTATION_ONLY);
+    undo(&mut harness);
+    // The one that is on stays on.
+    harness.get_by_label("Grand staff").click();
+    harness.run();
+    assert_eq!(staves(&harness), 2);
+    undo(&mut harness);
+    assert_eq!(staves(&harness), 1);
+    harness.get_by_label("Grand staff").click();
+    harness.run();
+    harness.get_by_label("Single staff").click();
+    harness.run();
+    assert_eq!(staves(&harness), 1);
+    let after = song(&harness);
+    assert_eq!(gscore_model::differences(&before, &after), Vec::new());
+}
+
+#[test]
+fn drums_and_tabs_alone_have_no_grand_staff() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    let off = |harness: &Harness<'static, GuitarScoreApp>| {
+        ["Single staff", "Grand staff"].map(|label| {
+            let tile = harness.get_by_label(label);
+            tile.accesskit_node().is_disabled()
+        })
+    };
+    assert_eq!(off(&harness), [false; 2]);
+    harness.get_by_label("Standard notation").click();
+    harness.run();
+    assert_eq!(off(&harness), [true; 2], "tablature alone");
+    harness.get_by_label("Grand staff").click();
+    harness.run();
+    let staves = song(&harness)
+        .track(TrackIndex::new(0))
+        .unwrap()
+        .staff_count();
+    assert_eq!(staves, 1);
+    harness.get_by_label("Standard notation").click();
+    harness.run();
+    assert_eq!(off(&harness), [false; 2]);
+    let command = gscore_edit::parse_line("set_track_drums track=1 drums=true");
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let _ = editor.execute_command(command.unwrap().unwrap()).unwrap();
+    harness.run();
+    assert_eq!(off(&harness), [true; 2], "drums");
+}
+
 /// A tab's stems always hang below it, as in Guitar Pro.
 #[test]
 fn stems_are_turned_only_where_standard_notation_shows_them() {
@@ -4041,6 +4115,164 @@ fn a_new_tracks_sound_source_is_chosen_in_its_window() {
     assert!(harness.query_by_label("Tight Metal Kit").is_none());
     undo(&mut harness);
     assert_eq!(tracks(&harness), 1, "one step");
+}
+
+/// A new piano is on a grand staff, unless that is switched off in its window.
+#[test]
+fn a_new_piano_has_a_grand_staff() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    for (track, staves) in [(1, 2), (2, 1)] {
+        harness.state_mut().open_new_track();
+        harness.run();
+        harness.get_by_label("Instruments: Keyboards").click();
+        harness.run();
+        if staves == 2 {
+            harness.snapshot("new_track_piano");
+        } else {
+            harness
+                .get_by_label("Single staff of the new track")
+                .click();
+            harness.run();
+        }
+        harness.get_by_label("Create track").click();
+        harness.run();
+        let own = song(&harness);
+        let view = own.track(TrackIndex::new(track)).unwrap();
+        assert_eq!(view.staff_count(), staves);
+        let lower = view.all_staves().last().unwrap();
+        let clef = lower.measures().next().unwrap().clef();
+        let bass = clef == Some(gscore_model::Clef::Bass);
+        assert_eq!(bass, staves == 2);
+    }
+    undo(&mut harness);
+    assert_eq!(song(&harness).track_count(), 2, "one step");
+}
+
+/// Opens the properties of the first track.
+fn open_properties(harness: &mut Harness<'static, GuitarScoreApp>) {
+    harness.get_by_label("Track properties").click();
+    harness.run();
+}
+
+fn choose_instrument(harness: &mut Harness<'static, GuitarScoreApp>, group: &str, name: &str) {
+    harness
+        .get_by_label(&format!("Instruments: {group}"))
+        .click();
+    harness.run();
+    harness.get_by_label(name).click();
+    harness.run();
+}
+
+/// The pitches of the first track's notes, in order.
+fn pitches(song: &Song) -> Vec<u8> {
+    let track = song.track(TrackIndex::new(0)).unwrap();
+    let voices = track.measures().flat_map(|bar| bar.voices());
+    let notes = voices.flat_map(|voice| voice.beats().flat_map(|beat| beat.notes()));
+    let pitches = notes.filter_map(|note| track.written_pitch(&note).ok());
+    pitches.map(|pitch| pitch.get()).collect()
+}
+
+/// The properties show all a new track is asked for, and change nothing by themselves.
+#[test]
+fn the_properties_have_every_field_and_change_nothing_by_themselves() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    let before = song(&harness);
+    open_properties(&mut harness);
+    harness.snapshot("track_properties");
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert!(gscore_model::differences(&before, &song(&harness)).is_empty());
+    assert!(!harness.state().document().unwrap().is_dirty());
+    // Another instrument and back to its own is no change either.
+    open_properties(&mut harness);
+    choose_instrument(&mut harness, "Bass", "Fingered bass");
+    choose_instrument(&mut harness, "Acoustic guitar", "Steel guitar");
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert!(!harness.state().document().unwrap().is_dirty());
+}
+
+/// Another instrument keeps the pitch of the notes, and the tuning when it has the same strings.
+#[test]
+fn another_instrument_keeps_the_notes() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    let before = song(&harness);
+    let first = TrackIndex::new(0);
+    let tuning = |song: &Song| song.track(first).unwrap().tuning().unwrap();
+    open_properties(&mut harness);
+    choose_instrument(&mut harness, "Acoustic guitar", "Nylon guitar");
+    harness.get_by_label("OK").click();
+    harness.run();
+    let nylon = song(&harness);
+    assert_eq!(nylon.track_sound(first).unwrap().program, 24);
+    assert_eq!(tuning(&nylon), tuning(&before), "still DADGAD");
+    undo(&mut harness);
+    assert!(gscore_model::differences(&before, &song(&harness)).is_empty());
+
+    open_properties(&mut harness);
+    choose_instrument(&mut harness, "Bass", "Fingered bass");
+    harness.get_by_label("OK").click();
+    harness.run();
+    let bass = song(&harness);
+    assert_eq!(bass.track(first).unwrap().string_count(), 4);
+    assert_eq!(pitches(&bass), pitches(&before));
+    assert_eq!(bass.track(first).unwrap().name(), "Steel Guitar");
+    undo(&mut harness);
+    assert!(gscore_model::differences(&before, &song(&harness)).is_empty());
+
+    // A piano comes with its two staves.
+    open_properties(&mut harness);
+    choose_instrument(&mut harness, "Keyboards", "Piano");
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(song(&harness).track(first).unwrap().staff_count(), 2);
+    undo(&mut harness);
+    assert!(
+        gscore_model::differences(&before, &song(&harness)).is_empty(),
+        "one step"
+    );
+}
+
+/// Of a track with several sounds, the window changes the first.
+#[test]
+fn the_properties_change_the_first_sound_alone() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    let first = TrackIndex::new(0);
+    let command = gscore_edit::parse_line("add_track_sound track=1 name=Lead program=30");
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let _ = editor.execute_command(command.unwrap().unwrap()).unwrap();
+    harness.run();
+    open_properties(&mut harness);
+    choose_instrument(&mut harness, "Acoustic guitar", "Nylon guitar");
+    harness.get_by_label("OK").click();
+    harness.run();
+    let song = song(&harness);
+    let program = |sound| song.track_sound_at(first, sound).unwrap().program;
+    assert_eq!((program(0), program(1)), (24, 30));
+}
+
+/// What the song does not take cannot be applied, and the button says why.
+#[test]
+fn properties_the_song_refuses_cannot_be_applied() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    open_properties(&mut harness);
+    let off = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.get_by_label("OK").accesskit_node().is_disabled()
+    };
+    assert!(!off(&harness));
+    // Its notes are on the strings that would go.
+    for _ in 0..4 {
+        harness.get_by_label("Fewer strings").click();
+        harness.run();
+    }
+    assert!(off(&harness));
+    harness.get_by_label("OK").hover();
+    harness.run_steps(40);
+    assert!(
+        harness
+            .query_by_label_contains("on the strings that would be removed")
+            .is_some()
+    );
 }
 
 /// The picker for any other color is in the menu of the track panel; a drag in it is one undo

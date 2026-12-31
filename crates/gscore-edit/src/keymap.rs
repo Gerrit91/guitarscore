@@ -52,6 +52,10 @@ Left = cursor_left
 Right = cursor_right
 Up = cursor_up_string
 Down = cursor_down_string
+# On standard notation Up and Down move the note; with these the cursor goes alone.
+Cmd+Alt+Up = cursor_line_up
+Cmd+Alt+Down = cursor_line_down
+Enter = enter_note
 Shift+Left = select_left
 Shift+Right = select_right
 Shift+Up = select_line_up

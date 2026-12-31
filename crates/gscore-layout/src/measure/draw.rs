@@ -673,6 +673,9 @@ impl MeasureLayout {
             right,
             content: xs.first().copied().unwrap_or(right),
             beats,
+            in_rest_run: self.rest_run() != super::RestRun::None,
+            bottom_line: (self.clef != notation::Clef::Percussion)
+                .then(|| self.clef.bottom_line_step()),
         }
     }
 

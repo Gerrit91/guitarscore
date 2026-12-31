@@ -85,24 +85,18 @@ impl<'a> Part<'a> {
         let staves = options.staves_of(&track_view);
         // Drums are always written on a percussion staff. Their "frets" are MIDI drum
         // notes; the track's tablature switch adds a drum tab that shows them, as Guitar
-        // Pro does. A track with several staves (a keyboard's treble and bass) is written
-        // in standard notation only, as Guitar Pro shows it.
+        // Pro does. Each staff of a grand staff has the kinds the track shows.
         let drums = view.is_percussion();
-        let keyboard = track_view.staff_count() > 1;
-        let notation = if drums || keyboard || (options.notation && staves.notation()) {
+        let notation = if drums || (options.notation && staves.notation()) {
             Notation::for_track(view)?
         } else {
             None
         };
         // Slash notation is a staff of its own, with or without notation and tab. Drums
-        // already have their percussion staff, and a keyboard's staves are notation.
-        let slash = !drums && !keyboard && staves.slash();
+        // already have their percussion staff.
+        let slash = !drums && staves.slash();
         // A track showing neither notation nor slash always keeps its tab.
-        let show_tab = if drums {
-            staves.tablature()
-        } else {
-            !keyboard && (staves.tablature() || (notation.is_none() && !slash))
-        };
+        let show_tab = staves.tablature() || (!drums && notation.is_none() && !slash);
         let ctx = Context {
             options,
             fonts,
@@ -505,6 +499,27 @@ impl<'a> Part<'a> {
             let frame = Staff::new(3, notation_staff.spacing());
             top + notation_staff.line_y(1) + frame.height()
         }
+    }
+
+    /// The top and bottom line of each of its rows as their barlines have them, the highest
+    /// first: slashes, notation, tab.
+    pub(super) fn rows(&self, top: f32, measures: std::ops::Range<usize>) -> Vec<(f32, f32)> {
+        let notation_staff = notation::staff();
+        let mut rows = Vec::new();
+        if self.show_slash {
+            let frame = Staff::new(3, notation_staff.spacing());
+            let line = top + notation_staff.line_y(1);
+            rows.push((line, line + frame.height()));
+        }
+        if self.ctx.notation.is_some() {
+            let line = top + self.below_slash(measures.clone());
+            rows.push((line, line + notation_staff.height()));
+        }
+        if self.show_tab {
+            let line = top + self.tab_offset(measures);
+            rows.push((line, line + self.ctx.staff.height()));
+        }
+        rows
     }
 
     /// The room a system starting with measure `index` needs before its first measure:

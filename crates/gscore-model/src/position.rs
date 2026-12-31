@@ -121,7 +121,7 @@ impl fmt::Display for StringNumber {
 
 /// Highest fret value accepted. Percussion tracks store MIDI drum notes in the fret field,
 /// so the limit is the MIDI range rather than a guitar's fret count.
-const MAX_FRET: u8 = 127;
+pub(crate) const MAX_FRET: u8 = 127;
 
 /// A fret number (0 = open string). On percussion tracks: the MIDI drum note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

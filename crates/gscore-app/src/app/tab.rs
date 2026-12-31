@@ -108,6 +108,10 @@ pub(super) struct Tab {
     pub(super) drag_anchor: Option<Cursor>,
     /// The selection whose end is being dragged; its anchor is the end that stays.
     pub(super) drag_edge: Option<gscore_edit::Selection>,
+    /// Step entry's press on the standard notation that moved: still that note.
+    pub(super) held_note: Option<super::voices::Spot>,
+    /// The fret being dragged on the tablature in step entry.
+    pub(super) fret_drag: Option<super::ghost::FretDrag>,
     /// Beat hit when opening the menu, even if the cursor stayed in a selection.
     pub(super) menu_beat: Option<BeatPosition>,
     /// Guitar Pro's design mode on the page: the drag in progress between frames.
@@ -362,6 +366,8 @@ impl Tab {
             edit_palette: EditPaletteState::default(),
             drag_anchor: None,
             drag_edge: None,
+            held_note: None,
+            fret_drag: None,
             menu_beat: None,
             design: super::design::DesignState::default(),
             palette_anchor: None,

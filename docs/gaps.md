@@ -109,8 +109,8 @@ open-string tunings. Separate guitar presets are unavailable.
    give the same pitch (checked on all 26 band files, 2026-11-13: every first-staff note
    agrees with its `Midi`): such tracks play every note and show standard notation only,
    as Guitar Pro does (fixed 2026-11-06; this entry was older). Still open: notes are
-   entered on those stand-in strings (a voice track's tab, if switched on, shows a fret
-   below the lowest string as "?"). MIDI import makes such a track for every non-guitar,
+   entered on those stand-in strings (a voice track's tab, if switched on, shows a note
+   below its string as a negative number, such as -7). MIDI import makes such a track for every non-guitar,
    non-bass program (2026-12-03), with tablature off and the pitches exact.
 3. **Playback controls.** Fermatas and D.C./D.S./coda are played now, and a speed
    dropdown (25-150 %, any value typed) with a speed trainer, WAV export and count-in navigation are in
@@ -220,12 +220,12 @@ export says so).
 5. **Second staves are drawn and edited** since 2026-11-13 (read and played since
    2026-11-13). A GP6/GP7 track with two staves (a piano's or synth's treble and bass)
    stacks them in the score, one row per staff, in their own clefs, joined by a brace and
-   one barline and named once; each is notation only, as Guitar Pro writes a keyboard.
+   one barline and named once; each shows the kinds chosen for the track (since 2026-12-31).
    Positions, the cursor (Up/Down cross from one staff to the next), clicks, undo, the
    recovery journal (`staff=`), copy/paste and issues all address a staff. Still open: the
    tuning dialog edits the first staff only (the panel lists every staff's tuning);
    MusicXML with second staves; `gscore-cli dump` and the lyrics editor show the first
-   staff only. GP3-5 exports leave further staves out and say so.
+   staff only. A track is put on a grand staff and back since 2026-12-31. GP3-5 exports leave further staves out and say so.
 6. **Lyrics and fingerings** can be shown and edited: five lyric lines under the tab, per
    syllable on the beats, and left/right-hand fingerings in the notation. Chord diagrams
    can be created, shown in the score, edited and removed. Still open: lyric editing is

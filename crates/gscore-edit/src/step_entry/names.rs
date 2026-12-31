@@ -41,7 +41,7 @@ impl TabEditor {
 
     /// The pitch a note by name is entered near: the note entered last, else the nearest
     /// note before the cursor, else a third of the way up the neck.
-    pub(super) fn reference_pitch(&self, neck: &Neck) -> i16 {
+    pub(crate) fn reference_pitch(&self, neck: &Neck) -> i16 {
         let last = self
             .live_step()
             .and_then(|step| step.notes.last())

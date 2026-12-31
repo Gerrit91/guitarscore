@@ -40,6 +40,7 @@ mod editing_workflow;
 mod eq_editor;
 mod file_position;
 mod files;
+mod ghost;
 mod grace_editor;
 mod grid;
 mod harmonic_diagram;
@@ -135,6 +136,8 @@ mod sound_automation;
 mod sound_chain;
 mod spectrum;
 mod spectrum_plot;
+#[cfg(test)]
+mod staff_entry_tests;
 mod staff_pickers;
 mod staff_widgets;
 mod stems_window;

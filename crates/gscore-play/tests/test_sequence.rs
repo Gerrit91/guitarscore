@@ -638,6 +638,48 @@ fn a_tick_maps_back_to_the_beat_playing_there() {
     );
 }
 
+/// Each staff of a grand staff has its own rhythm: the cursor on the lower one glides by the
+/// lower one's beats.
+#[test]
+fn the_playing_beat_is_that_of_the_cursors_staff() {
+    let (low, high) = ([TestNote::new(6, 0)], [TestNote::new(1, 5)]);
+    let mut song =
+        testing::song_with_notes(&[(2, &low), (8, &high), (8, &high), (4, &high)]).unwrap();
+    let _ = song.set_grand_staff(TrackIndex::new(0), true).unwrap();
+    let sequence = Sequence::new(&song, None).unwrap();
+    let track = song.track(TrackIndex::new(0)).unwrap();
+    let mut rhythms = Vec::new();
+    for staff in [0, 1].map(gscore_model::StaffIndex::new) {
+        let at = BeatPosition {
+            staff,
+            track: TrackIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(0),
+        };
+        let bar = track.on_staff(staff).unwrap();
+        let bar = bar.measure(at.measure).unwrap();
+        let mut start = 0;
+        let mut rhythm = Vec::new();
+        for beat in bar.voice(at.voice).unwrap().beats() {
+            let length = beat.duration().unwrap();
+            let end = start + 3840 * length.numerator() / length.denominator();
+            for tick in [start, (start + end) / 2, end - 1] {
+                let span = sequence.beat_span_at(&song, at, tick).unwrap();
+                let own = BeatPosition {
+                    beat: beat.index(),
+                    ..at
+                };
+                assert_eq!((span.at, span.start, span.end), (own, start, end));
+            }
+            rhythm.push(end - start);
+            start = end;
+        }
+        rhythms.push(rhythm);
+    }
+    assert_ne!(rhythms[0], rhythms[1]);
+}
+
 #[test]
 fn the_playing_beat_knows_where_it_starts_and_ends() {
     let at = |measure: usize, beat: usize| BeatPosition {

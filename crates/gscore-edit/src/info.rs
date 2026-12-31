@@ -394,6 +394,15 @@ pub(crate) const CLEAR_NOTE: CommandInfo = CommandInfo {
     params: &[TRACK, MEASURE, VOICE, BEAT, STRING],
 };
 
+pub(crate) const MOVE_NOTE: CommandInfo = CommandInfo {
+    id: "move_note",
+    aliases: &[],
+    label: "Move a note",
+    help: "Moves the note on one string up or down by semitones, with its effects and the notes \
+           tied to it. It stays on its string where it can.",
+    params: &[TRACK, MEASURE, VOICE, BEAT, STRING, SEMITONES],
+};
+
 pub(crate) const SET_DURATION: CommandInfo = CommandInfo {
     id: "set_duration",
     aliases: &[],
@@ -894,6 +903,23 @@ pub(crate) const SET_TRACK_STAVES: CommandInfo = CommandInfo {
     params: &[TRACK, STAVES],
 };
 
+pub(crate) const SET_GRAND_STAFF: CommandInfo = CommandInfo {
+    id: "set_grand_staff",
+    aliases: &[],
+    label: "Write on a grand staff",
+    help: "Writes the track on two staves, the notes below middle C on the lower one, or on one \
+           staff again.",
+    params: &[
+        TRACK,
+        ParamInfo {
+            name: "on",
+            required: true,
+            default: None,
+            help: "true for a grand staff, false for one staff",
+        },
+    ],
+};
+
 pub(crate) const SET_MASTER_VOLUME: CommandInfo = CommandInfo {
     id: "set_master_volume",
     aliases: &[],
@@ -1029,6 +1055,29 @@ pub(crate) const SET_TRACK_TUNING_NAME: CommandInfo = CommandInfo {
            named by its notes.",
     params: &[TRACK, NAME],
 };
+pub(crate) const SET_TRACK_TUNING: CommandInfo = CommandInfo {
+    id: "set_track_tuning",
+    aliases: &[],
+    label: "Change the strings, keep the notes",
+    help: "Gives the track other open strings and a capo. Its notes keep their pitch and get new \
+           strings and frets.",
+    params: &[
+        TRACK,
+        ParamInfo {
+            name: "strings",
+            required: true,
+            default: None,
+            help: "the open strings from the lowest up, such as E1,A1,D2,G2",
+        },
+        ParamInfo {
+            name: "capo",
+            required: false,
+            default: Some("0"),
+            help: "the capo fret, 0 for none",
+        },
+    ],
+};
+
 pub(crate) const SET_TRACK_STRING_PITCH: CommandInfo = CommandInfo {
     id: "set_track_string_pitch",
     aliases: &[],
@@ -2294,6 +2343,7 @@ pub(crate) const REDO: CommandInfo = CommandInfo {
 pub const COMMANDS: &[CommandInfo] = &[
     SET_FRET,
     CLEAR_NOTE,
+    MOVE_NOTE,
     SET_DURATION,
     INSERT_BEAT,
     PASTE_BEATS,
@@ -2335,6 +2385,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_TRACK_REVERB,
     SET_TRACK_CHORUS,
     SET_TRACK_STAVES,
+    SET_GRAND_STAFF,
     SET_MASTER_VOLUME,
     SET_MASTER_PAN,
     SET_TRACK_MUTE,
@@ -2345,6 +2396,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_TRACK_WRITTEN_PITCH,
     SET_CONCERT_TONE,
     SET_TRACK_STRINGS,
+    SET_TRACK_TUNING,
     SET_TRACK_STRING_PITCH,
     SET_TRACK_TUNING_NAME,
     SET_SONG_TEXT,

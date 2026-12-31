@@ -564,6 +564,9 @@ pub(super) enum GroupJoin {
 
 /// Space between the brace and the line joining a track's staves.
 const BRACE_GAP: f32 = 0.35;
+/// The brace's greatest width, and its greatest thickness.
+const BRACE_WIDTH: f32 = 1.4;
+const BRACE_THICKNESS: f32 = 0.5;
 /// Gap between a track's name and the brace or bracket joining its staves.
 const NAME_JOIN_GAP: f32 = 0.5;
 
@@ -572,21 +575,21 @@ const NAME_JOIN_GAP: f32 = 0.5;
 const BRACKET_GAP: f32 = 0.25;
 const BRACKET_THICKNESS: f32 = 0.5;
 
-/// Room for a brace left of the system's bracket: its gap, and its width around two staves.
-const BRACE_ROOM: f32 = BRACE_GAP + 1.5;
+/// Room for a brace left of the staves or of the system's bracket.
+const BRACE_ROOM: f32 = BRACE_GAP + BRACE_WIDTH + 0.1;
 
 /// The room, in staff spaces, that the bracket and the track names take left of the staves
 /// when `tracks` of `song` are shown together, with a brace where one of them has several
-/// staves; none for a single track, which has no name there. A left margin this wide just
-/// holds them.
+/// staves. A single track has no name there: it needs room for its brace only. A left margin
+/// this wide just holds them.
 pub fn name_room(song: &Song, tracks: &[TrackIndex]) -> f32 {
-    if tracks.len() < 2 {
-        return 0.0;
-    }
     let braced = tracks.iter().any(|&track| {
         song.track(track)
             .is_some_and(|track| track.staff_count() > 1)
     });
+    if tracks.len() < 2 {
+        return if braced { BRACE_ROOM } else { 0.0 };
+    }
     BRACKET_GAP
         + BRACKET_THICKNESS
         + if braced { BRACE_ROOM } else { 0.0 }
@@ -627,7 +630,7 @@ pub(super) fn draw_group(
             color: ColorToken::Barline,
         });
         reach = match group.join {
-            GroupJoin::Brace => draw_brace(top, bottom, reach, &fonts.music, ops),
+            GroupJoin::Brace => draw_brace(top, bottom, reach, ops),
             GroupJoin::Bracket if !group.system_bracket => {
                 draw_bracket(top, bottom, left, ops);
                 bracket_edge
@@ -685,6 +688,42 @@ pub(super) fn draw_system_join(
     }
 }
 
+/// Runs the barlines drawn in `staff_ops` on through the space between the `rows` of a grand
+/// staff (the top and bottom line of each, from the highest down), so that each is one line.
+pub(super) fn join_barlines(
+    staff_ops: std::ops::Range<usize>,
+    rows: &[(f32, f32)],
+    ops: &mut Vec<DrawOp>,
+) {
+    /// How far a piece reaches into the barlines it joins, so that no seam shows.
+    const OVERLAP: f32 = 0.05;
+    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+    let mut joins = Vec::new();
+    for ((top, bottom), (next_top, _)) in rows.iter().zip(rows.iter().skip(1)) {
+        for op in ops.get(staff_ops.clone()).unwrap_or_default() {
+            // A whole barline of the row, not a dash of a free-time bar's.
+            if let DrawOp::Line {
+                from,
+                to,
+                thickness,
+                color: ColorToken::Barline,
+            } = *op
+                && near(from.x, to.x)
+                && near(from.y, *top)
+                && near(to.y, *bottom)
+            {
+                joins.push(DrawOp::Line {
+                    from: Point::new(to.x, *bottom - OVERLAP),
+                    to: Point::new(to.x, *next_top + OVERLAP),
+                    thickness,
+                    color: ColorToken::Barline,
+                });
+            }
+        }
+    }
+    ops.extend(joins);
+}
+
 /// A bar's place in a multi-bar rest: `place` (the rest's, with the bar's own measure)
 /// cut to its slice from `start`, `width` wide (`left` is where a click into it counts
 /// from), each voice's `beats` spread evenly across the slice from its start, so a
@@ -740,24 +779,33 @@ fn draw_bracket(top: f32, bottom: f32, left: f32, ops: &mut Vec<DrawOp>) {
     }
 }
 
-/// The brace joining a track's staves at the system's start, stretched from `top` to
-/// `bottom`, left of the line at `left`.
-/// Draws the brace and returns how far left it reaches.
-fn draw_brace(top: f32, bottom: f32, left: f32, font: &MusicFont, ops: &mut Vec<DrawOp>) -> f32 {
-    let glyph = Glyph::Brace;
-    let bbox = font.bbox(glyph);
-    let natural = (bbox.y_max - bbox.y_min).max(f32::MIN_POSITIVE);
+/// The brace joining a track's staves at the system's start, from `top` to `bottom`, left of the
+/// line at `left`. The music font's grows as wide as it is tall, which is too heavy around
+/// staves with tabs: this one is drawn, and gets no wider than [`BRACE_WIDTH`]. Returns how far
+/// left it reaches.
+fn draw_brace(top: f32, bottom: f32, left: f32, ops: &mut Vec<DrawOp>) -> f32 {
+    /// Its width, and its thickness in the middle of each half, to its height.
+    const WIDTH: f32 = 0.085;
+    const THICKNESS: f32 = 0.03;
+    /// The thickness at its ends and its tip.
+    const END: f32 = 0.12;
     let height = (bottom - top).max(0.0);
-    // Stretched only vertically enough to reach both staves: the glyph is drawn in one
-    // scale, so a tall group gets a wide brace, as engraved braces do.
-    let scale = (height / natural).max(f32::MIN_POSITIVE);
-    let advance = font.advance(glyph) * scale;
-    let x = left - advance - BRACE_GAP;
-    ops.push(DrawOp::Glyph {
-        glyph,
-        at: Point::new(x, bottom - bbox.y_min * scale),
-        scale,
-        color: ColorToken::Barline,
-    });
-    x + bbox.x_min * scale
+    let width = (height * WIDTH).min(BRACE_WIDTH);
+    let thickness = (height * THICKNESS).clamp(END, BRACE_THICKNESS);
+    let (right, middle) = (left - BRACE_GAP, (top + bottom) / 2.0);
+    let tip = right - width;
+    // Each half swings out to the left and back before it runs to the tip.
+    for end in [top, bottom] {
+        let reach = (middle - end) * 0.3;
+        ops.push(DrawOp::Slur {
+            from: Point::new(right, end),
+            to: Point::new(tip, middle),
+            control1: Point::new(right - width * 1.9, end + reach),
+            control2: Point::new(tip + width * 1.9, middle - reach),
+            thickness,
+            end_thickness: END,
+            color: ColorToken::Barline,
+        });
+    }
+    tip
 }

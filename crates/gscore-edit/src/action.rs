@@ -21,6 +21,13 @@ pub enum ActionId {
     CursorUpString,
     /// Move to the next lower string.
     CursorDownString,
+    /// On standard notation, move to the next line or space up and leave the note where it
+    /// is; on the tablature as `CursorUpString`.
+    CursorLineUp,
+    /// The same down.
+    CursorLineDown,
+    /// Write the note of the cursor's line (standard notation).
+    EnterNote,
     /// Move to the first beat of the previous measure.
     PreviousMeasure,
     /// Move to the first beat of the next measure.
@@ -658,6 +665,17 @@ pub const ACTIONS: &[ActionInfo] = &[
         "cursor_down_string",
         "Lower string",
     ),
+    info(
+        ActionId::CursorLineUp,
+        "cursor_line_up",
+        "Cursor up without the note",
+    ),
+    info(
+        ActionId::CursorLineDown,
+        "cursor_line_down",
+        "Cursor down without the note",
+    ),
+    info(ActionId::EnterNote, "enter_note", "Enter note"),
     info(
         ActionId::PreviousMeasure,
         "previous_measure",
@@ -1389,6 +1407,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 207, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 210, "one entry per ActionId variant");
     }
 }

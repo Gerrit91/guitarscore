@@ -7,7 +7,7 @@ use gscore_gp::{KeptPitch, SpelledPitch};
 use crate::error::ModelError;
 use crate::song::Song;
 use crate::views::{NoteKind, NoteView, TrackView};
-use crate::{BeatIndex, BeatPosition, Fret, MeasureIndex, StringNumber};
+use crate::{BeatIndex, BeatPosition, Fret, MeasureIndex, Pitch, StringNumber};
 
 /// The accidental a note is written with (whether or not the bar needs it shown).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -160,6 +160,84 @@ impl TrackView<'_> {
             },
             chosen: chosen.is_some(),
         })
+    }
+}
+
+/// The letters each key signature alters, in the order it writes them.
+const SHARP_ORDER: [usize; 7] = [3, 0, 4, 1, 5, 2, 6];
+const FLAT_ORDER: [usize; 7] = [6, 2, 5, 1, 4, 0, 3];
+
+/// How far `key` (sharps, flats below 0) moves the letter with this index, C first.
+fn key_alters(letter: usize, key: i8) -> i32 {
+    let count = usize::from(key.unsigned_abs());
+    let (order, by) = if key > 0 {
+        (SHARP_ORDER, 1)
+    } else {
+        (FLAT_ORDER, -1)
+    };
+    if order.iter().take(count).any(|own| *own == letter) {
+        by
+    } else {
+        0
+    }
+}
+
+/// The lines and spaces of the staff, counted as steps of the written scale: `octave * 7 +
+/// letter`, so C4 is 28 and the D above it 29.
+impl TrackView<'_> {
+    /// The step `note` is written on in a bar where the song has `key` sharps; `None` for a
+    /// drum and for a note without a pitch.
+    pub fn written_step(&self, note: &NoteView<'_>, key: i8) -> Option<i32> {
+        let accidental = self.spelling(note, key)?.accidental;
+        let written = i32::from(self.written_pitch(note).ok()?.get());
+        let natural = written
+            .saturating_add(self.staff_shift())
+            .saturating_sub(accidental.semitones());
+        let class = natural.rem_euclid(12);
+        let letter = LETTERS.iter().position(|(_, own)| *own == class)?;
+        let octave = natural.div_euclid(12).saturating_sub(1);
+        Some(
+            octave
+                .saturating_mul(7)
+                .saturating_add(i32::try_from(letter).ok()?),
+        )
+    }
+
+    /// The pitch ([`Self::written_pitch`]) of a note written on `step` without an accidental
+    /// in a bar where the song has `key` sharps; `None` outside MIDI's range and for drums.
+    pub fn pitch_on_step(&self, step: i32, key: i8) -> Option<Pitch> {
+        if self.is_percussion() {
+            return None;
+        }
+        let letter = usize::try_from(step.rem_euclid(7)).ok()?;
+        let (_, class) = LETTERS.get(letter)?;
+        let written = step
+            .div_euclid(7)
+            .saturating_add(1)
+            .saturating_mul(12)
+            .saturating_add(*class)
+            .saturating_add(key_alters(letter, self.shown_key(key)));
+        let pitch = written.saturating_sub(self.staff_shift());
+        Pitch::new(u8::try_from(pitch).ok()?).ok()
+    }
+
+    /// The name of the note on `step` in a bar where the song has `key` sharps: `F#4`. With
+    /// `own`, that note's accidental counts and not the key's.
+    pub fn step_name(&self, step: i32, key: i8, own: Option<Accidental>) -> String {
+        let letter = usize::try_from(step.rem_euclid(7)).unwrap_or(0);
+        let name = LETTERS.get(letter).map_or("", |(name, _)| *name);
+        let alters = own.map_or_else(
+            || key_alters(letter, self.shown_key(key)),
+            Accidental::semitones,
+        );
+        let sign = match alters {
+            1 => "#",
+            2 => "##",
+            -1 => "b",
+            -2 => "bb",
+            _ => "",
+        };
+        format!("{name}{sign}{}", step.div_euclid(7))
     }
 }
 

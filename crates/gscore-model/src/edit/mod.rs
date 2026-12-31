@@ -20,10 +20,12 @@ mod design;
 mod dynamics;
 mod effect_edits;
 mod file_lines;
+mod grand_staff;
 mod headers;
 pub(crate) mod line_rules;
 pub(crate) mod measures;
 mod mix;
+mod new_strings;
 mod notes;
 mod paste;
 pub use bar_rests::WrongBar;
@@ -608,6 +610,12 @@ enum ChangeKind {
         at: TrackIndex,
         previous: (bool, bool, bool),
     },
+    /// A track got another number of staves, or other strings for the same notes; `previous` is
+    /// what it had.
+    Staves {
+        at: TrackIndex,
+        previous: Box<grand_staff::StavesBefore>,
+    },
     /// What the song sounds like was transposed; `previous` is each changed track's
     /// transposition in semitones before the edit, `previous_active` the on/off switch.
     SongTranspose {
@@ -685,6 +693,10 @@ impl Change {
                 .iter()
                 .map(|(_, notes)| notes.len().saturating_mul(size_of::<gscore_gp::Note>()))
                 .sum(),
+            ChangeKind::Staves { previous, .. } => {
+                let bars = previous.bars().map(measure_size);
+                bars.fold(0_usize, usize::saturating_add)
+            }
             ChangeKind::BarVoices { previous, .. } => {
                 let beats = previous.iter().flat_map(|voice| &voice.beats);
                 beats.map(beat_size).fold(0_usize, usize::saturating_add)
@@ -1325,6 +1337,14 @@ impl Song {
                 }
                 Ok(())
             }),
+            ChangeKind::Staves { at, previous } => {
+                self.edit_track_settings(|inner| {
+                    previous.restore(track_mut(inner, *at)?);
+                    Ok(())
+                })?;
+                self.touch_all_measures();
+                Ok(())
+            }
             ChangeKind::BarVoices { at, previous } => self.edit_measure_at(*at, |measure| {
                 measure.voices.clone_from(previous);
                 Ok(())

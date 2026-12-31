@@ -13,7 +13,9 @@ the source of the keys; `docs/manual/keyboard.md` lists them for users.
 | `cursor_measure_start` / `cursor_measure_end` | first/last beat of the bar (its start when empty) | Home / End | |
 | `cursor_home` / `cursor_end` | start/end of the tab (track) | Ctrl+Home / Ctrl+End | |
 | `select_all` | select every bar of every track | Ctrl+A | copy, cut and delete then act on the whole song |
-| `cursor_up_string` / `cursor_down_string` | move cursor between strings | Arrow Up / Arrow Down | |
+| `cursor_up_string` / `cursor_down_string` | move cursor between strings; on standard notation move the note by a line or space within the key | Arrow Up / Arrow Down | |
+| `cursor_line_up` / `cursor_line_down` | on standard notation move the cursor and leave the note; on the tab between strings | Ctrl+Alt+Up / Ctrl+Alt+Down | |
+| `enter_note` | write the note of the cursor's line (standard notation) | Enter | |
 | `enter_fret` | type a fret number on the current string  | [0-9] | For multi-digit numbers there is a small time window ~0.5s in which a second digit can be provided |
 | `set_duration` | set note/beat duration | + / - | Plus makes the note shorter, minus makes it longer |
 | `insert_beat` / `delete_beat` | add/remove a beat | insert / delete | Using `cursor_right` also adds a bit if the last note in the bar is reached and the bar is still not complete |
@@ -26,4 +28,4 @@ the source of the keys; `docs/manual/keyboard.md` lists them for users.
 | `save` | save the file | ctrl+s | |
 | `close_tab` | close the active tab (asking about unsaved changes) | ctrl+w | Leaves an empty workspace when the last tab closes |
 | `edit_beat_text` | text written above the current beat | t | the dialog's text field takes the keyboard at once (Guitar Pro's shortcut) |
-| `toggle_step_entry` | step entry on/off: every note, chord or rest entered moves the cursor on (M23) | N | as MuseScore's note input; also a button beside the voices in the edit palette's Note input, and the Tools menu. In the mode: a-g notes by name, A-G into the chord, alt+digit a fret into the chord, r a rest, Escape leaves |
+| `toggle_step_entry` | step entry on/off: every note, chord or rest entered moves the cursor on (M23) | Shift+N | as MuseScore's note input; also a button beside the voices in the edit palette's Note input, and the Tools menu. In the mode: a-g notes by name, A-G into the chord, alt+digit a fret into the chord, r a rest, Escape leaves |

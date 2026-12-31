@@ -30,7 +30,8 @@ If another command already uses the key, the app tells you and asks before repla
 | Key | Does |
 |---|---|
 | `←` `→` | Previous / next beat |
-| `↑` `↓` | Higher / lower string |
+| `↑` `↓` | Higher / lower string; on standard notation, the note goes up / down |
+| `Ctrl+Alt+↑` `Ctrl+Alt+↓` | On standard notation: the cursor alone goes up / down |
 | `Ctrl+←` `Ctrl+→` | Previous / next bar |
 | `Ctrl+Alt+←` `Ctrl+Alt+→` | Previous / next section |
 | `Ctrl+↑` `Ctrl+↓` | Previous / next track |

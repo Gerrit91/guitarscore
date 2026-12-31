@@ -1,24 +1,83 @@
 # Writing music
 
-[Notes](#notes) · [Selecting](#selecting) · [Command palette](#command-palette) ·
+[Tablature](#tablature) · [Standard notation](#standard-notation) ·
+[Step entry](#step-entry) · [Selecting](#selecting) · [Command palette](#command-palette) ·
 [Chords](#chords) · [Voices](#voices) · [Fingering](#fingering) · [Bars](#bars) · [Text](#text) ·
 [History](#history)
 
-## Notes
+## Tablature
 
 <img src="../media/manual/palette.png" width="150" align="right" alt="The edit palette with all its sections">
+
+Guitars, basses and other fretted instruments get tablature by default: a line for each string, with the
+number of the fret on it. Click a string to put the cursor there.
 
 | To | Do |
 |---|---|
 | Enter a note | Type its fret; `1` `2` quickly is fret 12 |
-| Change its length | `+` shorter, `-` longer |
-| Move to the next string, same fret | `Alt+↑` `Alt+↓` |
-| Move to the next string, same pitch | `Ctrl+Shift+↑` `Ctrl+Shift+↓` |
+| Go to another string | `↑` `↓` |
+| Go to another beat | `←` `→` |
+| Change a note's length | `+` shorter, `-` longer |
+| Move the note to the next string, same fret | `Alt+↑` `Alt+↓` |
+| Move the note to the next string, same pitch | `Ctrl+Shift+↑` `Ctrl+Shift+↓` |
 | Add an effect | Click its tile, or press its key (shown in the tooltip) |
 | Remove a note | `Delete` |
 | Remove a bar | `Ctrl+Delete` |
 
 **Tools** also shows a fretboard, a keyboard and a drum map to click notes on.
+
+## Standard notation
+
+Every track can also be shown in standard notation. Keyboards, bowed strings, winds and voices get it by
+default instead of tablature; guitars and basses get both.
+
+The tiles under **Appearance** in the track panel show and hide each staff:
+
+| Tile | Shows |
+|---|---|
+| **Standard notation** | Notes on five lines |
+| **Tablature** | Strings and frets |
+| **Slash notation** | Only the rhythm |
+| **Grand staff** | A second staff for the notes below middle C, as for a piano |
+
+Both staves show the same music. Click the standard notation, and the keyboard writes there:
+
+| To | Do |
+|---|---|
+| Enter a note | Click its line or space, then `Enter` |
+| Move the note up or down in the key | `↑` `↓` |
+| Move only the cursor | `Ctrl+Alt+↑` `Ctrl+Alt+↓` |
+| Add a note to a chord | Move only the cursor to its line, then `Enter` |
+
+The app chooses the string and fret for you. Lengths, effects and `Delete` work as on the tablature.
+To type frets again, click the tablature.
+
+## Step entry
+
+`Shift+N` turns step entry on and off; `Escape` ends it too. While it is on, a note from the keyboard
+or MIDI moves the cursor on to the next beat:
+
+| Key | Does |
+|---|---|
+| `0` to `9` | Fret, on the tablature |
+| `Enter` | The note of the cursor's line, on standard notation |
+| `A` to `G` | Note by name |
+| `Shift+A` to `Shift+G` | Adds a note to the chord just entered |
+| `R` | Rest |
+| `Alt+↑` `Alt+↓` | The note just entered, a semitone up / down |
+
+The mouse writes too. The note to be written shows under the pointer, and the cursor stays on the beat
+you click:
+
+| On | Do | Result |
+|---|---|---|
+| Tablature | Click a string | The last fret; at first `0` |
+| Tablature | Press, **drag up or down**, let go | Another fret; `Escape` cancels |
+| Standard notation | Click a line or space | That note |
+| A beat with notes | Click beside them | One more note in the chord |
+| A note | Click it | Takes it out |
+
+Dragging does not select beats here: use `Shift` + arrows, or turn step entry off.
 
 ## Selecting
 

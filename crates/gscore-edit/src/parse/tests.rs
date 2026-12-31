@@ -66,6 +66,14 @@ fn parses_every_command_and_fills_defaults() {
             },
         ),
         (
+            "move_note track=1 measure=1 voice=2 beat=1 string=3 semitones=-2",
+            Command::MoveNote {
+                at: at(0, 0, 1, 0),
+                string: StringNumber::new(3).unwrap(),
+                semitones: -2,
+            },
+        ),
+        (
             "clear_note track=1 measure=1 voice=2 beat=1 string=3",
             Command::ClearNote {
                 at: at(0, 0, 1, 0),
@@ -644,6 +652,11 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             at: at(0, 0, 0, 0),
             string,
         },
+        Command::MoveNote {
+            at: at(0, 0, 0, 0),
+            string,
+            semitones: 1,
+        },
         Command::PasteBeats {
             at: at(0, 9, 0, 3),
             music: crate::PastedBeats::new(
@@ -780,6 +793,17 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             track,
             semitones: -9,
             octave: 1,
+        },
+        Command::SetGrandStaff {
+            track: TrackIndex::new(1),
+            on: true,
+        },
+        Command::SetTrackTuning {
+            track: TrackIndex::new(1),
+            strings: [28, 33, 38, 43]
+                .map(|own| Pitch::new(own).unwrap())
+                .to_vec(),
+            capo: 2,
         },
         Command::SetConcertTone { on: true },
         Command::SetPageLine {

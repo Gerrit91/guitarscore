@@ -137,15 +137,102 @@ pub(super) fn theme(theme: &Theme, voice: VoiceIndex, multi: bool) -> Theme {
     own
 }
 
-/// What `point` is on for the cursor: a beat of its own voice, or in the multivoice mode the
-/// beat with a note on the string there. In a track that does not use the cursor's voice it
-/// is the first one.
-pub(super) fn hit(
+/// Where the cursor goes for a point of the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Spot {
+    /// The beat, and the string of the tablature or of the note on the line.
+    pub(super) cursor: Cursor,
+    /// On standard notation: the line or space (see `TabEditor::staff_cursor`).
+    pub(super) step: Option<i32>,
+}
+
+impl Spot {
+    /// Puts the editor's cursor there, for the keyboard to go on from.
+    pub(super) fn go(self, editor: &mut gscore_edit::TabEditor) {
+        match self.step {
+            Some(step) => editor.set_cursor_on_staff(self.cursor, step),
+            None => {
+                editor.choose_notation(false);
+                editor.set_cursor(self.cursor);
+            }
+        }
+    }
+}
+
+/// What `point` is on: the beat and string of a tablature, or the beat and line of a notation
+/// staff. With `near`, a note right beside the line is meant, as a click is seldom exact.
+pub(super) fn spot(
     layout: &Layout,
     song: &Song,
     cursor: Cursor,
     point: Point,
-) -> Option<(TrackIndex, Hit)> {
+    near: bool,
+) -> Option<Spot> {
+    let of = |track: TrackIndex, hit: Hit| Cursor {
+        staff: hit.staff,
+        track,
+        measure: hit.measure,
+        voice: hit.voice,
+        beat: hit.beat,
+        string: hit.string,
+    };
+    let Some((track, line)) = layout.line_at(point) else {
+        let (track, hit) = hit(layout, song, cursor, point)?;
+        return Some(Spot {
+            cursor: of(track, hit),
+            step: None,
+        });
+    };
+    let places = layout.staff_places(track, line.staff)?;
+    let key = song.key_signature(line.measure).map_or(0, |own| own.key);
+    let staff = song.staff(track, line.staff)?;
+    // The note of a beat on the line, or right beside it.
+    let note = |at: Cursor| {
+        let beat = song.beat(at.position())?;
+        beat.notes()
+            .filter(|note| note.kind() != gscore_model::NoteKind::Rest)
+            .filter_map(|note| Some((staff.written_step(&note, key)?, note.string().ok()?)))
+            .filter(|(step, _)| step.abs_diff(line.step) <= u32::from(near))
+            .min_by_key(|(step, _)| step.abs_diff(line.step))
+    };
+    // On the staff itself, where every beat can be found.
+    let on_staff = Point::new(point.x, places.line_y(line.measure, places.middle(line)?)?);
+    let own = if track == cursor.track || has_voice(song, track, cursor.voice) {
+        cursor.voice
+    } else {
+        VoiceIndex::new(0)
+    };
+    let in_voice = |voice| {
+        let hit = layout.hit_in_voice_on(on_staff, track, line.staff, voice)?;
+        Some(of(track, hit))
+    };
+    let mut at = in_voice(own)?;
+    if song.multi_voice() {
+        let away = |at: &Cursor| {
+            let x = places.beat_x(at.measure, at.voice, at.beat);
+            x.map_or(f32::INFINITY, |(x, _)| (x - point.x).abs())
+        };
+        let nearest = places.hit(on_staff).map(|hit| of(track, hit))?;
+        let reach = away(&nearest) + 0.05;
+        at = (0..COLORS.len())
+            .filter_map(|voice| in_voice(VoiceIndex::new(voice)))
+            .find(|at| away(at) <= reach && note(*at).is_some())
+            .unwrap_or(nearest);
+    }
+    let found = note(at);
+    Some(Spot {
+        cursor: Cursor {
+            string: found.map_or(at.string, |(_, string)| string.get()),
+            ..at
+        },
+        step: Some(found.map_or(line.step, |(step, _)| step)),
+    })
+}
+
+/// What `point` is on for the cursor: a beat of its own voice, or in the multivoice mode the
+/// beat with a note on the string there. In a track that does not use the cursor's voice it
+/// is the first one.
+fn hit(layout: &Layout, song: &Song, cursor: Cursor, point: Point) -> Option<(TrackIndex, Hit)> {
     let (track, hit) = layout.hit(point)?;
     if !song.multi_voice() {
         let voice = if track == cursor.track || has_voice(song, track, cursor.voice) {

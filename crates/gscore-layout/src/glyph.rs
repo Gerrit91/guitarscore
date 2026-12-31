@@ -151,9 +151,6 @@ pub enum Glyph {
     Repeat1Bar,
     /// Repeat the previous two bars (`repeat2Bars`).
     Repeat2Bars,
-    /// The brace joining the staves of one track (a piano's treble and bass), stretched
-    /// over the group (`brace`).
-    Brace,
     /// The upper wing of the bracket joining one staff's rows (`bracketTop`).
     BracketTop,
     /// The lower wing of that bracket (`bracketBottom`).
@@ -296,7 +293,6 @@ impl Glyph {
             Glyph::ParenthesisRight,
             Glyph::Repeat1Bar,
             Glyph::Repeat2Bars,
-            Glyph::Brace,
             Glyph::BracketTop,
             Glyph::BracketBottom,
             Glyph::Segno,
@@ -415,7 +411,6 @@ impl Glyph {
             Glyph::ParenthesisRight => "noteheadParenthesisRight",
             Glyph::Repeat1Bar => "repeat1Bar",
             Glyph::Repeat2Bars => "repeat2Bars",
-            Glyph::Brace => "brace",
             Glyph::Segno => "segno",
             Glyph::Coda => "coda",
             Glyph::CodaSquare => "codaSquare",
@@ -515,7 +510,6 @@ impl Glyph {
             Glyph::ParenthesisRight => 0xE0F6,
             Glyph::Repeat1Bar => 0xE500,
             Glyph::Repeat2Bars => 0xE501,
-            Glyph::Brace => 0xE000,
             Glyph::Segno => 0xE047,
             Glyph::Coda => 0xE048,
             Glyph::CodaSquare => 0xE049,

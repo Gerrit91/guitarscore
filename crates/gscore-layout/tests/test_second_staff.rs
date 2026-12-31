@@ -11,8 +11,10 @@
 )]
 #![allow(unused_crate_dependencies)]
 
-use gscore_layout::{DrawOp, Fonts, Glyph, Layout, LayoutOptions, Point, layout_tracks};
-use gscore_model::{MeasureIndex, Song, StaffIndex, TrackIndex, testing};
+use gscore_layout::{
+    ColorToken, DrawOp, Fonts, Glyph, Layout, LayoutOptions, Point, layout_tracks, name_room,
+};
+use gscore_model::{MeasureIndex, Song, StaffIndex, TrackIndex, TrackStaves, testing};
 
 /// The piano (two staves) and the guitar after it, laid out together.
 fn layout(song: &Song) -> Layout {
@@ -90,29 +92,12 @@ fn the_bass_staff_has_its_own_clef_and_the_two_are_braced() {
     assert_eq!(clefs(Glyph::GClef, treble.top, treble.tab_bottom()), 1);
     assert_eq!(clefs(Glyph::FClef, bass.top, bass.tab_bottom()), 1);
     // One brace for the group, stretched over both staves, and one line joining them.
-    let braces: Vec<&DrawOp> = layout
-        .ops
-        .iter()
-        .filter(|op| {
-            matches!(
-                op,
-                DrawOp::Glyph {
-                    glyph: Glyph::Brace,
-                    ..
-                }
-            )
-        })
-        .collect();
-    assert_eq!(braces.len(), 1, "{braces:?}");
-    let DrawOp::Glyph { at, scale, .. } = braces[0] else {
-        panic!("a brace is a glyph");
-    };
-    let height = 4.0 * *scale;
-    assert!(
-        height > treble.tab_bottom() - treble.top,
-        "the brace reaches over the group"
-    );
-    assert!(at.y >= bass.tab_bottom() - height);
+    let brace = brace(&layout);
+    assert_eq!(brace.len(), 2, "two halves");
+    let ends: Vec<f32> = brace.iter().map(|(from, _)| from.y).collect();
+    assert!((ends[0] - treble.top).abs() < 0.01);
+    assert!((ends[1] - bass.tab_bottom()).abs() < 0.01);
+    assert_eq!(brace[0].1, brace[1].1, "they meet at the tip");
     // The line at the system's start runs from the treble's top to the bass's bottom.
     // (The line joining all tracks starts there too, so there are two that tall.)
     assert!(layout.ops.iter().any(|op| {
@@ -121,6 +106,115 @@ fn the_bass_staff_has_its_own_clef_and_the_two_are_braced() {
                 && from.y <= treble.top + 0.01
                 && to.y >= bass.tab_bottom() - 0.01)
     }));
+}
+
+/// The barlines run through a grand staff, not on to the next track.
+#[test]
+fn barlines_join_the_two_staves() {
+    let song = testing::song_with_two_staves().unwrap();
+    let layout = layout(&song);
+    let [treble, bass, guitar] = [0, 1, 2].map(|row| &layout.tracks[row].places.systems[0]);
+    let end = layout.tracks[0].places.measures[0].right;
+    let between = |top: f32, bottom: f32| {
+        let mut lines = layout.ops.iter();
+        lines.any(|op| {
+            matches!(op, DrawOp::Line { from, to, color: ColorToken::Barline, .. }
+                if (from.x - end).abs() < 1.0
+                    && (from.y - top).abs() < 0.1
+                    && (to.y - bottom).abs() < 0.1)
+        })
+    };
+    assert!(between(treble.tab_bottom(), bass.top));
+    assert!(!between(bass.tab_bottom(), guitar.top));
+}
+
+/// The halves of the brace: where each starts, and the tip.
+fn brace(layout: &Layout) -> Vec<(Point, Point)> {
+    let halves = layout.ops.iter().filter_map(|op| match op {
+        DrawOp::Slur {
+            from,
+            to,
+            color: ColorToken::Barline,
+            ..
+        } => Some((*from, *to)),
+        _ => None,
+    });
+    halves.collect()
+}
+
+/// The barline at the end of the first bar is one line through all `rows`, without a gap.
+fn joined_barlines(layout: &Layout, rows: usize) {
+    let end = layout.places.measures[0].right;
+    let mut pieces: Vec<(f32, f32)> = (layout.ops.iter())
+        .filter_map(|op| match op {
+            DrawOp::Line {
+                from,
+                to,
+                color: ColorToken::Barline,
+                ..
+            } if (from.x - to.x).abs() < 0.01 && (from.x - end).abs() < 0.3 => Some((from.y, to.y)),
+            _ => None,
+        })
+        .collect();
+    pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+    pieces.dedup();
+    assert_eq!(pieces.len(), 2 * rows - 1, "{pieces:?}");
+    for pair in pieces.windows(2) {
+        assert!(pair[0].1 >= pair[1].0 - 0.01, "{pieces:?}");
+    }
+}
+
+/// Each staff of a grand staff has the kinds the track shows, one brace around all of them.
+#[test]
+fn a_grand_staff_shows_tabs_and_slashes_too() {
+    let mut song = testing::song_with_two_staves().unwrap();
+    let piano = TrackIndex::new(0);
+    let count = |layout: &Layout, wanted: &[Glyph]| {
+        let glyphs = layout
+            .ops
+            .iter()
+            .filter(|op| matches!(op, DrawOp::Glyph { glyph, .. } if wanted.contains(glyph)));
+        glyphs.count()
+    };
+    let alone = |song: &Song| {
+        let options = LayoutOptions::default();
+        layout_tracks(song, &[piano], piano, &options, &Fonts::bundled().unwrap()).unwrap()
+    };
+    let clefs = [Glyph::GClef, Glyph::GClef8vb, Glyph::FClef, Glyph::FClef8vb];
+    let tabs = [Glyph::TabClef6, Glyph::TabClef4];
+    let plain = alone(&song);
+    assert_eq!((count(&plain, &clefs), count(&plain, &tabs)), (2, 0));
+    let mut height = plain.height;
+    for (staves, notation, tab) in [
+        (TrackStaves::default().with_slash(false), 2, 2),
+        (TrackStaves::default().with_slash(true), 2, 2),
+    ] {
+        let _ = song.set_track_staves(piano, staves).unwrap();
+        let layout = alone(&song);
+        assert_eq!(count(&layout, &clefs), notation, "{staves:?}");
+        assert_eq!(count(&layout, &tabs), tab, "{staves:?}");
+        assert_eq!(brace(&layout).len(), 2, "{staves:?}");
+        // It gets taller, not wider, and fits the room the screen view gives it.
+        let room = name_room(&song, &[piano]);
+        let start = LayoutOptions::default().margin_left;
+        let outline = layout
+            .ops
+            .iter()
+            .filter(|op| matches!(op, DrawOp::Slur { .. }));
+        let leftmost = outline
+            .flat_map(DrawOp::slur_outline)
+            .fold(f32::MAX, |least, at| least.min(at.x));
+        assert!(
+            leftmost >= start - room,
+            "{staves:?}: {leftmost} of {start} - {room}"
+        );
+        joined_barlines(&layout, staves.count() * 2);
+        assert!(layout.height > height, "{staves:?}");
+        height = layout.height;
+    }
+    let _ = song.set_track_staves(piano, TrackStaves::TAB_ONLY).unwrap();
+    let layout = alone(&song);
+    assert_eq!((count(&layout, &clefs), count(&layout, &tabs)), (0, 2));
 }
 
 #[test]

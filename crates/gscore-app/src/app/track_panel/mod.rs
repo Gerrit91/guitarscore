@@ -93,6 +93,8 @@ struct TrackPanel {
     tuning: Vec<StringTuning>,
     /// Whether the notes have pitches to write as standard notation (also a voice's).
     has_pitches: bool,
+    /// Whether it is on more than one staff.
+    grand: bool,
     tuning_name: Option<String>,
     /// Each staff's tuning, for a track with several staves (a piano's treble and bass):
     /// its name, or its notes, with the staff's number. Empty for one-staff tracks.
@@ -114,6 +116,7 @@ impl TrackPanel {
             instrument_name: track.instrument_name().map(str::to_owned),
             tuning: track.tuning().ok().flatten().unwrap_or_default(),
             has_pitches: track.note_tuning().ok().flatten().is_some(),
+            grand: track.staff_count() > 1,
             tuning_name: track.tuning_name().ok().flatten(),
             staff_tunings: if track.staff_count() > 1 {
                 track

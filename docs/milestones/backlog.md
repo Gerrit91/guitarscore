@@ -6,8 +6,10 @@ Ideas without a milestone yet. Leftovers of a milestone stay in that milestone's
 From `AGENTS.md` section 9, as it stood until 2026-12-15:
 
 - [ ] Pitched tracks without strings (voice, synth, piano, strings): notes keep their own
-      pitch (GP7's `Midi`/`ConcertPitch`), standard notation only, no "?" for leftover
-      negative frets.
+      pitch (GP7's `Midi`/`ConcertPitch`), standard notation only. Done 2026-12-31: grand staff, negative numbers instead of
+      "?" in the tab, writing notes by staff line. Next: no
+      tuning for these tracks, MusicXML with two staves, lyrics under the lower staff, piano
+      fingerings.
 - [x] Second staves (a piano's or synth's bass staff): read, kept and played since
       2026-11-13; drawing and editing them followed the same day. Lyrics (read, shown,
       edited).

@@ -297,6 +297,8 @@ fn group(id: ActionId) -> &'static str {
         | ActionId::CursorRight
         | ActionId::CursorUpString
         | ActionId::CursorDownString
+        | ActionId::CursorLineUp
+        | ActionId::CursorLineDown
         | ActionId::PreviousMeasure
         | ActionId::NextMeasure
         | ActionId::PreviousSection
@@ -803,6 +805,14 @@ impl GuitarScoreApp {
             ActionId::Redo if !editor.can_redo() => return Some("Nothing to redo"),
             _ if id.step_entry_only() && !editor.step_entry() => {
                 return Some("Only in step entry");
+            }
+            ActionId::EnterNote => {
+                let there = editor.staff_cursor().map(|own| own.string.is_some());
+                return match there {
+                    None => Some("Only on standard notation"),
+                    Some(true) => Some("The note is there already"),
+                    Some(false) => None,
+                };
             }
             _ => {}
         }

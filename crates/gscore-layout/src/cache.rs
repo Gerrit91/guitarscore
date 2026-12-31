@@ -27,8 +27,6 @@ struct StaffKey {
     shift: (i32, i32),
     /// Drum kits are written on a percussion staff.
     percussion: bool,
-    /// A track with several staves shows them in notation only.
-    keyboard: bool,
     /// The staves the track shows (its own, or a score view's choice).
     staves: gscore_model::TrackStaves,
 }
@@ -93,8 +91,6 @@ impl LayoutCache {
         let mut kept: HashMap<Key, (StaffKey, HashMap<Entry, Arc<MeasureLayout>>)> = HashMap::new();
         for &track in tracks {
             let view = song.track(track).ok_or(LayoutError::NoSuchTrack(track))?;
-            // A track with several staves shows them in notation only.
-            let keyboard = view.staff_count() > 1;
             for staff in view.all_staves() {
                 let staff_view = staff.view();
                 let key = StaffKey {
@@ -104,7 +100,6 @@ impl LayoutCache {
                     capo: staff_view.capo().ok(),
                     shift: (staff_view.staff_shift(), staff_view.key_shift()),
                     percussion: staff_view.is_percussion(),
-                    keyboard,
                     staves: options.staves_of(&view),
                 };
                 let at = (track, staff.index());

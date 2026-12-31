@@ -7,7 +7,7 @@
 
 use gscore_model::{Grace as ModelGrace, NoteKind, NoteView};
 
-use super::{Column, Tops, UNREADABLE};
+use super::{Column, Tops};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor};
 use crate::glyph::{Flag, Glyph};
@@ -68,7 +68,7 @@ pub(super) fn from_note(note: NoteView<'_>, ctx: &Context<'_>, key: i8) -> Optio
     let text = if dead {
         "x".to_owned()
     } else {
-        fret.map_or_else(|| UNREADABLE.to_owned(), |fret| fret.to_string())
+        note.fret_text()
     };
     Some(grace(
         ctx,

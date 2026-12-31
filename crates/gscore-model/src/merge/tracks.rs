@@ -898,6 +898,7 @@ pub(super) fn merge_track(
     let mut staff_measures: Vec<Vec<gp::Measure>> = vec![Vec::new(); staff_total];
     for staff in 0..staff_total {
         let mut list = Vec::with_capacity(bars.len());
+        let mut filled = Vec::new();
         for (bar, item) in bars.iter().enumerate() {
             let header = headers.get(bar).cloned().unwrap_or_default();
             let measure = if three_way {
@@ -937,7 +938,10 @@ pub(super) fn merge_track(
                     (_, Some(mine_m), _) => mine_m.clone(),
                     (_, _, Some(theirs_m)) => theirs_m.clone(),
                     (Some(base_m), _, _) => base_m.clone(),
-                    _ => bars::empty_measure(&header, merged_track, bar),
+                    _ => {
+                        filled.push(list.len());
+                        bars::empty_measure(&header, merged_track, bar)
+                    }
                 }
             } else {
                 let side_m = chosen_track.and_then(|t| {
@@ -950,7 +954,10 @@ pub(super) fn merge_track(
                 });
                 match side_m {
                     Some(measure) => measure.clone(),
-                    None => bars::empty_measure(&header, merged_track, bar),
+                    None => {
+                        filled.push(list.len());
+                        bars::empty_measure(&header, merged_track, bar)
+                    }
                 }
             };
             let mut measure = measure;
@@ -960,6 +967,7 @@ pub(super) fn merge_track(
             measure.start = header.start;
             list.push(measure);
         }
+        continue_clefs(&mut list, &filled);
         if let Some(slot) = staff_measures.get_mut(staff) {
             *slot = list;
         }
@@ -980,6 +988,24 @@ pub(super) fn merge_track(
     }
     out.number = i32::try_from(merged_track.saturating_add(1)).unwrap_or(1);
     out
+}
+
+/// The bars `filled` in, which no side has on this staff (one side added the bar, the other the
+/// staff), go on in the clef before them, or in the next one at the start.
+fn continue_clefs(list: &mut [gp::Measure], filled: &[usize]) {
+    let clef = |measure: &gp::Measure| (measure.clef.clone(), measure.has_clef);
+    for &at in filled {
+        let before = at.checked_sub(1).and_then(|before| list.get(before));
+        let after = || {
+            let mut later = list.iter().enumerate().skip(at);
+            later.find_map(|(index, measure)| (!filled.contains(&index)).then_some(measure))
+        };
+        let own = before.or_else(after).map(clef);
+        if let (Some((clef, has_clef)), Some(measure)) = (own, list.get_mut(at)) {
+            measure.clef = clef;
+            measure.has_clef = has_clef;
+        }
+    }
 }
 
 /// Settings of a track that only make sense together are one question: mute and solo (a

@@ -29,6 +29,10 @@ const CHANGES: &[(&str, &str)] = &[
         "set_fret track=1 measure=2 beat=1 string=2 fret=9",
         "clear_note track=1 measure=2 beat=1 string=2",
     ),
+    (
+        "set_fret track=1 measure=2 beat=1 string=2 fret=9",
+        "move_note track=1 measure=2 beat=1 string=2 semitones=2",
+    ),
     ("", "set_duration track=1 measure=2 beat=1 duration=1/16"),
     ("", "insert_beat track=1 measure=2 beat=1 duration=1/16"),
     ("", "delete_beat track=1 measure=2 beat=1"),
@@ -143,6 +147,11 @@ const CHANGES: &[(&str, &str)] = &[
     ("", "set_free_time measure=2 free_time=true"),
     ("", "set_pickup pickup=true"),
     ("", "set_clef track=1 measure=2 clef=alto"),
+    ("", "set_grand_staff track=1 on=true"),
+    (
+        "",
+        "set_track_tuning track=1 strings=B0,E1,A1,D2,G2,C3,F3 capo=1",
+    ),
     ("", "set_simile_mark track=1 measure=2 mark=simple"),
     ("", "insert_measure measure=2"),
     ("", "delete_measure measure=2"),
@@ -545,6 +554,29 @@ fn two_changes_that_merge_by_themselves_are_both_there() {
     println!("{compared} merges compared");
     assert!(compared > 5_000, "only {compared} merges could be compared");
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// One side puts a track on a grand staff, the other adds a bar: the bar's lower staff goes on in
+/// the bass clef, also as the first bar.
+#[test]
+fn a_bar_added_beside_a_new_grand_staff_has_its_clefs() {
+    let base = song("multi_staff.gp");
+    let staves = after(&base, "set_grand_staff track=1 on=true").unwrap();
+    let last = base.measure_count();
+    for bar in [1, 2, last] {
+        let longer = after(&base, &format!("insert_measure measure={bar}")).unwrap();
+        for (mine, theirs) in [(&staves, &longer), (&longer, &staves)] {
+            let merged = merge_all(&base, mine, theirs, MergeChoices::default()).song;
+            assert_eq!(merged.measure_count(), last + 1);
+            let track = merged.track(TrackIndex::new(0)).unwrap();
+            let lower = track.all_staves().nth(1).unwrap();
+            for measure in lower.measures() {
+                let clef = measure.clef();
+                assert_eq!(clef, Some(gscore_model::Clef::Bass), "bar {bar} added");
+            }
+            assert_eq!(unlike(&merged, &reopened(&merged).unwrap()), None);
+        }
+    }
 }
 
 /// A merge is answered question by question, in any mixture: what comes out can be saved,

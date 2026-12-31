@@ -933,8 +933,8 @@ fn track_header(
         actions.push(GridAction::TrackProperties { track: index });
     }
     response.context_menu(|ui| {
-        if ui.button("Edit track…").clicked() {
-            actions.push(GridAction::ShowTrack { track: index });
+        if ui.button("Track properties…").clicked() {
+            actions.push(GridAction::TrackProperties { track: index });
             ui.close();
         }
         ui.separator();
@@ -950,6 +950,7 @@ fn track_header(
         }
         if ui
             .add_enabled(count > 1, egui::Button::new("Delete track"))
+            .on_disabled_hover_text("A song has at least one track")
             .clicked()
         {
             actions.push(GridAction::Command {
@@ -967,10 +968,6 @@ fn track_header(
                 },
                 merge: false,
             });
-            ui.close();
-        }
-        if ui.button("Track properties…").clicked() {
-            actions.push(GridAction::TrackProperties { track: index });
             ui.close();
         }
         ui.separator();

@@ -834,11 +834,15 @@ impl GuitarScoreApp {
                     .filter(|_| self.view.score_view.on_pages())
                     .map(|(page, pages)| format!("Page {page} of {pages}"));
                 let cursor = document.editor().cursor();
+                // On standard notation the note says more than the string behind it.
+                let on = document.editor().staff_cursor_name().map_or_else(
+                    || format!("string {}", cursor.string),
+                    |note| format!("note {note}"),
+                );
                 let mut at = format!(
-                    "Measure {}, beat {}, string {}",
+                    "Measure {}, beat {}, {on}",
                     cursor.measure.get() + 1,
                     cursor.beat.get() + 1,
-                    cursor.string
                 );
                 // Its button may be scrolled away in the palette.
                 if cursor.voice.get() > 0 {
