@@ -1,5 +1,7 @@
 //! What kind of instrument a track is, which decides whether a tuning and tablature apply.
 
+mod gp_type;
+
 /// The broad kind of a track's instrument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InstrumentKind {
@@ -197,50 +199,20 @@ instrument_symbols! {
 }
 
 impl InstrumentSymbol {
-    /// The broad kind the symbol belongs to, for deciding whether a tuning applies.
+    /// The broad kind of the instrument, for deciding whether strings and a tuning apply. A
+    /// violin has strings, but is not read from a tablature.
     pub fn kind(self) -> InstrumentKind {
-        match self {
-            InstrumentSymbol::ElectricGuitar
-            | InstrumentSymbol::AcousticGuitar
-            | InstrumentSymbol::Bass
-            | InstrumentSymbol::Mandolin
-            | InstrumentSymbol::UprightBass
-            | InstrumentSymbol::Cello
-            | InstrumentSymbol::JazzGuitar
-            | InstrumentSymbol::OverdrivenGuitar
-            | InstrumentSymbol::DistortionGuitar
-            | InstrumentSymbol::SevenStringGuitar
-            | InstrumentSymbol::EightStringGuitar
-            | InstrumentSymbol::BaritoneGuitar
-            | InstrumentSymbol::NylonGuitar
-            | InstrumentSymbol::PickedBass
-            | InstrumentSymbol::SlapBass
-            | InstrumentSymbol::FretlessBass
-            | InstrumentSymbol::FiveStringBass
-            | InstrumentSymbol::Viola
-            | InstrumentSymbol::Contrabass
-            | InstrumentSymbol::StringEnsemble
-            | InstrumentSymbol::Violin
-            | InstrumentSymbol::Banjo
-            | InstrumentSymbol::MutedGuitar
-            | InstrumentSymbol::GuitarHarmonics
-            | InstrumentSymbol::SlapBassTwo
-            | InstrumentSymbol::Fiddle
-            | InstrumentSymbol::Shamisen
-            | InstrumentSymbol::Sitar
-            | InstrumentSymbol::Dulcimer
-            | InstrumentSymbol::Ukulele => InstrumentKind::Strings,
-            InstrumentSymbol::Drums
-            | InstrumentSymbol::RoomKit
-            | InstrumentSymbol::PowerKit
-            | InstrumentSymbol::ElectronicKit
-            | InstrumentSymbol::DrumMachine
-            | InstrumentSymbol::JazzKit
-            | InstrumentSymbol::BrushKit
-            | InstrumentSymbol::OrchestraKit
-            | InstrumentSymbol::EffectsKit => InstrumentKind::Drums,
+        match self.guitar_pro_type() {
+            Some("drumKit") => InstrumentKind::Drums,
+            Some(kind) if gscore_gp::is_string_instrument_type(kind) => InstrumentKind::Strings,
             _ => InstrumentKind::Other,
         }
+    }
+
+    /// The type Guitar Pro 7 stores for this instrument (`acousticPiano`); `None` for
+    /// [`Self::Other`], which is no instrument.
+    pub fn guitar_pro_type(self) -> Option<&'static str> {
+        gp_type::type_of(self)
     }
 }
 

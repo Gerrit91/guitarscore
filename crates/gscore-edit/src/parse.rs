@@ -12,7 +12,7 @@ use gscore_model::{
     BeatEffect, BeatIndex, BeatMark, BeatPosition, Clef, Direction, Dynamic, Feel, Fermata, Fret,
     LineBase, LineRules, LineScope, MARK_PLACE_RANGE, MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO,
     MarkEnds, MarkPlace, MeasureIndex, NoteEffect, NoteValue, PageAlign, PageLine, PageLineKind,
-    PageSetup, PassageParts, Pitch, Repeat, SimileMark, Song, SongTextField, StaffLine,
+    PageSetup, PassageParts, Pitch, Repeat, SimileMark, Song, SongTextField, StaffIndex, StaffLine,
     StringNumber, SystemBreak, TrackIndex, TrackStaves, TransposeBy, ViewTrack, VoiceIndex,
 };
 
@@ -480,7 +480,11 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
         }),
         "set_track_symbol" => Ok(Command::SetTrackSymbol {
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
-            symbol: symbol_arg(args)?,
+            symbol: symbol_arg(args, "symbol")?,
+        }),
+        "set_track_instrument" => Ok(Command::SetTrackInstrument {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            instrument: symbol_arg(args, "instrument")?,
         }),
         "set_track_sound" => {
             let track = TrackIndex::new(optional_position(args, "track")?.unwrap_or(0));
@@ -826,7 +830,7 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
         }),
         "set_measure_scale" | "set_bar_width" => Ok(Command::SetMeasureScale {
             track: optional_position(args, "track")?.map(TrackIndex::new),
-            staff: gscore_model::StaffIndex::new(optional_position(args, "staff")?.unwrap_or(0)),
+            staff: StaffIndex::new(optional_position(args, "staff")?.unwrap_or(0)),
             measure: MeasureIndex::new(required_position(args, "measure")?),
             percent: width_arg(args)?,
         }),
@@ -1304,7 +1308,7 @@ fn position(args: &mut Args) -> Result<BeatPosition, ParseError> {
     let beat = required_position(args, "beat")?;
     Ok(BeatPosition {
         track: TrackIndex::new(track),
-        staff: gscore_model::StaffIndex::new(staff),
+        staff: StaffIndex::new(staff),
         measure: MeasureIndex::new(measure),
         voice: VoiceIndex::new(voice),
         beat: BeatIndex::new(beat),
@@ -1334,7 +1338,7 @@ fn range_arg(args: &mut Args) -> Result<Selection, ParseError> {
     let voice = optional_position(args, "voice")?.unwrap_or(0);
     Ok(Selection::Beats {
         track: TrackIndex::new(track),
-        staff: gscore_model::StaffIndex::new(staff),
+        staff: StaffIndex::new(staff),
         voice: VoiceIndex::new(voice),
         anchor: BeatSpot {
             measure: from,
@@ -1832,6 +1836,13 @@ fn page_setup_arg(args: &mut Args) -> Result<PageSetup, ParseError> {
                 .ok_or_else(|| bad(args.command, "bar_numbers", &text, "all, line or none"))?,
             None => d.bar_numbers,
         },
+        lyrics: match args.take("lyrics") {
+            Some(text) => gscore_model::LyricPlace::ALL
+                .into_iter()
+                .find(|place| place.id() == text)
+                .ok_or_else(|| bad(args.command, "lyrics", &text, "below, above or hidden"))?,
+            None => d.lyrics,
+        },
         dynamics: bool_or(args, "dynamics", d.dynamics)?,
         slide_text: bool_or(args, "slide_text", d.slide_text)?,
         concert_tone: bool_or(args, "concert_tone", d.concert_tone)?,
@@ -2154,11 +2165,14 @@ fn color_arg(args: &mut Args) -> Result<gscore_model::TrackColor, ParseError> {
 }
 
 /// An instrument symbol by its stored id ("electricGuitar", "drums", ...).
-fn symbol_arg(args: &mut Args) -> Result<gscore_model::InstrumentSymbol, ParseError> {
-    let text = args.required("symbol")?;
+fn symbol_arg(
+    args: &mut Args,
+    parameter: &'static str,
+) -> Result<gscore_model::InstrumentSymbol, ParseError> {
+    let text = args.required(parameter)?;
     gscore_model::InstrumentSymbol::from_id(&text).ok_or_else(|| ParseError::BadValue {
         command: args.command.to_owned(),
-        parameter: "symbol".to_owned(),
+        parameter: parameter.to_owned(),
         value: text,
         expected: "an instrument symbol id (see `gscore-cli commands`)",
     })

@@ -1002,6 +1002,59 @@ fn lyrics_show_in_the_score_while_typed_and_cancel_takes_them_back() {
     assert_eq!(depth(&harness), before + 1);
 }
 
+/// A piano's fingers are 1 to 5.
+#[test]
+fn a_pianos_fingers_are_typed_as_1_to_5() {
+    let song = gscore_model::testing::song_with_two_staves().unwrap();
+    let folder = std::env::temp_dir().join(format!("gscore-piano-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("piano.gp");
+    let bytes = gscore_io::export_to_bytes(&song, gscore_io::FileFormat::Gp).unwrap();
+    std::fs::write(&file, bytes).unwrap();
+    let mut harness = app_with(&file);
+    std::fs::remove_dir_all(&folder).unwrap();
+    harness.get_by_label("Right-hand fingering…").scroll_to_me();
+    harness.run();
+    harness
+        .get_by_label("Right-hand fingering…")
+        .click_accesskit();
+    harness.run();
+    let finger = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        let beat = document.song().beat(document.editor().cursor().position());
+        let note = beat.unwrap().notes().next().unwrap();
+        note.finger(Hand::Right)
+    };
+    type_char(&mut harness, "5", Modifiers::NONE);
+    harness.run();
+    assert_eq!(finger(&harness), Some(Finger::Little));
+    type_char(&mut harness, "1", Modifiers::NONE);
+    harness.run();
+    assert_eq!(finger(&harness), Some(Finger::Thumb));
+    harness.snapshot("finger_window_piano");
+}
+
+/// The page layout says where the lyrics are; the lyrics window says when they are hidden.
+#[test]
+fn the_lyrics_window_says_that_the_page_layout_hides_them() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    type_char(&mut harness, "L", Modifiers::SHIFT);
+    let hint = "The page layout hides the lyrics";
+    assert!(harness.query_by_label_contains(hint).is_none());
+    let mut setup = harness.state().document().unwrap().song().page_setup();
+    setup.lyrics = gscore_model::LyricPlace::Hidden;
+    let command = gscore_edit::Command::SetPageSetup { setup };
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(command)
+        .unwrap();
+    harness.run();
+    assert!(harness.query_by_label_contains(hint).is_some());
+}
+
 #[test]
 fn the_lyrics_dialog_writes_to_the_cursor_track() {
     let mut harness = app_with(&testdata("basic/multi_staff.gp"));

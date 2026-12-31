@@ -6,7 +6,7 @@ use crate::effects::{
     StrokeDirection, Vibrato, Whammy,
 };
 use crate::grace::Grace;
-use crate::techniques::{Fade, Finger, Hand, TremoloSpeed, Trill, TrillSpeed};
+use crate::techniques::{Fade, Finger, TremoloSpeed, Trill, TrillSpeed};
 use crate::views::NoteKind;
 
 use super::describe::{BeatExtra, text_or_nothing};
@@ -301,22 +301,16 @@ pub(crate) fn tremolo_text(speed: Option<&TremoloSpeed>) -> String {
     }
 }
 
-/// Left- and right-hand fingering.
-pub(crate) fn fingers_text(fingers: (Option<Finger>, Option<Finger>)) -> String {
-    let (left, right) = fingers;
-    match (left, right) {
-        (None, None) => "nothing".to_owned(),
-        (left, right) => format!(
-            "left {}, right {}",
-            left.map_or_else(
-                || "-".to_owned(),
-                |finger| finger.sign(Hand::Left).to_owned()
-            ),
-            right.map_or_else(
-                || "-".to_owned(),
-                |finger| finger.sign(Hand::Right).to_owned()
-            )
-        ),
+/// Left- and right-hand fingering, by the fingers' names: a piano numbers them otherwise than a
+/// guitar.
+pub(crate) fn fingers_text((left, right): (Option<Finger>, Option<Finger>)) -> String {
+    let named = [("left", left), ("right", right)].into_iter();
+    let named = named.filter_map(|(hand, finger)| Some((hand, finger?.name().to_lowercase())));
+    let texts: Vec<String> = named.map(|(hand, name)| format!("{hand} {name}")).collect();
+    if texts.is_empty() {
+        "nothing".to_owned()
+    } else {
+        texts.join(", ")
     }
 }
 

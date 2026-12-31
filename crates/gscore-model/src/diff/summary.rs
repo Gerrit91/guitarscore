@@ -2,7 +2,7 @@
 
 use crate::compare::shorten;
 use crate::diff::Summary;
-use crate::page::{BarNumbers, PageSetup, PaperSize, SystemBreak, TabRhythm};
+use crate::page::{BarNumbers, LyricPlace, PageSetup, PaperSize, SystemBreak, TabRhythm};
 use crate::position::MeasureIndex;
 use crate::{LineBase, LineScope, Song};
 
@@ -101,7 +101,7 @@ fn page_setup_text(setup: &PageSetup) -> String {
         None => format!("{}×{} mm {orientation}", setup.width_mm, setup.height_mm),
     };
     format!(
-        "{paper} {}×{} mm, margins top {} right {} bottom {} left {} mm, scale {}%, page numbers {}, copyright {}, running header {}{}{}{}{}{}{}{}{}",
+        "{paper} {}×{} mm, margins top {} right {} bottom {} left {} mm, scale {}%, page numbers {}, copyright {}, running header {}{}{}{}{}{}{}{}{}{}",
         setup.width_mm,
         setup.height_mm,
         setup.margins.top,
@@ -126,6 +126,11 @@ fn page_setup_text(setup: &PageSetup) -> String {
             BarNumbers::All => "",
             BarNumbers::EachLine => ", bar numbers on each line",
             BarNumbers::None => ", no bar numbers",
+        },
+        match setup.lyrics {
+            LyricPlace::Below => "",
+            LyricPlace::Above => ", lyrics above the staff",
+            LyricPlace::Hidden => ", no lyrics",
         },
         if setup.dynamics { "" } else { ", no dynamics" },
         if setup.slide_text {

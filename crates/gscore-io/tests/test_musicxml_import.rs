@@ -446,3 +446,49 @@ fn what_an_instrument_reads_goes_out_and_comes_back() {
         }
     }
 }
+
+/// A piano's fingers go out as numbers from the thumb and come back on their hand; in
+/// Guitar Pro's files too.
+#[test]
+fn a_pianos_fingers_come_back() {
+    use gscore_model::{
+        BeatIndex, BeatPosition, Finger, Hand, NoteEffect, StaffIndex, StringNumber, VoiceIndex,
+    };
+    let mut song = gscore_model::testing::song_with_two_staves().unwrap();
+    let track = TrackIndex::new(0);
+    let _ = song.set_track_program(track, 0).unwrap();
+    let at = |staff| BeatPosition {
+        track,
+        staff: StaffIndex::new(staff),
+        measure: MeasureIndex::new(0),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(0),
+    };
+    let wanted = [
+        (0, Hand::Right, Finger::Thumb),
+        (1, Hand::Left, Finger::Little),
+    ];
+    let string = StringNumber::new(1).unwrap();
+    for (staff, hand, finger) in wanted {
+        let _ = song
+            .set_note_effect(at(staff), string, NoteEffect::Finger(hand, Some(finger)))
+            .unwrap();
+    }
+    let check = |song: &Song, from: &str| {
+        for (staff, hand, finger) in wanted {
+            let beat = song.beat(at(staff)).unwrap();
+            let note = beat.notes().next().unwrap();
+            assert_eq!(note.finger(hand), Some(finger), "{from}, staff {staff}");
+        }
+    };
+    let xml = export_musicxml(&song).unwrap();
+    let text = String::from_utf8(xml.clone()).unwrap();
+    assert!(text.contains("<fingering>1</fingering>") && text.contains("<fingering>5</fingering>"));
+    assert!(!text.contains("<pluck>"));
+    check(&import(&xml), "MusicXML");
+    let gp = gscore_io::export_to_bytes(&song, FileFormat::Gp).unwrap();
+    check(
+        &import_guitar_pro_from_bytes(&gp).unwrap().song,
+        "Guitar Pro 7",
+    );
+}

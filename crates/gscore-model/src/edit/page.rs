@@ -8,7 +8,9 @@ use gscore_gp::page::{
 
 use super::{Change, ChangeKind, track_mut};
 use crate::error::ModelError;
-use crate::page::{BarNumbers, MAX_BARS_PER_SYSTEM, Margins, PageSetup, SystemBreak, TabRhythm};
+use crate::page::{
+    BarNumbers, LyricPlace, MAX_BARS_PER_SYSTEM, Margins, PageSetup, SystemBreak, TabRhythm,
+};
 use crate::position::{MeasureIndex, TrackIndex};
 use crate::song::Song;
 
@@ -29,6 +31,11 @@ pub(crate) fn store(setup: &PageSetup, gp: &mut gscore_gp::page::PageSetup) {
         BarNumbers::None => 2,
     };
     gp.hide_dynamics = !setup.dynamics;
+    gp.lyric_place = match setup.lyrics {
+        LyricPlace::Below => 0,
+        LyricPlace::Above => 1,
+        LyricPlace::Hidden => 2,
+    };
     gp.hide_slide_text = !setup.slide_text;
     gp.concert_tone = setup.concert_tone;
     gp.standard_reading = setup.standard_reading;
@@ -75,6 +82,11 @@ pub(crate) fn load(gp: &gscore_gp::page::PageSetup) -> PageSetup {
             _ => BarNumbers::All,
         },
         dynamics: !gp.hide_dynamics,
+        lyrics: match gp.lyric_place {
+            1 => LyricPlace::Above,
+            2 => LyricPlace::Hidden,
+            _ => LyricPlace::Below,
+        },
         slide_text: !gp.hide_slide_text,
         concert_tone: gp.concert_tone,
         standard_reading: gp.standard_reading,

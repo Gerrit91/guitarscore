@@ -160,6 +160,8 @@ choose **Whole neck** for the easiest fingering. The score shows the result befo
 | `in+the` | two words on one beat |
 | `[text]` | hidden text |
 
+The page layout puts lyrics **Below staff** or **Above staff**, or hides them.
+
 **Beat text** is the tile beside it.
 
 ## History

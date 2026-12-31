@@ -1348,6 +1348,7 @@ fn track_row(
             percussion: row.percussion,
             has_pitches: row.has_pitches,
             grand: row.grand,
+            no_tab: None,
         };
         let of = format!(" of {}", row.name);
         let tiles = |ui: &mut egui::Ui| look::staff_tiles(ui, tiles::row_tile, choice, &of);

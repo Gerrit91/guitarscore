@@ -270,6 +270,15 @@ enum ChangeKind {
         at: TrackIndex,
         previous: Option<String>,
     },
+    /// The instrument a track is changed, and with it how it is stored for Guitar Pro.
+    TrackInstrument {
+        at: TrackIndex,
+        previous_type: Option<String>,
+        previous_name: Option<String>,
+        previous_transpose: NotationTranspose,
+        /// Its icon and playing style.
+        previous_playback: Vec<String>,
+    },
     /// A track's own sound state (GuitarScore's opaque payload) changed.
     TrackSoundState {
         at: TrackIndex,
@@ -704,6 +713,16 @@ impl Change {
             ChangeKind::TrackRenamed { previous, .. }
             | ChangeKind::TrackShortName { previous, .. } => previous.len(),
             ChangeKind::TrackSymbol { previous, .. } => previous.as_ref().map_or(0, String::len),
+            ChangeKind::TrackInstrument {
+                previous_type,
+                previous_name,
+                previous_playback,
+                ..
+            } => {
+                let names = previous_type.iter().chain(previous_name);
+                let sizes = names.chain(previous_playback).map(String::len);
+                sizes.fold(0_usize, usize::saturating_add)
+            }
             ChangeKind::TrackSoundState { previous, .. }
             | ChangeKind::SongSoundState { previous }
             | ChangeKind::SongMediaState { previous } => previous.as_ref().map_or(0, String::len),
@@ -1198,6 +1217,20 @@ impl Song {
             }),
             ChangeKind::TrackSymbol { at, previous } => self.edit_track_settings(|inner| {
                 track_mut(inner, *at)?.symbol.clone_from(previous);
+                Ok(())
+            }),
+            ChangeKind::TrackInstrument {
+                at,
+                previous_type,
+                previous_name,
+                previous_transpose,
+                previous_playback,
+            } => self.edit_track_settings(|inner| {
+                let track = track_mut(inner, *at)?;
+                track.instrument_type.clone_from(previous_type);
+                track.instrument_name.clone_from(previous_name);
+                track.gpif_playback.clone_from(previous_playback);
+                previous_transpose.store(track);
                 Ok(())
             }),
             ChangeKind::TrackSoundState { at, previous } => self.edit_track_settings(|inner| {

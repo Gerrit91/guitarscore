@@ -328,6 +328,9 @@ fn ending_label(endings: u8) -> String {
         .join(", ")
 }
 
+/// The distance between two lines of lyrics.
+pub(crate) const LYRIC_LINE: f32 = 1.45;
+
 /// Which rows of marks a system has above its top staff, from the staff upwards: on a
 /// notation staff the ornaments a missing tab would carry and the beat effects, then
 /// fermatas, ending brackets, tempo marks, section names.
@@ -336,6 +339,8 @@ pub(crate) struct Rows {
     /// How far the system's notes reach above its top staff: every row sits that much
     /// higher, so a high note (and its ledger lines) never runs into a mark.
     lift: f32,
+    /// The room of the lyric lines above the staff, right over the beat effects.
+    lyrics: f32,
     ornaments: bool,
     beat_effects: bool,
     sign_row: bool,
@@ -379,6 +384,7 @@ impl Rows {
     ) -> Rows {
         Rows {
             lift: 0.0,
+            lyrics: 0.0,
             tempo_reach: text::tempo_height(ctx),
             system,
             ornaments: notation && !tab && marks.iter().any(|m| m.lane_ornaments),
@@ -406,6 +412,20 @@ impl Rows {
             beat_text_second: self.beat_text && second,
             ..self
         }
+    }
+
+    /// These rows with `lines` lines of lyrics under the rows of text.
+    pub(crate) fn with_lyrics(self, lines: usize) -> Rows {
+        Rows {
+            lyrics: lines as f32 * LYRIC_LINE,
+            ..self
+        }
+    }
+
+    /// The baseline of lyric line `line` above a staff at `top`: the last line is nearest it.
+    pub(crate) fn lyric_baseline(self, top: f32, line: u8) -> f32 {
+        let under = self.lyrics - LYRIC_LINE * (f32::from(line) + 1.0);
+        top - self.lift - self.band() - FIRST_ROW - under
     }
 
     /// These rows above notes that reach `reach` above the top staff line: the rows
@@ -458,6 +478,7 @@ impl Rows {
         self.lift
             + rows as f32 * ROW_HEIGHT
             + self.band()
+            + self.lyrics
             + chords
             + self.directions_extra()
             + self.tempo_extra()
@@ -468,6 +489,11 @@ impl Rows {
     pub(crate) fn overhang(self) -> f32 {
         /// The tallest of the marks: a fermata.
         const INK: f32 = 1.7;
+        /// The letters of the lyrics' first line.
+        const LETTERS: f32 = 0.8;
+        if self.text_rows() == 0 && self.lyrics > 0.0 && !self.chords {
+            return FIRST_ROW + LETTERS - LYRIC_LINE;
+        }
         if self.text_rows() == 0 || self.chords {
             0.0
         } else {
@@ -561,7 +587,7 @@ impl Rows {
         if n > self.tempo_row() {
             extra += self.tempo_extra();
         }
-        top - self.lift - self.band() - FIRST_ROW - n as f32 * ROW_HEIGHT - extra
+        top - self.lift - self.band() - self.lyrics - FIRST_ROW - n as f32 * ROW_HEIGHT - extra
     }
 
     /// The beat text sits nearest the staff, above the measure numbers.
@@ -1203,6 +1229,10 @@ pub(crate) fn needs_second_beat_text_row(
         beat_text_rows(layout, &xs, &mut ends, ctx).contains(&1)
     })
 }
+
+/// Font size of the text over an end repeat: larger than the bar numbers beside it, which
+/// matter less.
+pub(crate) const REPEAT_COUNT_SIZE: f32 = 1.5;
 
 /// The text over an end repeat that is played more than twice ("x3").
 pub(crate) fn repeat_count(marks: &MeasureMarks) -> Option<String> {

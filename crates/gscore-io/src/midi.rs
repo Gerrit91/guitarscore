@@ -5,7 +5,7 @@
 use gscore_gp::{
     MidiChoices, MidiFile, MidiFit, MidiGrid, MidiInstrument, MidiTrackChoice, MusicXmlFile,
 };
-use gscore_model::{TrackIndex, interop};
+use gscore_model::{InstrumentKind, InstrumentSymbol, TrackIndex, interop};
 
 use crate::contain::contain;
 use crate::error::IoError;
@@ -123,13 +123,14 @@ impl MidiImport {
 
     /// The song, made as `choices` say.
     pub fn song(&self, choices: &MidiChoices) -> Result<Imported, IoError> {
-        let (song, made) = contain(self.format(), "import", || match &self.0 {
+        let (mut song, made) = contain(self.format(), "import", || match &self.0 {
             Source::Midi(file) => {
                 let (song, made) = file.song_of(choices)?;
                 Ok((song, made.into_iter().map(Some).collect::<Vec<_>>()))
             }
             Source::MusicXml(file) => file.song_of(choices),
         })?;
+        name_instruments(&mut song);
         let mut song = interop::from_gp(song).map_err(IoError::InvalidSong)?;
         // Each note is on some string now; here all of a track are looked at together.
         for (track, choice) in made.into_iter().enumerate() {
@@ -145,5 +146,24 @@ impl MidiImport {
             song,
             format: self.format(),
         })
+    }
+}
+
+/// Gives the tracks without strings the instrument type Guitar Pro has for their sound: the
+/// readers make each of them a voice.
+fn name_instruments(song: &mut gscore_gp::Song) {
+    let channels = &song.channels;
+    for track in &mut song.tracks {
+        if track.percussion_track || track.is_string_instrument() {
+            continue;
+        }
+        let channel = channels.get(track.channel_index);
+        let program = channel.and_then(|channel| u8::try_from(channel.instrument).ok());
+        let symbol = program.and_then(InstrumentSymbol::for_program);
+        // A guitar's sound on a track without strings stays one without.
+        let symbol = symbol.filter(|symbol| symbol.kind() == InstrumentKind::Other);
+        if let Some(kind) = symbol.and_then(InstrumentSymbol::guitar_pro_type) {
+            track.instrument_type = Some(kind.to_owned());
+        }
     }
 }

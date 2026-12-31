@@ -13,8 +13,8 @@ use gscore_layout::{
     Fonts, Layout, LayoutCache, LayoutOptions, MusicFontChoice, NoteSpacing, Theme,
 };
 use gscore_model::{
-    BarNumbers, MAX_FIRST_INDENT_MM, MAX_LINE_SPACE, MAX_MARGIN_MM, PAGE_SIZE_MM, PageSetup,
-    PaperSize, SCALE_RANGE, Song, TabRhythm, TrackIndex,
+    BarNumbers, LyricPlace, MAX_FIRST_INDENT_MM, MAX_LINE_SPACE, MAX_MARGIN_MM, PAGE_SIZE_MM,
+    PageSetup, PaperSize, SCALE_RANGE, Song, TabRhythm, TrackIndex,
 };
 
 use super::page_lines::PageLines;
@@ -161,6 +161,22 @@ fn score_fields(ui: &mut Ui, setup: &mut PageSetup) {
                     let button = super::style::choice_button(chosen, label, tokens);
                     if ui.add(button).clicked() {
                         setup.bar_numbers = numbers;
+                    }
+                }
+            });
+            ui.end_row();
+            ui.label("Lyrics");
+            ui.horizontal(|ui| {
+                let tokens = super::style::tokens(ui);
+                for (place, label) in [
+                    (LyricPlace::Below, "Below staff"),
+                    (LyricPlace::Above, "Above staff"),
+                    (LyricPlace::Hidden, "Hide"),
+                ] {
+                    let chosen = setup.lyrics == place;
+                    let button = super::style::choice_button(chosen, label, tokens);
+                    if ui.add(button).clicked() {
+                        setup.lyrics = place;
                     }
                 }
             });

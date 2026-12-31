@@ -41,9 +41,16 @@ pub(crate) fn paint(
     if side <= 0.0 || !side.is_finite() {
         return;
     }
-    let square = Rect::from_center_size(rect.center(), vec2(side, side));
     let ctx = painter.ctx();
-    let pixels = ((side * ctx.pixels_per_point()).ceil() as usize).clamp(1, MAX_PIXELS);
+    // On whole pixels, so that a row of icons stands on one line and none is blurred.
+    let scale = ctx.pixels_per_point();
+    let whole = (side * scale).round().max(1.0);
+    let pixels = (whole as usize).min(MAX_PIXELS);
+    let corner = rect.center() * scale - vec2(whole, whole) / 2.0;
+    let square = Rect::from_min_size(
+        pos2(corner.x.round() / scale, corner.y.round() / scale),
+        vec2(whole, whole) / scale,
+    );
     let id = egui::Id::unique(("gscore_vector_icon", name, pixels));
     let texture = ctx.data_mut(|data| data.get_temp::<TextureHandle>(id));
     let texture = texture.unwrap_or_else(|| {

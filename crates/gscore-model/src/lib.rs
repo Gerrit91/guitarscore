@@ -118,8 +118,9 @@ pub use metadata::{
 };
 pub use moved_marks::{BeatMark, MARK_PLACE_RANGE, MarkPlace};
 pub use page::{
-    BarNumbers, MAX_BARS_PER_SYSTEM, MAX_FIRST_INDENT_MM, MAX_LINE_SPACE, MAX_MARGIN_MM, Margins,
-    PAGE_SIZE_MM, PageSetup, PaperSize, SCALE_RANGE, SystemBreak, TabRhythm,
+    BarNumbers, LyricPlace, MAX_BARS_PER_SYSTEM, MAX_FIRST_INDENT_MM, MAX_LINE_SPACE,
+    MAX_MARGIN_MM, Margins, PAGE_SIZE_MM, PageSetup, PaperSize, SCALE_RANGE, SystemBreak,
+    TabRhythm,
 };
 pub use pedal::{PedalSpan, PedalSpot};
 pub use playback::{MASTER_UNITY, MasterMix, Repeat, RepeatGroup, TrackSound};

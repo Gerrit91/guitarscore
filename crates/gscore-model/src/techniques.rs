@@ -160,6 +160,31 @@ impl Finger {
             (Hand::Right, Finger::Little) => "c",
         }
     }
+
+    /// How the finger is written on an instrument of `kind`: without strings, as pianists
+    /// number both hands' fingers, from the thumb (`1`) to the little finger (`5`).
+    pub fn sign_on(self, kind: crate::InstrumentKind, hand: Hand) -> &'static str {
+        match (kind, self) {
+            (crate::InstrumentKind::Other, Finger::Thumb) => "1",
+            (crate::InstrumentKind::Other, Finger::Index) => "2",
+            (crate::InstrumentKind::Other, Finger::Middle) => "3",
+            (crate::InstrumentKind::Other, Finger::Ring) => "4",
+            (crate::InstrumentKind::Other, Finger::Little) => "5",
+            _ => self.sign(hand),
+        }
+    }
+
+    /// The finger's name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Finger::Open => "Open string",
+            Finger::Thumb => "Thumb",
+            Finger::Index => "Index",
+            Finger::Middle => "Middle",
+            Finger::Ring => "Ring",
+            Finger::Little => "Little",
+        }
+    }
 }
 
 /// A fade on a beat: its volume swells in, out, or in and out again.

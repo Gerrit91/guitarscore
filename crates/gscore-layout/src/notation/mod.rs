@@ -770,8 +770,10 @@ fn beat_item(
                         Vec::new()
                     };
                     if pitched {
-                        head.finger_left = note.finger(Hand::Left).map(|f| f.sign(Hand::Left));
-                        head.finger_right = note.finger(Hand::Right).map(|f| f.sign(Hand::Right));
+                        let kind = notation.track.instrument_kind();
+                        let signed = |hand| note.finger(hand).map(|own| own.sign_on(kind, hand));
+                        head.finger_left = signed(Hand::Left);
+                        head.finger_right = signed(Hand::Right);
                         head.string_number = note.shows_string_number().then_some(string).flatten();
                         head.pick_slide = note.slides().any(|slide| {
                             matches!(slide, SlideKind::PickSlideDown | SlideKind::PickSlideUp)

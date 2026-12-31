@@ -167,14 +167,7 @@ pub(super) fn header(
                 "Sound automation: where the shown track switches sounds{}",
                 crate::app::toolbar::key_hint(keymap, ActionId::SoundAutomation)
             );
-            if ui
-                .add_sized(
-                    vec2(26.0, rect.height()),
-                    egui::Button::new(RichText::new("A").strong()),
-                )
-                .on_hover_text(tip)
-                .clicked()
-            {
+            if icons::toolbar_button(ui, Icon::SoundSwitches, "Sound automation", &tip).clicked() {
                 actions.push(GridAction::SoundAutomation);
             }
         },
@@ -339,13 +332,13 @@ fn section_jumps(ui: &mut egui::Ui, rect: Rect, near: NearSections) -> Option<f3
     let place = egui::UiBuilder::new().max_rect(rect).layout(layout);
     let jumps = [
         (
-            Icon::PreviousBar,
+            Icon::PreviousSection,
             "Scroll to the previous section",
             near.previous,
             "The song's start is in view",
         ),
         (
-            Icon::NextBar,
+            Icon::NextSection,
             "Scroll to the next section",
             near.next,
             "No further section to scroll to",

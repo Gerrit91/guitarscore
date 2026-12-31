@@ -286,7 +286,11 @@ pub(super) fn draw_part(
                 else {
                     continue;
                 };
-                let y = top + part.lyric_baseline(system.plan_measures.clone(), syllable.line);
+                let y = if part.lyrics_above() {
+                    rows.lyric_baseline(top, syllable.line)
+                } else {
+                    top + part.lyric_baseline(system.plan_measures.clone(), syllable.line)
+                };
                 content.push(DrawOp::Text {
                     text: syllable.text.clone(),
                     at: Point::new(at, y),
@@ -402,8 +406,8 @@ pub(super) fn draw_part(
                     x - REPEAT_COUNT_GAP,
                     tops.top_line() - tops.tab_only_rise() - MEASURE_NUMBER_RISE,
                 ),
-                size: ctx.options.measure_number_size,
-                font: TextFont::Regular,
+                size: marks::REPEAT_COUNT_SIZE,
+                font: TextFont::Bold,
                 anchor: TextAnchor::End,
                 color: ColorToken::Annotation,
             });

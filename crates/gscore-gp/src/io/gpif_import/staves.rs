@@ -126,8 +126,9 @@ pub(super) fn measures(
             measure.has_clef = bar.clef.is_some();
             measure.clef = match bar.clef.as_deref() {
                 Some("F4") => MeasureClef::Bass,
-                Some("C4") => MeasureClef::Alto,
-                Some("C3") => MeasureClef::Tenor,
+                // Named after the line C is on: the third (middle) one is the alto clef.
+                Some("C3") => MeasureClef::Alto,
+                Some("C4") => MeasureClef::Tenor,
                 _ => MeasureClef::Treble,
             };
             measure.voices.clear();

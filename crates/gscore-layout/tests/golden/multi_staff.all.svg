@@ -1540,7 +1540,7 @@
 <line x1="73.46" y1="326.94" x2="131.8" y2="326.94" stroke="#404040" stroke-width="0.12"/>
 <line x1="73.46" y1="326.94" x2="73.46" y2="328.14" stroke="#404040" stroke-width="0.12"/>
 <line x1="131.8" y1="326.94" x2="131.8" y2="328.14" stroke="#404040" stroke-width="0.12"/>
-<text x="73.86" y="328.04" font-family="Noto Sans" font-size="1.1" fill="#404040">1.</text>
+<text x="73.86" y="328.34" font-family="Noto Sans" font-size="1.4" fill="#404040">1.</text>
 <line x1="131.75" y1="342.74" x2="131.75" y2="350.24" stroke="#303030" stroke-width="0.5"/>
 <line x1="131.02" y1="342.74" x2="131.02" y2="350.24" stroke="#303030" stroke-width="0.16"/>
 <text x="130.38" y="344.99" font-family="Bravura" font-size="4" fill="#303030" data-glyph="repeatDot">&#xE044;</text>
@@ -2072,7 +2072,7 @@
 <line x1="16.34" y1="471.41" x2="106.97" y2="471.41" stroke="#404040" stroke-width="0.12"/>
 <line x1="16.34" y1="471.41" x2="16.34" y2="472.61" stroke="#404040" stroke-width="0.12"/>
 <line x1="106.97" y1="471.41" x2="106.97" y2="472.61" stroke="#404040" stroke-width="0.12"/>
-<text x="16.74" y="472.51" font-family="Noto Sans" font-size="1.1" fill="#404040">2.</text>
+<text x="16.74" y="472.81" font-family="Noto Sans" font-size="1.4" fill="#404040">2.</text>
 <line x1="107.09" y1="489.61" x2="107.09" y2="497.11" stroke="#303030" stroke-width="0.16"/>
 <line x1="107.09" y1="477.61" x2="107.09" y2="481.61" stroke="#303030" stroke-width="0.16"/>
 <text x="107.17" y="476.81" font-family="Noto Sans" font-size="1.1" fill="#404040">10</text>

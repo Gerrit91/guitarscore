@@ -938,3 +938,68 @@ fn a_tone_stays_heard_and_its_list_still_while_the_pointer_rests_on_it() {
         assert!(playing(&harness), "{what}: choosing {label} stops it");
     }
 }
+
+/// Tracks moved, copied, removed and added (and all of it undone) while the song plays, or
+/// is paused: it goes on where it is, each track with its own sound.
+#[test]
+fn playback_goes_on_when_the_tracks_change() {
+    use gscore_play::PlayState;
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("tracks");
+    let path = dir.0.join("song.gp");
+    copy_song(&path);
+    let mut app = app(&ctx, &dir.0);
+    open(&mut app, &ctx, &path);
+    let track = TrackIndex::new;
+    let copy = Command::DuplicateTrack { track: track(0) };
+    app.apply_command(copy.clone(), false);
+    // Only the first of the two has the amp.
+    set_amp(&mut app);
+    let amp_on = |app: &GuitarScoreApp, track: usize| {
+        let chains = app.playback.monitor_chains(track);
+        chains[0].setting.blocks[0].drive == 0.9
+    };
+    let song = app.document().unwrap().song().clone();
+    app.playback.play_pause(&song, None).unwrap();
+    settle(&mut app, &ctx);
+    app.playback.set_fixed_tempo(&song, Some(90)).unwrap();
+    for state in [PlayState::Playing, PlayState::Paused] {
+        if state == PlayState::Paused {
+            let song = app.document().unwrap().song().clone();
+            app.playback.play_pause(&song, None).unwrap();
+        }
+        app.playback.test_advance(700);
+        let at = app.playback.position();
+        assert!(at > 0);
+        let check = |app: &mut GuitarScoreApp, what: &str, amp: usize| {
+            assert_eq!(app.notice, None, "{what}");
+            assert_eq!(app.playback.state(), state, "{what}");
+            assert_eq!(app.playback.position(), at, "{what}");
+            assert_eq!(app.playback.fixed_tempo(), Some(90), "{what}");
+            let song = app.document().unwrap().song().clone();
+            assert_eq!(app.playback.plays_song(&song), Some(Ok(())), "{what}");
+            for track in 0..song.track_count() {
+                assert_eq!(amp_on(app, track), track == amp, "{what}: {track}");
+            }
+        };
+        let (from, to) = (track(0), track(1));
+        app.apply_command(Command::MoveTrack { from, to }, false);
+        check(&mut app, "moved", 1);
+        app.apply_command(copy.clone(), false);
+        check(&mut app, "copied", 2);
+        app.apply_command(Command::DeleteTrack { track: track(0) }, false);
+        check(&mut app, "removed", 1);
+        for (what, amp) in [("copy back", 2), ("copy undone", 1), ("move undone", 0)] {
+            app.perform_action(
+                gscore_edit::Action::Plain(gscore_edit::ActionId::Undo),
+                &ctx,
+            );
+            check(&mut app, what, amp);
+        }
+    }
+    // Stopped, it stays stopped.
+    app.playback.stop().unwrap();
+    let (from, to) = (track(0), track(1));
+    app.apply_command(Command::MoveTrack { from, to }, false);
+    assert_eq!(app.playback.state(), PlayState::Stopped);
+}

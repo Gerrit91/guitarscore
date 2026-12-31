@@ -205,6 +205,7 @@ const CHANGES: &[(&str, &str)] = &[
     ("", "set_track_short_name track=1 short_name=Oth."),
     ("", "set_track_color track=1 color=0x00ff00"),
     ("", "set_track_symbol track=1 symbol=banjo"),
+    ("", "set_track_instrument track=1 instrument=trumpet"),
     ("", "set_track_capo track=1 capo=2"),
     ("", "set_track_volume track=1 volume=33"),
     ("", "set_track_pan track=1 pan=111"),

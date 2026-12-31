@@ -13763,3 +13763,38 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
   sounds and effects in groups at the end. The symbol picker has the same groups. Both open at the
   track's own instrument.
 - Redrew the playback and note tool buttons. The transposition controls share their height.
+
+## 2026-12-31 — Instruments without strings
+
+- New tracks and Track properties say which instrument a track is (`set_track_instrument`,
+  `instrument/gp_type.rs`: Guitar Pro 7's type for each symbol). A new piano or trumpet was a string
+  instrument before, and an electric guitar in the saved file.
+- Strings, tuning and capo are greyed out for them, tablature until the track exists. Guitar Pro
+  stores the tablature switch for every track.
+- MIDI and MusicXML imports give each track its instrument's type instead of a voice's.
+- `UseOneChannelPerString` is written for guitars and basses alone, as Guitar Pro does.
+- A merge takes an instrument's type and name from the same side.
+- A new instrument's clef is written in every bar: from bar 2 a bassoon or viola fell back to treble.
+- Alto and tenor clef were swapped when reading and writing Guitar Pro files (`C3` is the alto clef).
+- Lyrics are below the staff, above it or hidden (`PageSetup::lyrics`), as Guitar Pro's stylesheet
+  says (`hideLyrics`, `drawLyricsUpside`). Its files have each switch under `System/` and `Staff/`:
+  either one counts, and a change writes both. To check in Guitar Pro 7.
+- Lyrics stay on a track's first staff: Guitar Pro's manual says other staves cannot show any.
+- Fingers without strings are 1 to 5 from the thumb (`Finger::sign_on`), in MusicXML too.
+
+## 2026-12-31 — The grid's icons on one line
+
+- The grid's icons are outlines like the toolbar's, 14 pixels tall in a 16 pixel box; a test checks
+  each. The sound switches' "A" is an icon in a button of the usual size.
+- `vector_icon::paint` puts every icon on whole pixels, so none is blurred or half a pixel off.
+- Below 20 pixels the pedal is drawn without its meter and screws.
+- The sound wave and the video sign are 20 pixels wide and as tall as the others.
+- A hairline divides the bar numbers from the section names.
+
+## 2027-01-01 — Track changes while the song plays
+
+- Adding, removing, copying or moving a track stopped playback as if another song was opened. The
+  bars stay the same, so it is held (`Playback::hold`) until the sounds kept by track number are
+  handed over, and goes on at its place (`Playback::play_on`), playing or paused.
+- How often a repeat is played ("x3") is bold and larger than the bar numbers; so are the numbers of
+  the endings, a little.

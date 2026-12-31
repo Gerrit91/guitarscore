@@ -35,6 +35,9 @@ square and the symbol beside the name open the colors and the symbols.
 Double-click its name in the grid, or right-click it and choose **Track properties…**. The window is
 the same. The notes keep their pitch when you choose another instrument.
 
+Strings, tuning and capo are for guitars, basses and other instruments read from a tablature. A piano
+or a trumpet has none; its tablature can be switched on once the track exists.
+
 Beside the staves are **Single staff** and **Grand staff**. On a grand staff the notes below middle C
 are on the lower staff. Tablature and slash notation can be shown with it.
 

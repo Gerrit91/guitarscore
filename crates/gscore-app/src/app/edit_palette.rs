@@ -179,6 +179,10 @@ pub(super) struct PaletteSnapshot {
     /// The lyric lines of the cursor's track (every track has its own), for the lyrics
     /// dialog.
     pub(super) lyric_lines: Vec<gscore_model::LyricLine>,
+    /// The page layout hides the lyrics.
+    pub(super) lyrics_hidden: bool,
+    /// The kind of instrument, which says how fingers are written.
+    pub(super) instrument: gscore_model::InstrumentKind,
     /// The cursor's track, whose lyrics the lyrics dialog edits.
     pub(super) lyric_track: TrackIndex,
     pub(super) lyric_track_name: String,
@@ -509,6 +513,10 @@ impl PaletteSnapshot {
             open_strings,
             last_fret,
             lyric_lines,
+            lyrics_hidden: song.page_setup().lyrics == gscore_model::LyricPlace::Hidden,
+            instrument: track.map_or(gscore_model::InstrumentKind::Strings, |track| {
+                track.instrument_kind()
+            }),
             lyric_track: cursor.track,
             lyric_track_name: track.map_or_else(String::new, |track| track.name().to_owned()),
             measure_count,

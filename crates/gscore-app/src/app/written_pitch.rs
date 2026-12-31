@@ -44,7 +44,7 @@ impl WrittenPitch {
 
     /// How `track` is written; `None` for a drum kit and for a track without pitches.
     pub(super) fn of(track: &TrackView<'_>) -> Option<WrittenPitch> {
-        if track.is_percussion() || track.tuning().ok().flatten().is_none() {
+        if track.is_percussion() || track.note_tuning().ok().flatten().is_none() {
             return None;
         }
         // Files can also say it upwards: three semitones up is E flat, an octave higher than

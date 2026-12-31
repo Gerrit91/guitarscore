@@ -51,6 +51,9 @@ pub(in crate::app) const SLASH_FACE: Face<'static> = Face::Glyph {
     baseline: 0.0,
 };
 
+/// Why a track without pitches has no standard notation.
+const NO_PITCHES: &str = "This track has no tuning to write notes from";
+
 /// What the staff switches of a track start from.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::app) struct StaffChoice {
@@ -61,6 +64,8 @@ pub(in crate::app) struct StaffChoice {
     pub(in crate::app) has_pitches: bool,
     /// Whether the track is on a grand staff; each of its two staves shows the chosen kinds.
     pub(in crate::app) grand: bool,
+    /// Why it has no tablature, if it cannot be chosen here.
+    pub(in crate::app) no_tab: Option<&'static str>,
 }
 
 /// The choice between a single staff and a grand staff, beside the [`staff_tiles`], in every
@@ -170,7 +175,7 @@ pub(in crate::app) fn staff_tiles(
             "Tablature",
             "Show the tablature",
             staves.tablature(),
-            true,
+            choice.no_tab.is_none(),
         ),
         (
             Staff::Slash,
@@ -186,7 +191,8 @@ pub(in crate::app) fn staff_tiles(
         let tip = if last_one {
             format!("{tip}\nAt least one staff must stay on")
         } else if !possible {
-            format!("{tip}\nThis track has no tuning to write notes from")
+            let why = choice.no_tab.filter(|_| matches!(staff, Staff::Tablature));
+            format!("{tip}\n{}", why.unwrap_or(NO_PITCHES))
         } else {
             tip.to_owned()
         };
@@ -219,6 +225,7 @@ pub(super) fn staves(
         percussion: snapshot.percussion,
         has_pitches: snapshot.has_pitches,
         grand: snapshot.grand,
+        no_tab: None,
     };
     ui.horizontal(|ui| {
         if let Some(staves) = staff_tiles(ui, tiles::tile, choice, "") {

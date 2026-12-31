@@ -326,6 +326,8 @@ pub struct Playback {
     /// Where the cursor was when playback paused: playing on from the same place resumes,
     /// from anywhere else starts there.
     paused_at: Option<BeatPosition>,
+    /// Whether it played and where, while the tracks change ([`Playback::hold`]).
+    held: Option<(PlayState, u64)>,
     /// The exact tick the next fresh start plays from instead of its beat's (a place
     /// clicked on a recording's waveform, between beats).
     exact_start: Option<u64>,
@@ -497,6 +499,7 @@ impl Default for Playback {
             sequence: None,
             reported: None,
             paused_at: None,
+            held: None,
             exact_start: None,
             stopped: false,
             metronome: false,
@@ -1519,6 +1522,43 @@ impl Playback {
         }
     }
 
+    /// The song's tracks are about to have other numbers, or others came or went: holds
+    /// playback where it is until the sounds kept by track number are handed over too
+    /// ([`Self::play_on`]). Bars and times are the same, so it goes on at its place.
+    pub(crate) fn hold(&mut self) -> Result<(), String> {
+        let ended = self.end_preview();
+        if let Some(active) = self.player.as_ref().filter(|_| !ended)
+            && self.sequence.is_some()
+            && self.held.is_none()
+        {
+            let (state, tick) = (active.player().state(), active.player().position());
+            if state != PlayState::Stopped {
+                self.held = Some((state, tick));
+                self.transport_all(|player| player.stop())?;
+            }
+        }
+        // Built for the old numbers: rebuilt now, or on the next play.
+        self.sequence = None;
+        self.primary_sequence = None;
+        self.midi_sequences.clear();
+        Ok(())
+    }
+
+    /// Goes on with `song` where [`Self::hold`] found playback: playing or paused.
+    pub(crate) fn play_on(&mut self, song: &Song) -> Result<(), String> {
+        let Some((state, tick)) = self.held.take() else {
+            return Ok(());
+        };
+        let sequence = self.build_sequence(song)?;
+        self.load_song()?;
+        self.sequence = Some(sequence);
+        self.transport_all(|player| player.seek(tick))?;
+        if state == PlayState::Playing {
+            self.play_rate_limited()?;
+        }
+        Ok(())
+    }
+
     /// A different song is open: stop and forget the old sequence.
     pub fn song_changed(&mut self) {
         if let Some(active) = &mut self.player {
@@ -1530,6 +1570,7 @@ impl Playback {
         self.midi_sequences.clear();
         self.paused_at = None;
         self.lead = None;
+        self.held = None;
         self.pending_play = None;
         self.fixed_tempo = None;
         self.reset_trainer();
@@ -3004,6 +3045,10 @@ impl Player for TestPlayer {
 
     fn seek(&mut self, tick: u64) -> Result<(), gscore_play::PlayError> {
         self.tick = tick;
+        // As the real players do (`transport.rs`).
+        if self.state == PlayState::Stopped {
+            self.state = PlayState::Paused;
+        }
         Ok(())
     }
 

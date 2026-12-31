@@ -9,6 +9,7 @@
 use super::super::{Change, ChangeKind, RseSound, track_mut};
 use super::written_pitch::NotationTranspose;
 use crate::error::ModelError;
+use crate::instrument::InstrumentSymbol;
 use crate::position::TrackIndex;
 use crate::song::Song;
 
@@ -49,6 +50,52 @@ impl Song {
                     at,
                     previous,
                     previous_rse,
+                },
+            })
+        })
+    }
+
+    /// Makes the track the instrument `symbol` stands for, as Guitar Pro stores it: a guitar has
+    /// strings and a tuning, a piano or a trumpet only pitches. The notes, the sound and how the
+    /// instrument is written stay. It fails for drums, see [`Self::set_track_drums`].
+    pub fn set_track_instrument(
+        &mut self,
+        at: TrackIndex,
+        symbol: InstrumentSymbol,
+    ) -> Result<Change, ModelError> {
+        let kind = symbol.guitar_pro_type().filter(|kind| *kind != DRUM_KIT);
+        let kind = kind.ok_or_else(|| {
+            ModelError::Invalid(format!("{} is no instrument with notes", symbol.name()))
+        })?;
+        self.edit_track_settings(|inner| {
+            let track = track_mut(inner, at)?;
+            if track.percussion_track {
+                return Err(ModelError::Invalid(format!("{at} is a drum kit")));
+            }
+            let previous_transpose = NotationTranspose::of(track);
+            let previous_type = track.instrument_type.clone();
+            let previous_name = track.instrument_name.clone();
+            let previous_playback = track.gpif_playback.clone();
+            if previous_type.as_deref() != Some(kind) {
+                let written = track.notation_transposition();
+                track.instrument_type = Some(kind.to_owned());
+                track.instrument_name = Some(gscore_gp::instrument_type_name(kind));
+                // Without a written pitch of its own a guitar is written an octave higher, and
+                // a piano is not.
+                if track.notation_transposition() != written {
+                    (track.transpose_chromatic, track.transpose_octave) = written;
+                    track.transpose_set = true;
+                }
+                // The icon and the playing style of the old instrument.
+                track.gpif_playback.clear();
+            }
+            Ok(Change {
+                kind: ChangeKind::TrackInstrument {
+                    at,
+                    previous_type,
+                    previous_name,
+                    previous_transpose,
+                    previous_playback,
                 },
             })
         })

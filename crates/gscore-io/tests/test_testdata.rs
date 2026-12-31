@@ -344,11 +344,11 @@ fn staff_features_round_trip_through_gp7() {
     );
     assert_eq!(
         track.measure(MeasureIndex::new(12)).unwrap().clef(),
-        Some(Clef::Alto)
+        Some(Clef::Tenor)
     );
     assert_eq!(
         track.measure(MeasureIndex::new(13)).unwrap().clef(),
-        Some(Clef::Tenor)
+        Some(Clef::Alto)
     );
     assert!(song.free_time(MeasureIndex::new(6)).unwrap());
     assert_eq!(

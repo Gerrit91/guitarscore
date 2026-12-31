@@ -165,7 +165,7 @@ pub const EDITS: &[&str] = &[
     "transpose_passage track=T from=M to=M steps=-3|-1|2|4 what=notes|chords|both",
     "transpose_passage track=T from=M to=M semitones=-2|3|12 what=both",
     "transpose_song semitones=-2|3",
-    "set_track_symbol track=T symbol=banjo",
+    "set_track_instrument track=T instrument=acousticPiano|trumpet|nylonGuitar",
     "set_track_mute track=T mute=true|false",
     "set_track_solo track=T solo=true|false",
 ];

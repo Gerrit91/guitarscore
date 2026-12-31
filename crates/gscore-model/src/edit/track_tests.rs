@@ -75,6 +75,47 @@ fn a_track_becomes_a_drum_kit_and_back() {
 }
 
 #[test]
+fn a_guitar_becomes_a_piano_without_moving_its_notes_and_undo_restores_it() {
+    let bar = measure((4, 4), vec![vec![beat(4, &[(1, 3), (6, 2)])]]);
+    let mut song = from_gp(test_song(vec![track("Guitar", GUITAR_6, vec![bar])])).unwrap();
+    let before = song.clone();
+    let at = TrackIndex::new(0);
+    let written = before.track(at).unwrap().notation_transposition();
+    let change = song
+        .set_track_instrument(at, crate::InstrumentSymbol::Piano)
+        .unwrap();
+    let track = song.track(at).unwrap();
+    assert_eq!(track.instrument_kind(), crate::InstrumentKind::Other);
+    assert_eq!(track.instrument_name(), Some("Acoustic Piano"));
+    assert!(track.tuning().unwrap().is_none());
+    assert_eq!(track.notation_transposition(), written);
+    let notes = |song: &Song| -> Vec<u8> {
+        let track = song.track(at).unwrap();
+        let bar = track.measures().next().unwrap();
+        let voice = bar.voices().next().unwrap();
+        let beat = voice.beats().next().unwrap();
+        let notes = beat.notes();
+        notes
+            .map(|note| track.written_pitch(&note).unwrap().get())
+            .collect()
+    };
+    assert_eq!(notes(&song), [67, 42]);
+    assert_eq!(notes(&before), [67, 42]);
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+
+    for none in [
+        crate::InstrumentSymbol::Drums,
+        crate::InstrumentSymbol::Other,
+    ] {
+        assert!(song.set_track_instrument(at, none).is_err());
+    }
+    let _ = song.set_track_drums(at, true).unwrap();
+    let piano = crate::InstrumentSymbol::Piano;
+    assert!(song.set_track_instrument(at, piano).is_err());
+}
+
+#[test]
 fn the_capo_moves_the_sounding_pitch_and_undo_restores_it() {
     let mut song = from_gp(one_measure(vec![beat(4, &[(6, 3)])])).unwrap();
     let before = song.clone();

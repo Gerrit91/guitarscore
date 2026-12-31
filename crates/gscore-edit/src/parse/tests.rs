@@ -171,6 +171,13 @@ fn parses_every_command_and_fills_defaults() {
             },
         ),
         (
+            "set_track_instrument track=2 instrument=trumpet",
+            Command::SetTrackInstrument {
+                track: TrackIndex::new(1),
+                instrument: gscore_model::InstrumentSymbol::Trumpet,
+            },
+        ),
+        (
             "set_track_staves track=2 staves=tab",
             Command::SetTrackStaves {
                 track: TrackIndex::new(1),
@@ -737,6 +744,10 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             track,
             program: 127,
         },
+        Command::SetTrackInstrument {
+            track,
+            instrument: gscore_model::InstrumentSymbol::Harp,
+        },
         Command::SetTrackDrums { track, drums: true },
         Command::SetTrackCapo { track, capo: 5 },
         Command::SetTrackStrings { track, strings: 8 },
@@ -775,6 +786,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 tab_rhythm: true,
                 chord_list: true,
                 bar_numbers: gscore_model::BarNumbers::EachLine,
+                lyrics: gscore_model::LyricPlace::Hidden,
                 dynamics: false,
                 slide_text: false,
                 concert_tone: true,

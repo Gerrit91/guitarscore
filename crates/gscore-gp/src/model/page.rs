@@ -259,6 +259,10 @@ pub struct PageSetup {
     /// Jazz styles).
     #[serde(default)]
     pub hide_dynamics: bool,
+    /// GuitarScore addition: where the lyrics are: 0 below the staff, 1 above it, 2 not shown
+    /// (GP7's style sheet, as switches).
+    #[serde(default)]
+    pub lyric_place: i32,
     /// GuitarScore addition: slides are drawn without "sl." (GP7's style sheet).
     #[serde(default)]
     pub hide_slide_text: bool,
@@ -320,6 +324,7 @@ impl Default for PageSetup {
             chord_list: false,
             bar_numbers: 0,
             hide_dynamics: false,
+            lyric_place: 0,
             hide_slide_text: false,
             concert_tone: false,
             standard_reading: false,
@@ -342,6 +347,7 @@ impl PageSetup {
             && self.chord_list == other.chord_list
             && self.bar_numbers == other.bar_numbers
             && self.hide_dynamics == other.hide_dynamics
+            && self.lyric_place == other.lyric_place
             && self.hide_slide_text == other.hide_slide_text
             && self.concert_tone == other.concert_tone
             && self.standard_reading == other.standard_reading

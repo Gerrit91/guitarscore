@@ -172,6 +172,13 @@ pub enum Command {
         /// The instrument symbol.
         symbol: InstrumentSymbol,
     },
+    /// Set the instrument the track is, as Guitar Pro stores it: whether it has strings.
+    SetTrackInstrument {
+        /// The track.
+        track: TrackIndex,
+        /// The instrument.
+        instrument: InstrumentSymbol,
+    },
     /// Set GuitarScore's own sound state for a track: the app's opaque payload (what
     /// plays the track, its tone and chain, its sends, ...), or `None` for its defaults.
     /// The Guitar Pro format has no field for it; the app saves it in the song's notes.
@@ -1131,6 +1138,10 @@ impl Command {
             Command::SetTrackSymbol { track, symbol } => {
                 format!("{id} track={} symbol={}", one(track.get()), symbol.id())
             }
+            Command::SetTrackInstrument { track, instrument } => {
+                let instrument = instrument.id();
+                format!("{id} track={} instrument={instrument}", one(track.get()))
+            }
             Command::SetTrackSound { track, state } => format!(
                 "{id} track={} state={}",
                 one(track.get()),
@@ -1404,7 +1415,7 @@ impl Command {
             Command::SetPageSetup { setup } => format!(
                 "{id} width={} height={} top={} right={} bottom={} left={} scale={} \
                  page_numbers={} copyright={} header={} tab_rhythm={} chord_list={} \
-                 bar_numbers={} dynamics={} slide_text={} concert_tone={} \
+                 bar_numbers={} lyrics={} dynamics={} slide_text={} concert_tone={} \
                  standard_reading={} tab_voices={} first_indent={} line_space={}",
                 setup.width_mm,
                 setup.height_mm,
@@ -1419,6 +1430,7 @@ impl Command {
                 setup.tab_rhythm,
                 setup.chord_list,
                 setup.bar_numbers.id(),
+                setup.lyrics.id(),
                 setup.dynamics,
                 setup.slide_text,
                 setup.concert_tone,
@@ -1914,6 +1926,7 @@ impl Command {
             Command::SetTrackShortName { .. } => &SET_TRACK_SHORT_NAME,
             Command::SetTrackColor { .. } => &SET_TRACK_COLOR,
             Command::SetTrackSymbol { .. } => &SET_TRACK_SYMBOL,
+            Command::SetTrackInstrument { .. } => &crate::info::SET_TRACK_INSTRUMENT,
             Command::SetTrackSound { .. } => &SET_TRACK_SOUND,
             Command::AddTrackSound { .. } => &ADD_TRACK_SOUND,
             Command::RenameTrackSound { .. } => &RENAME_TRACK_SOUND,
@@ -2141,6 +2154,7 @@ impl Command {
             | Command::SetTrackShortName { .. }
             | Command::SetTrackColor { .. }
             | Command::SetTrackSymbol { .. }
+            | Command::SetTrackInstrument { .. }
             | Command::SetTrackSound { .. }
             | Command::AddTrackSound { .. }
             | Command::RenameTrackSound { .. }
@@ -2293,6 +2307,7 @@ impl Command {
             Command::SetTrackMute { .. }
             | Command::SetTrackSolo { .. }
             | Command::SetTrackDrums { .. }
+            | Command::SetTrackInstrument { .. }
             | Command::SetTrackCapo { .. }
             | Command::SetTrackStrings { .. }
             | Command::SetTrackTuning { .. }
@@ -2648,6 +2663,7 @@ impl Command {
             }
             Command::SetTrackColor { track, .. }
             | Command::SetTrackSymbol { track, .. }
+            | Command::SetTrackInstrument { track, .. }
             | Command::SetTrackSound { track, .. }
             | Command::SetTrackVolume { track, .. }
             | Command::SetTrackPan { track, .. }
@@ -3113,6 +3129,9 @@ impl Command {
             Command::SetTrackColor { track, color } => song.set_track_color(*track, *color),
             Command::SetTrackSymbol { track, symbol } => {
                 song.set_track_symbol(*track, Some(*symbol))
+            }
+            Command::SetTrackInstrument { track, instrument } => {
+                song.set_track_instrument(*track, *instrument)
             }
             Command::SetTrackSound { track, state } => {
                 song.set_track_sound_state(*track, state.clone())

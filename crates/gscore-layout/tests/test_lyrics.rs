@@ -145,3 +145,94 @@ fn without_notation_lyrics_go_under_the_tab() {
         "{lyrics:?} {lowest_fret}"
     );
 }
+
+/// Guitar Pro writes a piano's lyrics at its first staff only. Fingers without strings are
+/// numbered from the thumb.
+#[test]
+fn a_piano_has_words_at_its_first_staff_and_its_fingers_numbered() {
+    use gscore_model::{Finger, Hand, NoteEffect, StaffIndex, StringNumber};
+    let mut song = testing::song_with_two_staves().unwrap();
+    let track = TrackIndex::new(0);
+    let _ = song
+        .set_lyric_line(track, 0, MeasureIndex::new(0), "word")
+        .unwrap();
+    for (staff, hand, finger) in [
+        (0, Hand::Right, Finger::Thumb),
+        (1, Hand::Left, Finger::Little),
+    ] {
+        let at = gscore_model::BeatPosition {
+            track,
+            staff: StaffIndex::new(staff),
+            measure: MeasureIndex::new(0),
+            voice: gscore_model::VoiceIndex::new(0),
+            beat: gscore_model::BeatIndex::new(0),
+        };
+        let string = StringNumber::new(1).unwrap();
+        let _ = song
+            .set_note_effect(at, string, NoteEffect::Finger(hand, Some(finger)))
+            .unwrap();
+    }
+    let fonts = Fonts::bundled().unwrap();
+    let layout = layout_track(&song, track, &LayoutOptions::default(), &fonts).unwrap();
+    let y = |wanted: &str| height_of(&layout, wanted).unwrap();
+    assert!(y("1") < y("word"), "{} {}", y("1"), y("word"));
+    assert!(y("word") < y("5"), "{} {}", y("word"), y("5"));
+}
+
+/// Where the lowest `wanted` is drawn.
+fn height_of(layout: &gscore_layout::Layout, wanted: &str) -> Option<f32> {
+    let mut found = layout.ops.iter().filter_map(|op| match op {
+        DrawOp::Text { text, at, .. } if text == wanted => Some(at.y),
+        _ => None,
+    });
+    found.next_back()
+}
+
+/// Below the staff, above it under the other marks, or nowhere: as the page setup says, with
+/// every kind of staff.
+#[test]
+fn lyrics_go_where_the_page_setup_puts_them() {
+    use gscore_model::{LyricPlace, TrackStaves};
+    let high = [TestNote::new(1, 20)];
+    let mut song = testing::song_with_notes_on_tracks(1, &[(4, &high[..]); 4]).unwrap();
+    let track = TrackIndex::new(0);
+    let bar = MeasureIndex::new(0);
+    for (line, text) in ["one two", "uno dos"].into_iter().enumerate() {
+        let line = u8::try_from(line).unwrap();
+        let _ = song.set_lyric_line(track, line, bar, text).unwrap();
+    }
+    let color = gscore_model::Section::DEFAULT_COLOR;
+    let _ = song.set_section(bar, "Verse", color).unwrap();
+    let fonts = Fonts::bundled().unwrap();
+    for (notation, tab, slash) in [
+        (true, true, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let staves = TrackStaves::from_flags(notation, tab, slash);
+        let mut look = |lyrics| {
+            let mut setup = song.page_setup();
+            setup.lyrics = lyrics;
+            let _ = song.set_page_setup(setup).unwrap();
+            let options = LayoutOptions {
+                track_staves: vec![(track, staves)],
+                ..LayoutOptions::default().with_page_setup(&setup)
+            };
+            layout_track(&song, track, &options, &fonts).unwrap()
+        };
+        let [below, above, hidden] = LyricPlace::ALL.map(&mut look);
+        assert_eq!(height_of(&hidden, "one"), None);
+        let staff_top = |layout: &gscore_layout::Layout| layout.places.systems[0].top;
+        let words = |layout| ["one", "uno"].map(|word| height_of(layout, word).unwrap());
+        let [first, second] = words(&below);
+        assert!(staff_top(&below) < first && first < second, "{staves:?}");
+        let [first, second] = words(&above);
+        let section = height_of(&above, "Verse").unwrap();
+        assert!(section < first && first < second, "{staves:?}");
+        assert!(second < staff_top(&above), "{staves:?}");
+        // The lines take their room above, and none below.
+        assert!(staff_top(&hidden) + 2.0 < staff_top(&above), "{staves:?}");
+        assert!(hidden.height < above.height, "{staves:?}");
+    }
+}

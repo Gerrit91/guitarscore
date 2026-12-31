@@ -1,6 +1,6 @@
 //! The track column of the song grid: one row per track with its color, name and mixer.
 
-use egui::{Align2, Color32, FontId, Rect, Sense, pos2, vec2};
+use egui::{Align2, Color32, FontId, Rect, Sense, Vec2, pos2, vec2};
 use gscore_edit::{ActionId, Command, Keymap};
 use gscore_model::{MasterMix, MixTarget, TrackColor, TrackIndex, TrackSound};
 
@@ -66,6 +66,9 @@ impl TrackRow {
 
 /// The size of a row's eye.
 const EYE_SIZE: f32 = 14.0;
+/// The box the rows' icons are drawn in: one less than the pixels they take, as in the
+/// toolbar's buttons.
+const ICON_SIZE: f32 = 15.0;
 
 /// A snapshot of the track rows; `shown` are the tracks the score's view shows.
 pub(super) fn track_rows(
@@ -394,7 +397,7 @@ fn media_header(
     );
     icons::paint(
         &painter,
-        icon,
+        icon.expand(0.5),
         if audible {
             visuals.text_color()
         } else {
@@ -404,7 +407,7 @@ fn media_header(
     );
     let controls = mixer::controls_rect(rect);
     let name_rect = Rect::from_min_max(
-        pos2(icon.right() + 4.0, rect.top()),
+        pos2(swatch.right() + 28.0, rect.top()),
         pos2(controls.left(), rect.bottom()),
     );
     // The video row names only the kind; its title has room in the matrix row.
@@ -605,7 +608,7 @@ pub(super) fn monitor_speaker(
     };
     icons::paint(
         painter,
-        Rect::from_center_size(rect.center(), vec2(EYE_SIZE, EYE_SIZE)),
+        Rect::from_center_size(rect.center(), Vec2::splat(ICON_SIZE)),
         ink,
         icons::Icon::Speaker,
     );
@@ -695,7 +698,7 @@ fn track_header(
     }
     icons::paint(
         &painter,
-        stomp.shrink(1.0),
+        stomp.shrink(1.5),
         if audible {
             visuals.text_color()
         } else {
@@ -764,7 +767,7 @@ fn track_header(
     };
     icons::paint(
         &painter,
-        Rect::from_center_size(eye.center(), vec2(EYE_SIZE, EYE_SIZE)),
+        Rect::from_center_size(eye.center(), Vec2::splat(ICON_SIZE)),
         eye_ink,
         icons::Icon::Eye,
     );

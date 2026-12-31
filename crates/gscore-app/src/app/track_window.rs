@@ -49,6 +49,11 @@ const HEIGHT: f32 = 450.0;
 const LOOK: egui::Vec2 = vec2(30.0, 24.0);
 /// One symbol in the list.
 const SYMBOL_CELL: egui::Vec2 = vec2(34.0, 30.0);
+/// Why a piano has no strings, tuning and capo.
+const NO_STRINGS: &str = "Only guitars, basses and other instruments read from a tablature";
+/// Why it has no tablature yet.
+const NO_TAB: &str =
+    "This instrument is not read from a tablature. It can be shown once the track is created.";
 /// The highest capo.
 const MOST_CAPO: u8 = 12;
 /// The colors new tracks get, the first no other track has.
@@ -366,10 +371,11 @@ impl GuitarScoreApp {
             });
         }
         let choices = &window.choices;
-        commands.extend(choices.changes(track, &was.choices));
+        let bars = tab.document.song().measure_count();
+        commands.extend(choices.changes(track, &was.choices, bars));
         if !choices.drums
             && let Some(written) = window.written
-            && (was.written != Some(written) || was.choices.drums)
+            && (was.written != Some(written) || was.choices.drums || choices.restring)
         {
             commands.push(written.command(track));
         }
@@ -660,27 +666,29 @@ impl TrackWindow {
                     let count = new.strings.len();
                     let (fewer, more) = ("Fewer strings", "More strings");
                     let (least, most) = (count <= 1, count >= MAX_STRINGS);
+                    let shown = if new.strung {
+                        count.to_string()
+                    } else {
+                        "–".to_owned()
+                    };
+                    let tip = |at_end: bool, end: &'static str, name: &'static str| match at_end {
+                        _ if !new.strung => NO_STRINGS,
+                        true => end,
+                        false => name,
+                    };
                     let (down, up) = icons::step_field(
                         ui,
-                        &count.to_string(),
+                        &shown,
                         52.0,
                         (
                             fewer,
-                            if least {
-                                "A track has at least one string"
-                            } else {
-                                fewer
-                            },
-                            !least,
+                            tip(least, "A track has at least one string", fewer),
+                            new.strung && !least,
                         ),
                         (
                             more,
-                            if most {
-                                "A track has no more strings"
-                            } else {
-                                more
-                            },
-                            !most,
+                            tip(most, "A track has no more strings", more),
+                            new.strung && !most,
                         ),
                     );
                     if down || up {
@@ -696,7 +704,7 @@ impl TrackWindow {
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     heading(ui, "Tuning");
-                    tuning_list(ui, new, offer.tunings);
+                    ui.add_enabled_ui(new.strung, |ui| tuning_list(ui, new, offer.tunings));
                 });
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
@@ -705,15 +713,18 @@ impl TrackWindow {
                         0 => "None".to_owned(),
                         fret => format!("Fret {fret}"),
                     };
-                    let list = egui::ComboBox::from_id_salt("track_capo")
-                        .selected_text(text(new.capo))
-                        .width(76.0)
-                        .show_ui(ui, |ui| {
-                            for fret in 0..=MOST_CAPO {
-                                ui.selectable_value(&mut new.capo, fret, text(fret));
-                            }
-                        });
-                    name_list(ui, &list.response, "Capo");
+                    ui.add_enabled_ui(new.strung, |ui| {
+                        let list = egui::ComboBox::from_id_salt("track_capo")
+                            .selected_text(text(if new.strung { new.capo } else { 0 }))
+                            .width(76.0)
+                            .show_ui(ui, |ui| {
+                                for fret in 0..=MOST_CAPO {
+                                    ui.selectable_value(&mut new.capo, fret, text(fret));
+                                }
+                            });
+                        name_list(ui, &list.response, "Capo");
+                        list.response.on_disabled_hover_text(NO_STRINGS);
+                    });
                 });
             });
         }
@@ -730,6 +741,7 @@ impl TrackWindow {
         } else {
             " in the properties"
         };
+        let not_yet = self.was.is_none() && !self.choices.strung;
         let new = &mut self.choices;
         caption(ui, "Staves");
         let choice = StaffChoice {
@@ -737,6 +749,7 @@ impl TrackWindow {
             percussion: new.drums,
             has_pitches: new.has_pitches,
             grand: new.grand,
+            no_tab: (not_yet && !new.drums).then_some(NO_TAB),
         };
         ui.horizontal(|ui| {
             if let Some(staves) = staff_tiles(ui, tiles::tile, choice, of) {
@@ -846,7 +859,7 @@ impl TrackWindow {
         let mut choices = Choices {
             place: Some(place),
             restring: self.was.is_some(),
-            strung: true,
+            strung: own.fretted(),
             has_pitches: true,
             drums: own.drums(),
             program: own.program,
@@ -872,7 +885,12 @@ impl TrackWindow {
                 (self.symbol, self.written) = (was.symbol, was.written);
                 self.symbol_chosen = true;
             } else if let Some(old) = before.place.map(instruments::at) {
-                if old.strings == own.strings {
+                if !own.fretted() {
+                    // Its strings only hold the notes. The ones there are do, so nothing moves.
+                    if !own.drums() && before.strings.len() >= own.strings.len() {
+                        choices.strings.clone_from(&before.strings);
+                    }
+                } else if old.fretted() && old.strings == own.strings {
                     choices.strings.clone_from(&before.strings);
                     choices.tuning_name.clone_from(&before.tuning_name);
                     choices.capo = before.capo;
@@ -1024,8 +1042,9 @@ impl Choices {
         }
     }
 
-    /// The commands that make `track`, which was `before`, this instrument.
-    fn changes(&self, track: TrackIndex, before: &Choices) -> Vec<Command> {
+    /// The commands that make `track` of a song with `bars` bars, which was `before`, this
+    /// instrument.
+    fn changes(&self, track: TrackIndex, before: &Choices, bars: usize) -> Vec<Command> {
         let mut commands = Vec::new();
         // On one staff first, so that all notes get the new strings.
         if before.grand && !self.grand {
@@ -1037,6 +1056,9 @@ impl Choices {
         }
         if !drums {
             commands.extend(self.tuning_changes(track, before));
+            if let Some(instrument) = self.instrument().filter(|_| self.restring) {
+                commands.push(Command::SetTrackInstrument { track, instrument });
+            }
         }
         // A kit is written on its own staff, so it may have changed them.
         if self.staves != before.staves || drums != before.drums {
@@ -1044,12 +1066,7 @@ impl Choices {
             commands.push(Command::SetTrackStaves { track, staves });
         }
         if let Some(clef) = self.clef.filter(|_| !drums) {
-            let measure = MeasureIndex::new(0);
-            commands.push(Command::SetClef {
-                track,
-                measure,
-                clef,
-            });
+            commands.extend(clefs(track, clef, bars));
         }
         if self.grand && !before.grand && !drums {
             commands.push(Command::SetGrandStaff { track, on: true });
@@ -1061,13 +1078,20 @@ impl Choices {
         commands
     }
 
+    /// What Guitar Pro is told the track is.
+    fn instrument(&self) -> Option<InstrumentSymbol> {
+        self.place.map(|place| instruments::at(place).symbol)
+    }
+
     /// The commands for other strings: with another instrument the notes keep their pitch, else
     /// their frets, as in the tuning window.
     fn tuning_changes(&self, track: TrackIndex, before: &Choices) -> Vec<Command> {
         let mut commands = Vec::new();
         let retuned = self.strings != before.strings;
         let capo = self.capo;
-        if self.restring && (retuned || capo != before.capo || !before.strung || before.drums) {
+        // Notes on a piano's strings can be below them.
+        let refret = before.drums || (self.strung && !before.strung);
+        if self.restring && (retuned || capo != before.capo || refret) {
             let strings = self.strings.iter();
             let strings = strings.filter_map(|pitch| Pitch::new(*pitch).ok());
             commands.push(Command::SetTrackTuning {
@@ -1119,12 +1143,11 @@ impl Choices {
                 track,
                 capo: self.capo,
             });
+            if let Some(instrument) = self.instrument() {
+                commands.push(Command::SetTrackInstrument { track, instrument });
+            }
             if let Some(clef) = self.clef {
-                commands.push(Command::SetClef {
-                    track,
-                    measure: MeasureIndex::new(0),
-                    clef,
-                });
+                commands.extend(clefs(track, clef, song.measure_count()));
             }
         }
         commands.push(Command::SetTrackStaves {
@@ -1141,6 +1164,15 @@ impl Choices {
         });
         commands
     }
+}
+
+/// The commands that write `track` in `clef`, in each of its `bars`: every bar has its own.
+fn clefs(track: TrackIndex, clef: Clef, bars: usize) -> impl Iterator<Item = Command> {
+    (0..bars).map(move |bar| Command::SetClef {
+        track,
+        measure: MeasureIndex::new(bar),
+        clef,
+    })
 }
 
 /// The commands that tune the strings of `track` to `strings`, the lowest first.
@@ -1165,7 +1197,7 @@ fn lent_strings(song: &Song, at: TrackIndex) -> Option<usize> {
         drums: false,
     };
     let _ = drums.apply(&mut song).ok()?;
-    let tuning = song.track(at)?.tuning().ok().flatten()?;
+    let tuning = song.track(at)?.note_tuning().ok().flatten()?;
     Some(tuning.len())
 }
 
@@ -1197,10 +1229,12 @@ fn with_count(strings: &[u8], count: usize) -> Vec<u8> {
 
 /// The tunings for a new track's number of strings: the user's own, then the common ones.
 fn tuning_list(ui: &mut egui::Ui, new: &mut Choices, own: &[SavedTuning]) {
-    let shown = new
-        .tuning_name
-        .clone()
-        .unwrap_or_else(|| tuning_text(&new.strings));
+    let shown = if new.strung {
+        let name = new.tuning_name.clone();
+        name.unwrap_or_else(|| tuning_text(&new.strings))
+    } else {
+        "None".to_owned()
+    };
     let list = egui::ComboBox::from_id_salt("track_tuning")
         .selected_text(shown)
         .width(186.0)
@@ -1234,7 +1268,9 @@ fn tuning_list(ui: &mut egui::Ui, new: &mut Choices, own: &[SavedTuning]) {
             }
         });
     name_list(ui, &list.response, "Tuning of the track");
-    list.response.on_hover_text(notes_text(&new.strings));
+    list.response
+        .on_hover_text(notes_text(&new.strings))
+        .on_disabled_hover_text(NO_STRINGS);
 }
 
 /// Names a list for assistive technology.
@@ -1477,10 +1513,30 @@ mod tests {
                 assert_eq!(song.track_sound(first).unwrap().program, own.program);
                 if !own.drums() {
                     assert_eq!(track.staves(), own.staves, "{}", own.name);
-                    let tuning = track.tuning().unwrap().unwrap();
+                    let kind = track.instrument_kind();
+                    assert_eq!(
+                        kind == InstrumentKind::Strings,
+                        own.fretted(),
+                        "{}",
+                        own.name
+                    );
+                    assert_eq!(kind, own.symbol.kind(), "{}", own.name);
+                    assert_eq!(track.tuning().unwrap().is_some(), own.fretted());
+                    // Guitar Pro reads the same instrument back.
+                    let file =
+                        gscore_io::export_to_bytes(&song, gscore_io::FileFormat::Gp).unwrap();
+                    let read = gscore_io::import_guitar_pro_from_bytes(&file).unwrap();
+                    let read = read.song.track(first).unwrap();
+                    assert_eq!(read.instrument_kind(), kind, "{}", own.name);
+                    assert_eq!(read.instrument_name(), track.instrument_name());
+                    let tuning = track.note_tuning().unwrap().unwrap();
                     let strings: Vec<u8> = tuning.iter().rev().map(|own| own.pitch.get()).collect();
                     assert_eq!(strings, own.strings, "{}", own.name);
                     assert_eq!(WrittenPitch::of(&track), Some(own.written), "{}", own.name);
+                    // Every bar has its clef, not only the first.
+                    for bar in track.measures() {
+                        assert_eq!(bar.clef(), Some(own.clef), "{}", own.name);
+                    }
                 }
                 if song.track_count() > 3 {
                     let _ = song.delete_track(TrackIndex::new(1)).unwrap();

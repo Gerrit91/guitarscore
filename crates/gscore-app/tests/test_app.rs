@@ -7419,6 +7419,7 @@ fn the_page_layout_says_what_the_score_shows() {
     harness.run();
     for label in [
         "Each line",
+        "Above staff",
         "Dynamics in the score",
         "“sl.” at legato slides",
         "Voice 1 above",
@@ -7432,6 +7433,7 @@ fn the_page_layout_says_what_the_score_shows() {
     }
     let wanted = gscore_model::PageSetup {
         bar_numbers: gscore_model::BarNumbers::EachLine,
+        lyrics: gscore_model::LyricPlace::Above,
         dynamics: true,
         slide_text: false,
         standard_reading: true,

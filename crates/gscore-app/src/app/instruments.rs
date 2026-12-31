@@ -26,6 +26,12 @@ impl Instrument {
     pub(super) fn drums(&self) -> bool {
         self.strings.is_empty()
     }
+
+    /// Whether it is read from a tablature: only then its strings, tuning and capo mean
+    /// something.
+    pub(super) fn fretted(&self) -> bool {
+        !self.drums() && self.staves.tablature()
+    }
 }
 
 /// A group of the list.

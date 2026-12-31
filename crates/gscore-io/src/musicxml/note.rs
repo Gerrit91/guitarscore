@@ -3,9 +3,9 @@
 use std::fmt::Display;
 
 use gscore_model::{
-    AccentKind, Accidental, BeatView, BendPoint, DrumHead, Finger, Hand, HarmonicKind, NoteKind,
-    NoteValue, NoteView, Ornament, Rasgueado, SlapKind, SlideKind, Spelling, StrokeDirection,
-    TrackView, TremoloSpeed, Vibrato, Wah, drum_key, drum_note,
+    AccentKind, Accidental, BeatView, BendPoint, DrumHead, Finger, Hand, HarmonicKind,
+    InstrumentKind, NoteKind, NoteValue, NoteView, Ornament, Rasgueado, SlapKind, SlideKind,
+    Spelling, StrokeDirection, TrackView, TremoloSpeed, Vibrato, Wah, drum_key, drum_note,
 };
 
 use super::links::{BeatKey, Links, StaffLinks};
@@ -522,11 +522,17 @@ impl<'a> Written<'a> {
                 xml.leaf("other-technical", sign);
             }
         }
-        if let Some(finger) = self.view.finger(Hand::Left).filter(|_| !place.again) {
-            xml.leaf("fingering", Finger::sign(finger, Hand::Left));
-        }
-        if let Some(finger) = self.view.finger(Hand::Right).filter(|_| !place.again) {
-            xml.leaf("pluck", Finger::sign(finger, Hand::Right));
+        let kind = place.view.instrument_kind();
+        for (hand, name) in [(Hand::Left, "fingering"), (Hand::Right, "pluck")] {
+            // Only a guitar's strings are plucked: a piano's fingers are its fingering.
+            let name = if kind == InstrumentKind::Other {
+                "fingering"
+            } else {
+                name
+            };
+            if let Some(finger) = self.view.finger(hand).filter(|_| !place.again) {
+                xml.leaf(name, Finger::sign_on(finger, kind, hand));
+            }
         }
         if place.strings && !place.view.is_percussion() {
             xml.leaf("string", self.string);
