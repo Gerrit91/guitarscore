@@ -3025,7 +3025,7 @@ fn the_strip_matches_its_snapshot_when_audio_is_off() {
         harness.run();
     }
     harness.get_by_label("Enable").click();
-    harness.run_steps(4);
+    common::settle(&mut harness);
     harness.snapshot("media_strip_off");
     let _ = std::fs::remove_dir_all(dir);
     let _ = std::fs::remove_dir_all(stable);

@@ -22,3 +22,17 @@ pub(crate) fn lock_gpu() -> MutexGuard<'static, ()> {
     GPU.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
+
+/// Runs the app until nothing asks to be drawn again: `Harness::run` gives up after a few
+/// steps, which is too early where something is searched in the background or a list scrolls.
+#[allow(dead_code)] // not every test file needs it
+pub(crate) fn settle(harness: &mut egui_kittest::Harness<'_, gscore_app::GuitarScoreApp>) {
+    let started = std::time::Instant::now();
+    while harness.run_ok().is_none() {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "the app does not come to rest"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}

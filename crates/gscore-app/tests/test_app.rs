@@ -1543,7 +1543,7 @@ fn tuner_listening_offers_the_track_strings_and_input_settings() {
     harness.get_by_label("Listen").click();
     harness.run();
     harness.get_by_label("Audio I/O…").click();
-    harness.run();
+    common::settle(&mut harness);
     assert!(!harness.state().tuner_open());
     harness.get_by_label("Audio input channel");
 }
@@ -4325,11 +4325,11 @@ fn the_audio_tab_is_last_and_named_audio_io() {
     harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Audio I/O").click();
-    harness.run();
+    common::settle(&mut harness);
     harness.get_by_label("SoundFont file");
     harness.get_by_label("MIDI");
     harness.get_by_label("Audio & MIDI input").click();
-    harness.run();
+    common::settle(&mut harness);
     harness.get_by_label("Audio input device");
     harness.get_by_label("Test input");
     assert!(harness.query_by_label("Refresh audio inputs").is_none());
@@ -4395,7 +4395,7 @@ fn the_found_plugins_window_opens_from_the_settings() {
     harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Audio I/O").click();
-    harness.run();
+    common::settle(&mut harness);
     harness.get_by_label("Found plugins…").click();
     // The window is drawn after the settings window's frame (the button opens it at the
     // end of that frame), and its table takes a few frames to settle.
@@ -7307,7 +7307,7 @@ fn song_loudness_is_off_by_default_and_the_setting_levels_the_song() {
     harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Audio I/O").click();
-    harness.run();
+    common::settle(&mut harness);
     // The last setting of the tab: scrolled to first.
     harness
         .get_by_label("Even out song loudness")
