@@ -156,7 +156,7 @@ Each release has a `SHA256SUMS` file. Run the command for your system in the dow
 
 | Document | Contents |
 |---|---|
-| [Getting started](docs/getting-started.md) | The first steps, with pictures |
+| [Getting started](docs/getting-started.md) | The first steps |
 | [Manual](docs/manual/README.md) | Writing, sound, practising, printing, files and shortcuts |
 | [Version control](docs/manual/version-control.md) | Compare and merge songs with Git or Subversion |
 | [Command line](docs/cli.md) | The powerful `gscore-cli`: edit, convert, export, play, compare and merge without opening the app |
