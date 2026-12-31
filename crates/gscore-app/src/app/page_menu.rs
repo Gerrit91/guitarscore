@@ -354,7 +354,17 @@ impl Menu<'_> {
 
     /// An entry that runs a grid action.
     fn grid(&mut self, ui: &mut egui::Ui, label: &str, enabled: bool, action: GridAction) {
-        if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+        let why = match label {
+            "Delete track" => "A song has at least one track",
+            "Move up" => "It is the first track",
+            "Move down" => "It is the last track",
+            _ => "",
+        };
+        let mut entry = ui.add_enabled(enabled, egui::Button::new(label));
+        if !why.is_empty() {
+            entry = entry.on_disabled_hover_text(why);
+        }
+        if entry.clicked() {
             self.choices.push(MenuChoice::Grid(Box::new(action)));
             ui.close();
         }
@@ -576,7 +586,6 @@ impl Menu<'_> {
     fn track(&mut self, ui: &mut egui::Ui, target: &MenuTarget<'_>) {
         let track = target.track;
         let index = TrackIndex::new(track);
-        self.grid(ui, "Edit track…", true, GridAction::ShowTrack { track });
         self.grid(
             ui,
             "Track properties…",

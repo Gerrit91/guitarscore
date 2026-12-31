@@ -531,10 +531,9 @@ impl PaletteSnapshot {
     }
 }
 
-/// Whether `track` has a standard notation staff when it shows `staves`: drums and
-/// keyboards always do.
+/// Whether `track` has a standard notation staff when it shows `staves`: drums always do.
 fn shows_notation(track: &TrackView<'_>, staves: TrackStaves) -> bool {
-    track.is_percussion() || track.staff_count() > 1 || staves.notation()
+    track.is_percussion() || staves.notation()
 }
 
 impl PaletteSnapshot {
@@ -1389,9 +1388,11 @@ fn beat_buttons(
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(2.0, 3.0);
         let tip = format!(
-            "Step entry{}: each note, chord or rest moves the cursor on. Letters a-g enter notes \
-             by name (capitals add to the chord), digits type frets (alt+digit for a chord), r a \
-             rest",
+            "Step entry{}: each note, chord or rest from the keyboard or MIDI moves the cursor on. \
+             A click writes the note under the pointer and stays on the beat: on standard notation \
+             the line's, on the tab the last fret (drag up or down for another). \
+             Letters a-g enter notes by name (capitals add to the chord), digits type frets \
+             (alt+digit for a chord), r a rest",
             hint(ActionId::ToggleStepEntry)
         );
         let face = Face::Icon(icons::Icon::StepEntry);

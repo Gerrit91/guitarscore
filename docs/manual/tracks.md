@@ -30,6 +30,14 @@ square and the symbol beside the name open the colors and the symbols.
 | **MIDI out** | A synthesizer on a MIDI port |
 | **Plugin** | A plugin; choose it in the track's sound chain |
 
+## Changing a track
+
+Double-click its name in the grid, or right-click it and choose **Track properties…**. The window is
+the same. The notes keep their pitch when you choose another instrument.
+
+Beside the staves are **Single staff** and **Grand staff**. On a grand staff the notes below middle C
+are on the lower staff. Tablature and slash notation can be shown with it.
+
 ## Tuning and capo
 
 Click **Tuning…** in the track panel. The save button there keeps a tuning of your own for every

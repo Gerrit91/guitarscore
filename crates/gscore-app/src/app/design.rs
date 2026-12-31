@@ -346,11 +346,17 @@ pub(super) fn overlay(
 
     // Every barline and column in sight, for the alignment guide to snap to.
     let mut candidates: Vec<f32> = Vec::new();
-    for measure in &places.measures {
+    for (index, measure) in places.measures.iter().enumerate() {
         let x = to_screen(Point::new(measure.left, 0.0)).x;
         if visible.x_range().expand(300.0).contains(x) {
-            candidates.push(measure.right);
-            candidates.extend(measure.beats.iter().map(|beat| beat.x));
+            // Of a multi-bar rest only the barline that closes it is seen.
+            let next = places.measures.get(index.saturating_add(1));
+            if !(measure.in_rest_run && next.is_some_and(|next| next.in_rest_run)) {
+                candidates.push(measure.right);
+            }
+            if !measure.in_rest_run {
+                candidates.extend(measure.beats.iter().map(|beat| beat.x));
+            }
         }
     }
 
@@ -389,7 +395,8 @@ pub(super) fn overlay(
             continue;
         }
 
-        for measure in &measures {
+        // A multi-bar rest has a fixed width: nothing in it can be moved.
+        for measure in measures.iter().filter(|measure| !measure.in_rest_run) {
             let mut handles: Vec<(Handle, f32)> = columns(design, measure);
             handles.push((Handle::Barline(measure.measure), measure.right));
             for (handle, x) in handles {
@@ -1332,6 +1339,8 @@ mod tests {
                     x: 2.0 + 4.0 * f32::from(beat),
                 })
                 .collect(),
+            in_rest_run: false,
+            bottom_line: None,
         };
         let barline = Handle::Barline(place.measure);
         let changed = |song: &Song| {

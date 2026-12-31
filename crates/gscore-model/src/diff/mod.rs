@@ -278,7 +278,7 @@ pub enum NoteChange {
         /// One-based string number (0 when the stored string is invalid).
         string: u8,
         /// Fret value, when known.
-        fret: Option<u8>,
+        fret: Option<i16>,
         /// Readable description.
         description: String,
     },
@@ -287,7 +287,7 @@ pub enum NoteChange {
         /// One-based string number.
         string: u8,
         /// Fret value, when known.
-        fret: Option<u8>,
+        fret: Option<i16>,
         /// Readable description.
         description: String,
     },

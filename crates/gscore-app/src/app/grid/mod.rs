@@ -159,8 +159,6 @@ pub(super) enum GridAction {
     /// The monitor's linear output gain, 0 to 4 (a setting).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     MonitorLevel(f32),
-    /// Show a track in the track panel.
-    ShowTrack { track: usize },
     /// Set the metronome's click volume (0 to 1).
     SetMetronomeVolume(f32),
     /// Set the measure columns' width factor (the zoom buttons).
@@ -812,12 +810,6 @@ impl GuitarScoreApp {
             | GridAction::MonitorLevel(_) => {}
             GridAction::TrackProperties { track } => self.open_track_properties(track),
             GridAction::TrackLayout { track } => self.open_track_layout(track),
-            GridAction::ShowTrack { track } => {
-                if let Some(tab) = self.tabs.get_mut(self.active) {
-                    tab.track = track;
-                }
-                self.view.show_track_panel = true;
-            }
             GridAction::SetMetronomeVolume(volume) => self.set_metronome_volume(volume),
             GridAction::SetTrackColumn { width, done } => {
                 self.view.set_grid_track_column(width);

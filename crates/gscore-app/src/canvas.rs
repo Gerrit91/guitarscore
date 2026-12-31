@@ -433,23 +433,8 @@ pub(crate) fn paint_marked(
             } => {
                 let at = to_screen(*at);
                 if visible.contains(at) {
-                    // One em of a SMuFL font is four staff spaces. A glyph the chosen font
-                    // lacks is drawn with Bravura's.
-                    let family = if music.falls_back(*glyph) {
-                        fonts::music_family(MusicFontChoice::Bravura)
-                    } else {
-                        fonts::music_family(music)
-                    };
-                    let font = FontId::new(4.0 * glyph_scale * scale, family);
-                    let text = glyph.codepoint().to_string();
-                    text_at_baseline(
-                        painter,
-                        at,
-                        text,
-                        font,
-                        TextAnchor::Start,
-                        theme.color(*token),
-                    );
+                    let ink = color(theme.color(*token));
+                    paint_glyph(painter, *glyph, at, glyph_scale * scale, music, ink);
                 }
             }
             DrawOp::Text {
@@ -473,7 +458,7 @@ pub(crate) fn paint_marked(
                         text.clone(),
                         font,
                         *anchor,
-                        theme.color(*token),
+                        color(theme.color(*token)),
                     );
                 }
             }
@@ -525,9 +510,8 @@ fn text_at_baseline(
     text: String,
     font: FontId,
     anchor: TextAnchor,
-    rgb: Rgb,
+    ink: Color32,
 ) {
-    let ink = color(rgb);
     let galley = painter.layout_no_wrap(text, font, ink);
     // Glyph positions are baselines relative to their row; rows are relative to the galley.
     let baseline = galley
@@ -542,6 +526,27 @@ fn text_at_baseline(
         TextAnchor::End => at.x - width,
     };
     painter.galley(Pos2::new(x, at.y - baseline), galley, ink);
+}
+
+/// Paints one glyph of the music font with its origin at `at`, `scale` points a staff space.
+pub(crate) fn paint_glyph(
+    painter: &Painter,
+    glyph: gscore_layout::Glyph,
+    at: Pos2,
+    scale: f32,
+    music: MusicFontChoice,
+    ink: Color32,
+) {
+    // One em of a SMuFL font is four staff spaces. A glyph the chosen font lacks is drawn
+    // with Bravura's.
+    let family = if music.falls_back(glyph) {
+        fonts::music_family(MusicFontChoice::Bravura)
+    } else {
+        fonts::music_family(music)
+    };
+    let font = FontId::new(4.0 * scale, family);
+    let text = glyph.codepoint().to_string();
+    text_at_baseline(painter, at, text, font, TextAnchor::Start, ink);
 }
 
 /// Paints the edit cursor: a faint band over the beat's column and a box around the

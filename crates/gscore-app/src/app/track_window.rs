@@ -1,16 +1,18 @@
 //! The track window: everything that says what a track is, in one place. "New track" asks for
 //! it before the track exists, "Track properties" shows it for a track of the song; both have
-//! the same fields and apply as one undo step. Only a new track chooses its sound here: the
-//! sounds of a track that exists are in the track panel.
+//! the same fields and apply as one undo step.
 //!
 //! As in Guitar Pro, a new track starts with its instrument: it brings the sound, the strings,
-//! the staves and a name along, and each can be changed before the track is created.
+//! the staves and a name along, and each can be changed before the track is created. Another
+//! instrument for a track of the song brings what it does not share with the one before: a
+//! guitar tuned to drop D stays so with another guitar sound. The notes keep their pitch on its
+//! strings. The sound is the track's first; its others are in the track panel.
 
 use egui::{Align, Layout, Margin, RichText, vec2};
 use gscore_edit::Command;
 use gscore_model::{
-    COMMON_TUNINGS, Clef, InstrumentSymbol, MAX_STRINGS, MeasureIndex, Pitch, Song, StringNumber,
-    TrackColor, TrackIndex, TrackStaves,
+    COMMON_TUNINGS, Clef, InstrumentKind, InstrumentSymbol, MAX_STRINGS, MeasureIndex, Pitch, Song,
+    StringNumber, TrackColor, TrackIndex, TrackStaves,
 };
 use gscore_play::{RecordedKit, StringKind, TrackEngine};
 use gscore_sound_state::drum_preset::DrumPreset;
@@ -28,22 +30,21 @@ use super::table;
 use super::tiles;
 use super::tone_picker::{PickerChoice, SoundSource, drum_preset_of};
 use super::track_engine::TrackPlayer;
-use super::track_panel::look::{StaffChoice, staff_tiles};
+use super::track_panel::look::{StaffChoice, grand_staff_tiles, staff_tiles};
 use super::written_pitch::WrittenPitch;
 use crate::playback::MidiOutRoute;
 use crate::settings::SavedTuning;
 
 /// The width of the fields.
 const WIDTH: f32 = 380.0;
-/// Those of a new track's lists: the groups and their instruments.
+/// Those of the lists: the groups and their instruments.
 const GROUPS_WIDTH: f32 = 136.0;
 const LIST_WIDTH: f32 = 176.0;
 const GAP: f32 = 10.0;
 /// The rows the lists show.
 const LIST_ROWS: usize = 11;
 /// About the window's height, to center it.
-const HEIGHT: f32 = 300.0;
-const NEW_HEIGHT: f32 = 450.0;
+const HEIGHT: f32 = 450.0;
 /// The color and the symbol beside the name.
 const LOOK: egui::Vec2 = vec2(30.0, 24.0);
 /// One symbol in the list.
@@ -61,8 +62,14 @@ const NEW_COLORS: [u32; 9] = [
 pub(super) struct TrackWindow {
     /// The track, or where the new one is inserted.
     track: usize,
-    /// What only a new track has; `None` for a track of the song.
-    new: Option<NewTrack>,
+    choices: Choices,
+    /// What a track of the song was; `None` for a new one.
+    was: Option<Box<Before>>,
+    /// The group whose instruments are listed.
+    group: usize,
+    /// Why the song does not take the choices, and which ones were tried.
+    problem: Option<String>,
+    tried: Option<Choices>,
     name: String,
     /// The short name, written before the track's staves.
     short_name: String,
@@ -78,7 +85,7 @@ pub(super) struct TrackWindow {
     pos: Option<egui::Pos2>,
 }
 
-/// What the user's settings offer a new track.
+/// What the user's settings offer.
 struct Offer<'a> {
     /// The tunings and the drum presets saved.
     tunings: &'a [SavedTuning],
@@ -87,11 +94,26 @@ struct Offer<'a> {
     modelled: bool,
 }
 
-/// The choices of a track that does not exist yet.
+/// A track of the song as the window found it.
 #[derive(Debug)]
-struct NewTrack {
-    /// The group and the instrument chosen in it.
-    place: (usize, usize),
+struct Before {
+    choices: Choices,
+    symbol: InstrumentSymbol,
+    written: Option<WrittenPitch>,
+}
+
+/// What the track is.
+#[derive(Debug, Clone, PartialEq)]
+struct Choices {
+    /// The group and the instrument in it; `None` for a track that is none of them.
+    place: Option<(usize, usize)>,
+    /// Whether an instrument was chosen for a track of the song: its notes then keep their
+    /// pitch on other strings.
+    restring: bool,
+    /// Whether it is a string instrument, which modelled strings can play.
+    strung: bool,
+    /// Whether standard notation can be written.
+    has_pitches: bool,
     drums: bool,
     /// The General MIDI program, or the drum kit for drums.
     program: u8,
@@ -99,12 +121,17 @@ struct NewTrack {
     source: Option<SoundSource>,
     /// The drum preset chosen for the recorded kits, or a saved mix of the SoundFont's.
     drum_preset: Option<PickerChoice>,
+    /// Whether the kit has a mix of the song's own, that is no preset.
+    own_mix: bool,
     /// The open strings from the lowest up, and the tuning's name if it is one the user saved.
     strings: Vec<u8>,
     tuning_name: Option<String>,
     capo: u8,
     staves: TrackStaves,
-    clef: Clef,
+    /// The clef to write, unless it stays.
+    clef: Option<Clef>,
+    /// On a grand staff.
+    grand: bool,
     /// Whether the user typed in the name field: then nothing else renames it.
     name_typed: bool,
     /// Scroll the sound list to the chosen sound when it opens next.
@@ -136,24 +163,70 @@ impl GuitarScoreApp {
 
     /// Opens the window with the properties of `track`.
     pub(super) fn open_track_properties(&mut self, track: usize) {
-        let Some(tab) = self.tabs.get_mut(self.active) else {
+        let drum_preset = self.first_drum_choice(track);
+        let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let Some(view) = tab.document.song().track(TrackIndex::new(track)) else {
+        let song = tab.document.song();
+        let Some(view) = song.track(TrackIndex::new(track)) else {
             return;
         };
-        tab.track_window = Some(TrackWindow {
+        let Some(player) = self.track_player_for(tab, track, 0) else {
+            return;
+        };
+        let symbol = instrument::derived(&view, song.track_sound(view.index()));
+        let tuning = view.note_tuning().ok().flatten();
+        let strings = tuning.iter().flatten().rev().map(|own| own.pitch.get());
+        let choices = Choices {
+            place: None,
+            restring: false,
+            strung: view.instrument_kind() == InstrumentKind::Strings,
+            has_pitches: tuning.is_some(),
+            drums: view.is_percussion(),
+            program: player.program,
+            source: Some(if player.kit.is_some() {
+                SoundSource::Samples
+            } else {
+                SoundSource::Engine(player.engine)
+            }),
+            own_mix: player.drums && drum_preset.is_none(),
+            drum_preset: drum_preset.filter(|own| !matches!(own, PickerChoice::DrumKit(_))),
+            strings: strings.collect(),
+            tuning_name: view.own_tuning_name().map(str::to_owned),
+            capo: view.capo().unwrap_or(0),
+            staves: view.staves(),
+            clef: None,
+            grand: view.staff_count() > 1,
+            name_typed: true,
+            reveal_sound: false,
+        };
+        let count = choices.strings.len();
+        let place = instruments::place_of(symbol, choices.program, count);
+        let choices = Choices { place, ..choices };
+        let written = WrittenPitch::of(&view);
+        let window = TrackWindow {
             track,
-            new: None,
+            group: place.map_or_else(|| instruments::group_of(symbol), |(group, _)| group),
+            was: Some(Box::new(Before {
+                choices: choices.clone(),
+                symbol,
+                written,
+            })),
+            choices,
+            problem: None,
+            tried: None,
             name: view.name().to_owned(),
             short_name: view.short_name().to_owned(),
             performer: tab.sound().performer(track).to_owned(),
             color: view.color(),
-            symbol: instrument::derived(&view, tab.document.song().track_sound(view.index())),
-            written: WrittenPitch::of(&view),
+            symbol,
+            written,
             focused: false,
             pos: None,
-        });
+        };
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.track_window = Some(window);
+        }
     }
 
     /// The track window, if it is open.
@@ -170,8 +243,19 @@ impl GuitarScoreApp {
             drums: &self.settings.drum_presets,
             modelled: self.playback.modelled_guitars(),
         };
-        match window.show(ctx, &offer) {
-            Outcome::Apply if window.new.is_some() => self.create_track(&window),
+        let outcome = window.show(ctx, &offer);
+        if window.was.is_some() && window.tried.as_ref() != Some(&window.choices) {
+            window.problem = self.track_change_problem(&window);
+            window.tried = Some(window.choices.clone());
+        }
+        match outcome {
+            Outcome::Apply if window.was.is_none() => self.create_track(&window),
+            // The key or the click came before the choices were tried.
+            Outcome::Apply if window.problem.is_some() => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.track_window = Some(window);
+                }
+            }
             Outcome::Apply => self.apply_track_properties(&window),
             Outcome::Cancel => {}
             Outcome::Open | Outcome::Remove | Outcome::Listen => {
@@ -193,15 +277,8 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let mut sound = window.new.as_ref().map_or_else(TrackSound::default, |new| {
-            let modelled = self.playback.modelled_guitars();
-            let tone = |program| {
-                let kind = StringKind::Steel;
-                let tone = self.playback.default_tone_for(program, kind);
-                crate::settings::PresetTone::of(program, &tone)
-            };
-            new.sound(modelled, &self.settings.drum_presets, tone)
-        });
+        let mut sound = TrackSound::default();
+        self.play_choices(&window.choices, &mut sound);
         window.performer.trim().clone_into(&mut sound.performer);
         let commands = window.new_track_commands(tab.document.song(), &sound);
         // The track panel offers the ports by name.
@@ -216,14 +293,46 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Has `sound` play what `choices` say.
+    fn play_choices(&self, choices: &Choices, sound: &mut TrackSound) {
+        let modelled = self.playback.modelled_guitars();
+        let tone = |program| {
+            let kind = StringKind::Steel;
+            let tone = self.playback.default_tone_for(program, kind);
+            crate::settings::PresetTone::of(program, &tone)
+        };
+        choices.play(sound, modelled, &self.settings.drum_presets, tone);
+    }
+
     /// Applies what changed in `window`, as one undo step.
     fn apply_track_properties(&mut self, window: &TrackWindow) {
+        let commands = self.track_changes(window);
+        // The track panel offers the ports by name.
+        let source = window.choices.source.as_ref();
+        if source == Some(&SoundSource::Engine(TrackEngine::MidiOut))
+            && self.playback.ports().is_empty()
+        {
+            let _ = self.playback.refresh_ports();
+        }
+        self.apply_commands(commands);
+    }
+
+    /// Why the song does not take what changed in `window`, if it does not.
+    fn track_change_problem(&self, window: &TrackWindow) -> Option<String> {
+        let mut song = self.tabs.get(self.active)?.document.song().clone();
+        let commands = self.track_changes(window);
+        let mut commands = commands.iter();
+        commands.find_map(|command| command.apply(&mut song).err().map(|why| why.to_string()))
+    }
+
+    /// The commands for what changed in `window`, in the order they work in.
+    fn track_changes(&self, window: &TrackWindow) -> Vec<Command> {
         let track = TrackIndex::new(window.track);
         let Some(tab) = self.tabs.get(self.active) else {
-            return;
+            return Vec::new();
         };
-        let Some(view) = tab.document.song().track(track) else {
-            return;
+        let (Some(view), Some(was)) = (tab.document.song().track(track), &window.was) else {
+            return Vec::new();
         };
         let (name, short_name) = (window.name.trim(), window.short_name.trim());
         let mut commands = Vec::new();
@@ -240,7 +349,7 @@ impl GuitarScoreApp {
             });
         }
         let symbol = window.symbol;
-        if symbol != instrument::derived(&view, tab.document.song().track_sound(track)) {
+        if symbol != was.symbol {
             commands.push(Command::SetTrackSymbol { track, symbol });
         }
         if window.color != view.color() {
@@ -249,20 +358,30 @@ impl GuitarScoreApp {
                 color: window.color,
             });
         }
-        let mut state = tab.track_sounds(window.track);
-        if window.performer.trim() != state.performer {
-            state.performer = window.performer.trim().to_owned();
+        let choices = &window.choices;
+        commands.extend(choices.changes(track, &was.choices));
+        if !choices.drums
+            && let Some(written) = window.written
+            && (was.written != Some(written) || was.choices.drums)
+        {
+            commands.push(written.command(track));
+        }
+        let before = tab.track_sounds(window.track);
+        let mut state = before.clone();
+        window.performer.trim().clone_into(&mut state.performer);
+        if choices.sound_differs(&was.choices)
+            && let Some(mut first) = state.sound(0)
+        {
+            self.play_choices(choices, &mut first);
+            state.set_sound(0, &first);
+        }
+        if state != before {
             commands.push(Command::SetTrackSound {
                 track,
                 state: state.json(),
             });
         }
-        if let Some(written) = window.written
-            && WrittenPitch::of(&view) != Some(written)
-        {
-            commands.push(written.command(track));
-        }
-        self.apply_commands(commands);
+        commands
     }
 }
 
@@ -271,20 +390,29 @@ impl TrackWindow {
     fn new(at: usize, color: TrackColor) -> Self {
         let mut window = TrackWindow {
             track: at,
-            new: Some(NewTrack {
-                place: (0, 0),
+            choices: Choices {
+                place: None,
+                restring: false,
+                strung: true,
+                has_pitches: true,
                 drums: false,
                 program: 0,
                 source: None,
                 drum_preset: None,
+                own_mix: false,
                 strings: Vec::new(),
                 tuning_name: None,
                 capo: 0,
                 staves: TrackStaves::default(),
-                clef: Clef::Treble,
+                clef: None,
+                grand: false,
                 name_typed: false,
                 reveal_sound: false,
-            }),
+            },
+            was: None,
+            group: 0,
+            problem: None,
+            tried: None,
             name: String::new(),
             short_name: String::new(),
             performer: String::new(),
@@ -300,15 +428,15 @@ impl TrackWindow {
 
     /// Draws the window.
     fn show(&mut self, ctx: &egui::Context, offer: &Offer<'_>) -> Outcome {
-        let (title, height, width) = if self.new.is_some() {
-            let lists = GROUPS_WIDTH + LIST_WIDTH + 2.0 * GAP;
-            ("New track", NEW_HEIGHT, lists + WIDTH)
+        let title = if self.was.is_none() {
+            "New track"
         } else {
-            ("Track properties", HEIGHT, WIDTH)
+            "Track properties"
         };
+        let width = GROUPS_WIDTH + LIST_WIDTH + 2.0 * GAP + WIDTH;
         let pos = *self
             .pos
-            .get_or_insert_with(|| style::centered_window_pos(ctx, vec2(width + 32.0, height)));
+            .get_or_insert_with(|| style::centered_window_pos(ctx, vec2(width + 32.0, HEIGHT)));
         // Enter and Escape in an open list are the list's.
         let popup = egui::Popup::is_any_open(ctx);
         let mut outcome = Outcome::Open;
@@ -348,13 +476,11 @@ impl TrackWindow {
         outcome
     }
 
-    /// A new track's groups of instruments, and the instruments of the chosen one. Returns
-    /// whether one was double-clicked: that creates the track.
+    /// The groups of instruments, and the instruments of the chosen one. Returns whether one was
+    /// double-clicked: that is OK, too.
     fn lists(&mut self, ui: &mut egui::Ui) -> bool {
-        let Some(new) = &self.new else {
-            return false;
-        };
-        let (group, instrument) = new.place;
+        let group = self.group;
+        let place = self.choices.place;
         let mut chosen = None;
         let mut create = false;
         let row = |ui: &mut egui::Ui, label, symbol, selected, accessible: &str| {
@@ -380,7 +506,11 @@ impl TrackWindow {
                     let name = format!("Instruments: {}", own.name);
                     let click = row(ui, own.name, symbol, index == group, &name);
                     if click.clicked() && index != group {
-                        chosen = Some((index, 0));
+                        self.group = index;
+                        // A track of the song stays what it is until an instrument is chosen.
+                        if self.was.is_none() {
+                            chosen = Some((index, 0));
+                        }
                     }
                 }
             });
@@ -392,7 +522,7 @@ impl TrackWindow {
             table::surface(ui, &salt, LIST_ROWS, |ui| {
                 let own = instruments::GROUPS.get(group);
                 for (index, own) in own.iter().flat_map(|own| own.instruments).enumerate() {
-                    let selected = index == instrument;
+                    let selected = place == Some((group, index));
                     let click = row(ui, own.name, None, selected, own.name);
                     if click.clicked() {
                         chosen = Some((group, index));
@@ -402,7 +532,7 @@ impl TrackWindow {
             });
         });
         if let Some(place) = chosen
-            && place != (group, instrument)
+            && Some(place) != self.choices.place
         {
             self.choose_instrument(place);
         }
@@ -432,10 +562,8 @@ impl TrackWindow {
             style::select_all_text(ui.ctx(), &name, &self.name);
             self.focused = true;
         }
-        if name.changed()
-            && let Some(new) = &mut self.new
-        {
-            new.name_typed = true;
+        if name.changed() {
+            self.choices.name_typed = true;
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -491,16 +619,15 @@ impl TrackWindow {
         response.on_hover_text(format!("Symbol: {}", self.symbol.name()));
     }
 
-    /// A new track's sound, strings, tuning and capo.
+    /// The sound, the strings, the tuning and the capo.
     fn playing(&mut self, ui: &mut egui::Ui, offer: &Offer<'_>) {
-        let Some(new) = &mut self.new else {
-            return;
-        };
+        let new = &mut self.choices;
         caption(ui, if new.drums { "Drum kit" } else { "Sound" });
         let player = new.player(offer.modelled, offer.drums);
         if let Some(source) = super::tone_picker::source_switch(ui, &player) {
             new.source = Some(source);
             new.drum_preset = None;
+            new.own_mix = false;
         }
         if player.engine == TrackEngine::Plugin {
             let hint = "Choose the plugin in the track's sound chain afterwards.";
@@ -545,7 +672,7 @@ impl TrackWindow {
                         0 => "None".to_owned(),
                         fret => format!("Fret {fret}"),
                     };
-                    let list = egui::ComboBox::from_id_salt("new_track_capo")
+                    let list = egui::ComboBox::from_id_salt("track_capo")
                         .selected_text(text(new.capo))
                         .width(76.0)
                         .show_ui(ui, |ui| {
@@ -562,23 +689,33 @@ impl TrackWindow {
         }
     }
 
-    /// A new track's staves, and how the instrument is written.
+    /// The staves, and how the instrument is written.
     fn reading(&mut self, ui: &mut egui::Ui) {
-        if let Some(new) = &mut self.new {
-            caption(ui, "Staves");
-            let choice = StaffChoice {
-                staves: new.staves,
-                percussion: new.drums,
-                has_pitches: true,
-            };
-            ui.horizontal(|ui| {
-                if let Some(staves) = staff_tiles(ui, tiles::tile, choice, " of the new track") {
-                    new.staves = staves;
-                }
-            });
-        }
-        let drums = self.new.as_ref().is_some_and(|new| new.drums);
-        if !drums && let Some(written) = &mut self.written {
+        // The track panel has the same tiles.
+        let of = if self.was.is_none() {
+            " of the new track"
+        } else {
+            " in the properties"
+        };
+        let new = &mut self.choices;
+        caption(ui, "Staves");
+        let choice = StaffChoice {
+            staves: new.staves,
+            percussion: new.drums,
+            has_pitches: new.has_pitches,
+            grand: new.grand,
+        };
+        ui.horizontal(|ui| {
+            if let Some(staves) = staff_tiles(ui, tiles::tile, choice, of) {
+                new.staves = staves;
+            }
+            if let Some(grand) = grand_staff_tiles(ui, choice, of) {
+                new.grand = grand;
+            }
+        });
+        if !new.drums
+            && let Some(written) = &mut self.written
+        {
             caption(ui, "Written pitch");
             written.line(ui);
         }
@@ -586,8 +723,13 @@ impl TrackWindow {
 
     /// OK and Cancel, also as Enter and Escape.
     fn buttons(&self, ui: &mut egui::Ui, popup: bool, outcome: &mut Outcome) {
-        let named = !self.name.trim().is_empty();
-        let apply = if self.new.is_some() {
+        let problem = if self.name.trim().is_empty() {
+            Some("The track needs a name")
+        } else {
+            self.problem.as_deref()
+        };
+        let fine = problem.is_none();
+        let apply = if self.was.is_none() {
             "Create track"
         } else {
             "OK"
@@ -604,7 +746,9 @@ impl TrackWindow {
                 let button = egui::Button::new(RichText::new(apply).color(tokens.on_accent))
                     .fill(tokens.accent)
                     .min_size(size);
-                if ui.add_enabled(named, button).clicked() {
+                let button = ui.add_enabled(fine, button);
+                let button = button.on_disabled_hover_text(problem.unwrap_or_default());
+                if button.clicked() {
                     *outcome = Outcome::Apply;
                 }
             },
@@ -613,7 +757,7 @@ impl TrackWindow {
             ui.input(|input| {
                 if input.key_pressed(egui::Key::Escape) {
                     *outcome = Outcome::Cancel;
-                } else if input.key_pressed(egui::Key::Enter) && named {
+                } else if input.key_pressed(egui::Key::Enter) && fine {
                     *outcome = Outcome::Apply;
                 }
             });
@@ -644,14 +788,12 @@ impl TrackWindow {
         }
         let symbol = self.symbol;
         commands.push(Command::SetTrackSymbol { track, symbol });
-        if let Some(new) = &self.new {
-            commands.extend(new.commands(track, song));
-            // The model lends the new track its neighbour's written pitch: the window's counts.
-            if !new.drums
-                && let Some(written) = self.written
-            {
-                commands.push(written.command(track));
-            }
+        commands.extend(self.choices.commands(track, song));
+        // The model lends the new track its neighbour's written pitch: the window's counts.
+        if !self.choices.drums
+            && let Some(written) = self.written
+        {
+            commands.push(written.command(track));
         }
         if !sound.is_default() {
             commands.push(Command::SetTrackSound {
@@ -662,41 +804,77 @@ impl TrackWindow {
         commands
     }
 
-    /// The user chose the instrument at `place` for a new track: it brings its sound, strings
-    /// and staves, and, until a name is typed, its name.
+    /// The user chose the instrument at `place`: it brings its sound, strings and staves, and,
+    /// for a new track until a name is typed, its name. A track of the song keeps what the
+    /// instrument shares with its own.
     fn choose_instrument(&mut self, place: (usize, usize)) {
         let own = instruments::at(place);
-        let Some(new) = &mut self.new else {
-            return;
-        };
-        *new = NewTrack {
-            place,
+        self.group = place.0;
+        let mut choices = Choices {
+            place: Some(place),
+            restring: self.was.is_some(),
+            strung: true,
+            has_pitches: true,
             drums: own.drums(),
             program: own.program,
             source: None,
             drum_preset: None,
+            own_mix: false,
             strings: own.strings.to_vec(),
             tuning_name: None,
             capo: 0,
             staves: own.staves,
-            clef: own.clef,
-            name_typed: new.name_typed,
+            clef: Some(own.clef),
+            grand: own.grand,
+            name_typed: self.choices.name_typed,
             reveal_sound: false,
         };
         self.symbol = own.symbol;
         self.written = Some(own.written);
-        if !new.name_typed {
-            self.name = if new.drums { "Drums" } else { own.name }.to_owned();
+        if let Some(was) = &self.was {
+            let before = &was.choices;
+            if before.place == Some(place) {
+                choices = before.clone();
+                (self.symbol, self.written) = (was.symbol, was.written);
+            } else if let Some(old) = before.place.map(instruments::at) {
+                if old.strings == own.strings {
+                    choices.strings.clone_from(&before.strings);
+                    choices.tuning_name.clone_from(&before.tuning_name);
+                    choices.capo = before.capo;
+                }
+                if old.staves == own.staves {
+                    choices.staves = before.staves;
+                }
+                if old.grand == own.grand && !choices.drums {
+                    choices.grand = before.grand;
+                }
+                if old.clef == own.clef {
+                    choices.clef = None;
+                }
+                if old.written == own.written && !before.drums {
+                    self.written = was.written;
+                }
+                if old.symbol == own.symbol {
+                    self.symbol = was.symbol;
+                }
+                let kind = StringKind::for_program;
+                if !choices.drums && !before.drums && kind(old.program) == kind(own.program) {
+                    choices.source.clone_from(&before.source);
+                }
+            }
+        }
+        self.choices = choices;
+        if !self.choices.name_typed {
+            self.name = if own.drums() { "Drums" } else { own.name }.to_owned();
         }
     }
 
-    /// The user picked a program, a drum kit or a drum preset (of theirs, `saved`) for a new
-    /// track: until a name is typed, the track is named after its program ("Distortion
+    /// The user picked a program, a drum kit or a drum preset (of theirs, `saved`): until a
+    /// name is typed, a new track is named after its program ("Distortion
     /// Guitar"); a drum track is "Drums".
     fn choose_sound(&mut self, choice: PickerChoice, saved: &[DrumPreset]) {
-        let Some(new) = &mut self.new else {
-            return;
-        };
+        let new = &mut self.choices;
+        new.own_mix = false;
         let Some(program) = super::tone_picker::choice_program(&choice) else {
             if let Some(preset) = drum_preset_of(&choice, saved) {
                 if preset.recorded().is_none() {
@@ -722,11 +900,12 @@ impl TrackWindow {
     }
 }
 
-impl NewTrack {
+impl Choices {
     /// What plays it: `modelled` says whether guitars start on modelled strings, `saved` are
     /// the user's drum presets.
     fn player(&self, modelled: bool, saved: &[DrumPreset]) -> TrackPlayer {
-        let preset_kind = StringKind::for_program(self.program).filter(|_| !self.drums);
+        let preset_kind = StringKind::for_program(self.program);
+        let preset_kind = preset_kind.filter(|_| !self.drums && self.strung);
         let default = match preset_kind {
             Some(kind) if modelled => TrackEngine::Modelled(kind),
             _ => TrackEngine::SoundFont,
@@ -763,21 +942,34 @@ impl NewTrack {
         }
     }
 
-    /// The sound settings it starts with. `tone` makes the tone that carries a drum kit's
-    /// chain for a program.
-    fn sound(
+    /// Whether something else plays the track than `before`.
+    fn sound_differs(&self, before: &Choices) -> bool {
+        let sound = |own: &Choices| {
+            let preset = own.drum_preset.clone();
+            (own.drums, own.program, own.source, preset, own.own_mix)
+        };
+        sound(self) != sound(before)
+    }
+
+    /// Has `sound` play it. `tone` makes the tone that carries a drum kit's chain for a program.
+    fn play(
         &self,
+        sound: &mut TrackSound,
         modelled: bool,
         saved: &[DrumPreset],
         tone: impl Fn(u8) -> crate::settings::PresetTone,
-    ) -> TrackSound {
+    ) {
         let player = self.player(modelled, saved);
-        let mut sound = TrackSound {
-            engine: (player.engine != player.default).then(|| SoundEngine::of(player.engine)),
-            // A port of its own is chosen later.
-            midi_out: (player.engine == TrackEngine::MidiOut).then(MidiOutRoute::default),
-            ..TrackSound::default()
-        };
+        sound.engine = (player.engine != player.default).then(|| SoundEngine::of(player.engine));
+        // A port of its own is chosen later.
+        if player.engine == TrackEngine::MidiOut {
+            let _ = sound.midi_out.get_or_insert_with(MidiOutRoute::default);
+        }
+        // Another kit's mix, or a kit's for an instrument, does not fit.
+        if self.drums || sound.drum_kit.is_some() || !sound.drum_parts.is_empty() {
+            sound.play_soundfont_drums();
+            sound.drum_kit = None;
+        }
         if self.drums && player.engine == TrackEngine::SoundFont {
             let own = self.drum_preset.as_ref();
             let own = own.and_then(|choice| drum_preset_of(choice, saved));
@@ -789,7 +981,78 @@ impl NewTrack {
                 sound.play_soundfont_drums();
             }
         }
-        sound
+    }
+
+    /// The commands that make `track`, which was `before`, this instrument.
+    fn changes(&self, track: TrackIndex, before: &Choices) -> Vec<Command> {
+        let mut commands = Vec::new();
+        // On one staff first, so that all notes get the new strings.
+        if before.grand && !self.grand {
+            commands.push(Command::SetGrandStaff { track, on: false });
+        }
+        let drums = self.drums;
+        if drums != before.drums {
+            commands.push(Command::SetTrackDrums { track, drums });
+        }
+        if !drums {
+            commands.extend(self.tuning_changes(track, before));
+        }
+        // A kit is written on its own staff, so it may have changed them.
+        if self.staves != before.staves || drums != before.drums {
+            let staves = self.staves;
+            commands.push(Command::SetTrackStaves { track, staves });
+        }
+        if let Some(clef) = self.clef.filter(|_| !drums) {
+            let measure = MeasureIndex::new(0);
+            commands.push(Command::SetClef {
+                track,
+                measure,
+                clef,
+            });
+        }
+        if self.grand && !before.grand && !drums {
+            commands.push(Command::SetGrandStaff { track, on: true });
+        }
+        if self.program != before.program || drums != before.drums {
+            let program = self.program;
+            commands.push(Command::SetTrackProgram { track, program });
+        }
+        commands
+    }
+
+    /// The commands for other strings: with another instrument the notes keep their pitch, else
+    /// their frets, as in the tuning window.
+    fn tuning_changes(&self, track: TrackIndex, before: &Choices) -> Vec<Command> {
+        let mut commands = Vec::new();
+        let retuned = self.strings != before.strings;
+        let capo = self.capo;
+        if self.restring && (retuned || capo != before.capo || !before.strung || before.drums) {
+            let strings = self.strings.iter();
+            let strings = strings.filter_map(|pitch| Pitch::new(*pitch).ok());
+            commands.push(Command::SetTrackTuning {
+                track,
+                strings: strings.collect(),
+                capo,
+            });
+        } else {
+            let strings = self.strings.len();
+            if strings != before.strings.len() {
+                commands.push(Command::SetTrackStrings { track, strings });
+            }
+            if retuned {
+                commands.extend(string_pitches(track, &self.strings));
+            }
+            if capo != before.capo {
+                commands.push(Command::SetTrackCapo { track, capo });
+            }
+        }
+        if self.tuning_name != before.tuning_name || (retuned && self.tuning_name.is_some()) {
+            commands.push(Command::SetTrackTuningName {
+                track,
+                name: self.tuning_name.clone().unwrap_or_default(),
+            });
+        }
+        commands
     }
 
     /// The commands that make `track`, inserted into `song`, this instrument.
@@ -804,16 +1067,7 @@ impl NewTrack {
             if lent_strings(song, track) != Some(strings) {
                 commands.push(Command::SetTrackStrings { track, strings });
             }
-            // String 1 is the highest.
-            for (number, pitch) in (1..).zip(self.strings.iter().rev()) {
-                if let (Ok(string), Ok(pitch)) = (StringNumber::new(number), Pitch::new(*pitch)) {
-                    commands.push(Command::SetTrackStringPitch {
-                        track,
-                        string,
-                        pitch,
-                    });
-                }
-            }
+            commands.extend(string_pitches(track, &self.strings));
             if let Some(name) = &self.tuning_name {
                 commands.push(Command::SetTrackTuningName {
                     track,
@@ -824,16 +1078,21 @@ impl NewTrack {
                 track,
                 capo: self.capo,
             });
-            commands.push(Command::SetClef {
-                track,
-                measure: MeasureIndex::new(0),
-                clef: self.clef,
-            });
+            if let Some(clef) = self.clef {
+                commands.push(Command::SetClef {
+                    track,
+                    measure: MeasureIndex::new(0),
+                    clef,
+                });
+            }
         }
         commands.push(Command::SetTrackStaves {
             track,
             staves: self.staves,
         });
+        if self.grand && !self.drums {
+            commands.push(Command::SetGrandStaff { track, on: true });
+        }
         // The program, or the drum kit in the percussion bank.
         commands.push(Command::SetTrackProgram {
             track,
@@ -841,6 +1100,19 @@ impl NewTrack {
         });
         commands
     }
+}
+
+/// The commands that tune the strings of `track` to `strings`, the lowest first.
+fn string_pitches(track: TrackIndex, strings: &[u8]) -> impl Iterator<Item = Command> {
+    // String 1 is the highest.
+    let numbers = (1..).zip(strings.iter().rev());
+    numbers.filter_map(move |(number, pitch)| {
+        Some(Command::SetTrackStringPitch {
+            track,
+            string: StringNumber::new(number).ok()?,
+            pitch: Pitch::new(*pitch).ok()?,
+        })
+    })
 }
 
 /// The number of strings a track inserted at `at` has at first.
@@ -883,12 +1155,12 @@ fn with_count(strings: &[u8], count: usize) -> Vec<u8> {
 }
 
 /// The tunings for a new track's number of strings: the user's own, then the common ones.
-fn tuning_list(ui: &mut egui::Ui, new: &mut NewTrack, own: &[SavedTuning]) {
+fn tuning_list(ui: &mut egui::Ui, new: &mut Choices, own: &[SavedTuning]) {
     let shown = new
         .tuning_name
         .clone()
         .unwrap_or_else(|| tuning_text(&new.strings));
-    let list = egui::ComboBox::from_id_salt("new_track_tuning")
+    let list = egui::ComboBox::from_id_salt("track_tuning")
         .selected_text(shown)
         .width(186.0)
         .truncate()
@@ -920,7 +1192,7 @@ fn tuning_list(ui: &mut egui::Ui, new: &mut NewTrack, own: &[SavedTuning]) {
                 }
             }
         });
-    name_list(ui, &list.response, "Tuning of the new track");
+    name_list(ui, &list.response, "Tuning of the track");
     list.response.on_hover_text(notes_text(&new.strings));
 }
 
@@ -971,19 +1243,24 @@ fn field(
 /// presets of what plays them. Returns the one picked this frame.
 fn sound_list(
     ui: &mut egui::Ui,
-    new: &mut NewTrack,
+    new: &mut Choices,
     player: &TrackPlayer,
     saved: &[DrumPreset],
 ) -> Option<PickerChoice> {
     let usual = player.kit.and_then(DrumPreset::default_of);
     let current = new.drum_preset.clone();
+    let usual = usual.filter(|_| !new.own_mix);
     let current = current.or_else(|| Some(PickerChoice::BuiltIn(usual?.name.clone())));
     let rows = super::tone_picker::program_rows(player, current.as_ref(), saved);
     let chosen = rows.iter().find(|row| row.selected);
-    let shown = chosen.map_or_else(|| new.program.to_string(), |row| row.label.clone());
+    let shown = match chosen {
+        Some(row) => row.label.clone(),
+        None if new.own_mix => "This song's own mix".to_owned(),
+        None => new.program.to_string(),
+    };
     let reveal = std::mem::take(&mut new.reveal_sound);
     let mut picked = None;
-    let combo = egui::ComboBox::from_id_salt("new_track_sound")
+    let combo = egui::ComboBox::from_id_salt("track_sound")
         .selected_text(shown)
         .width(ui.available_width())
         .height(320.0)
@@ -1038,17 +1315,17 @@ mod tests {
         let mut window = window();
         assert_eq!(window.name, "Clean guitar");
         window.choose_instrument(place("5-string bass"));
-        let new = window.new.as_ref().unwrap();
+        let new = &window.choices;
         assert_eq!((new.program, new.strings.len()), (33, 5));
         assert_eq!(window.name, "5-string bass");
         window.choose_instrument(place("Jazz kit"));
-        assert!(window.new.as_ref().unwrap().drums);
+        assert!(window.choices.drums);
         assert_eq!(window.name, "Drums");
         // A sound names the track, until a name is typed.
         window.choose_instrument(place("Clean guitar"));
         window.choose_sound(PickerChoice::Program(30), &[]);
         assert_eq!(window.name, "Distortion Guitar");
-        window.new.as_mut().unwrap().name_typed = true;
+        window.choices.name_typed = true;
         window.name = "Lead".to_owned();
         window.choose_instrument(place("Violin"));
         assert_eq!(window.name, "Lead");
@@ -1063,9 +1340,13 @@ mod tests {
             crate::settings::PresetTone::of(program, &own.tone)
         };
         let mut window = window();
-        let sound = |window: &TrackWindow| window.new.as_ref().unwrap().sound(true, &[], tone);
+        let sound = |window: &TrackWindow| {
+            let mut sound = TrackSound::default();
+            window.choices.play(&mut sound, true, &[], tone);
+            sound
+        };
         let source = |window: &mut TrackWindow, source| {
-            window.new.as_mut().unwrap().source = Some(source);
+            window.choices.source = Some(source);
         };
         // Nothing to keep for what the instrument starts on.
         assert!(sound(&window).is_default());
@@ -1085,7 +1366,7 @@ mod tests {
 
         window.choose_instrument(place("Jazz kit"));
         let kit = |window: &TrackWindow| {
-            let program = window.new.as_ref().unwrap().program;
+            let program = window.choices.program;
             sound(window).recorded_kit(program)
         };
         assert!(sound(&window).is_default());

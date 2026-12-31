@@ -1076,6 +1076,7 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
         | "set_transpose_active" => &[("Open the transpose window…", Open(Window::Transpose))],
         "set_track_capo"
         | "set_track_strings"
+        | "set_track_tuning"
         | "set_track_string_pitch"
         | "set_track_tuning_name" => &[("Open the tuning window…", Open(Window::Tuning))],
         "set_track_written_pitch" => &[("Open the track's properties", Open(Window::RenameTrack))],

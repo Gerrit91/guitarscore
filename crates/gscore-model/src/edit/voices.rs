@@ -21,14 +21,14 @@ use crate::views::{BeatKind, NoteKind};
 
 /// A beat and where it starts and ends in its bar.
 #[derive(Debug, Clone)]
-struct Placed {
-    from: Duration,
-    to: Duration,
-    beat: GpBeat,
+pub(super) struct Placed {
+    pub(super) from: Duration,
+    pub(super) to: Duration,
+    pub(super) beat: GpBeat,
 }
 
 /// The beats of a voice with their times; placeholders are left out.
-fn placed(voice: Option<&GpVoice>) -> Result<Vec<Placed>, ModelError> {
+pub(super) fn placed(voice: Option<&GpVoice>) -> Result<Vec<Placed>, ModelError> {
     let mut at = Duration::ZERO;
     let mut beats = Vec::new();
     for beat in voice.into_iter().flat_map(|voice| &voice.beats) {
@@ -48,7 +48,7 @@ fn placed(voice: Option<&GpVoice>) -> Result<Vec<Placed>, ModelError> {
     Ok(beats)
 }
 
-fn rest(length: NoteValue) -> GpBeat {
+pub(super) fn rest(length: NoteValue) -> GpBeat {
     GpBeat {
         duration: length.to_gp(),
         status: BeatStatus::Rest,
@@ -58,7 +58,7 @@ fn rest(length: NoteValue) -> GpBeat {
 
 /// The voice made of `beats` in time order, in a bar that lasts `length`. Where a gap between
 /// them meets one of `changed`, rests are written anew; every other rest of `old` stays.
-fn assemble(
+pub(super) fn assemble(
     mut beats: Vec<Placed>,
     old: &[Placed],
     changed: &[(Duration, Duration)],
@@ -118,7 +118,7 @@ fn assemble(
 
 /// `beat` with only the notes `goes` takes: how it sounds goes with them (fades, strokes, the
 /// whammy bar), what is written at it once (text, lyrics, a chord, a sound change) does not.
-fn part(beat: &GpBeat, goes: impl Fn(&GpNote) -> bool) -> GpBeat {
+pub(super) fn part(beat: &GpBeat, goes: impl Fn(&GpNote) -> bool) -> GpBeat {
     let mut effect = beat.effect.clone();
     effect.chord = None;
     effect.mix_table_change = None;
@@ -224,7 +224,60 @@ fn join(there: &mut GpBeat, own: GpBeat) -> Result<(), String> {
     Ok(())
 }
 
-fn has_music(beats: &[GpBeat]) -> bool {
+/// The voice `there` of a bar that lasts `length`, with the beats `go` put in at their times:
+/// in place of its rests, or as chords with its beats of the same length. The error says what
+/// is in the way.
+pub(super) fn with_beats(
+    there: Option<&GpVoice>,
+    go: Vec<Placed>,
+    signature: TimeSignature,
+    length: Duration,
+) -> Result<Vec<GpBeat>, String> {
+    let mut target = placed(there).map_err(|error| error.to_string())?;
+    // Without notes a voice's rests may be longer than the bar lasts.
+    if !there.is_some_and(|voice| has_music(&voice.beats)) {
+        target.retain(|own| own.to <= length);
+    }
+    let mut beats: Vec<Placed> = target
+        .iter()
+        .filter(|own| !is_bare_rest(&own.beat))
+        .cloned()
+        .collect();
+    let moved_graces: BTreeSet<Duration> = go
+        .iter()
+        .filter(|own| own.beat.grace)
+        .map(|own| own.from)
+        .collect();
+    let mut new = Vec::new();
+    for own in go {
+        if own.beat.grace {
+            beats.push(own);
+            continue;
+        }
+        let overlaps =
+            |other: &&mut Placed| !other.beat.grace && other.from < own.to && own.from < other.to;
+        let Some(there) = beats.iter_mut().find(overlaps) else {
+            new.push((own.from, own.to));
+            beats.push(own);
+            continue;
+        };
+        if (there.from, there.to) != (own.from, own.to) || there.beat.status != BeatStatus::Normal {
+            return Err("has another rhythm there".to_owned());
+        }
+        join(&mut there.beat, own.beat)?;
+    }
+    // Two beats' grace notes would play one after the other instead of together, and
+    // those before a rest, which are not heard, would lead to the new note.
+    let graces = target.iter().filter(|own| own.beat.grace);
+    let mut graces = graces.map(|own| own.from);
+    if graces.any(|at| moved_graces.contains(&at) || new.iter().any(|(from, _)| *from == at)) {
+        return Err("has grace notes there".to_owned());
+    }
+    assemble(beats, &target, &new, signature, length)
+        .ok_or_else(|| "has no room for rests between the notes there".to_owned())
+}
+
+pub(super) fn has_music(beats: &[GpBeat]) -> bool {
     beats
         .iter()
         .any(|beat| !is_bare_rest(beat) && beat.status != BeatStatus::Empty)
@@ -299,7 +352,7 @@ impl Song {
 
     /// The first and the last bar that must be swapped along with the bars `at.measure` to
     /// `last` for no joined notes of `voices` to be cut apart.
-    fn joined_bars(
+    pub(super) fn joined_bars(
         &self,
         at: BeatPosition,
         last: MeasureIndex,
@@ -544,54 +597,8 @@ impl Song {
         let own = assemble(stay, &old, &gone, signature, length).ok_or_else(no_rests)?;
 
         let there = before.as_ref().or_else(|| bar.voices.get(to.get()));
-        let mut target = placed(there)?;
-        // Without notes a voice's rests may be longer than the bar lasts.
-        if !there.is_some_and(|voice| has_music(&voice.beats)) {
-            target.retain(|own| own.to <= length);
-        }
-        let mut beats: Vec<Placed> = target
-            .iter()
-            .filter(|own| !is_bare_rest(&own.beat))
-            .cloned()
-            .collect();
-        let moved_graces: BTreeSet<Duration> = go
-            .iter()
-            .filter(|own| own.beat.grace)
-            .map(|own| own.from)
-            .collect();
-        let mut new = Vec::new();
-        for own in go {
-            if own.beat.grace {
-                beats.push(own);
-                continue;
-            }
-            let overlaps = |other: &&mut Placed| {
-                !other.beat.grace && other.from < own.to && own.from < other.to
-            };
-            let Some(there) = beats.iter_mut().find(overlaps) else {
-                new.push((own.from, own.to));
-                beats.push(own);
-                continue;
-            };
-            let problem = |why: &str| ModelError::Invalid(format!("{}: {to} {why}", from.measure));
-            if (there.from, there.to) != (own.from, own.to)
-                || there.beat.status != BeatStatus::Normal
-            {
-                return Err(problem("has another rhythm there"));
-            }
-            join(&mut there.beat, own.beat).map_err(|why| problem(&why))?;
-        }
-        // Two beats' grace notes would play one after the other instead of together, and
-        // those before a rest, which are not heard, would lead to the new note.
-        let graces = target.iter().filter(|own| own.beat.grace);
-        let mut graces = graces.map(|own| own.from);
-        if graces.any(|at| moved_graces.contains(&at) || new.iter().any(|(from, _)| *from == at)) {
-            return Err(ModelError::Invalid(format!(
-                "{}: {to} has grace notes there",
-                from.measure
-            )));
-        }
-        let others = assemble(beats, &target, &new, signature, length).ok_or_else(no_rests)?;
+        let others = with_beats(there, go, signature, length)
+            .map_err(|why| ModelError::Invalid(format!("{}: {to} {why}", from.measure)))?;
         Ok((own, others))
     }
 

@@ -878,6 +878,26 @@ impl GuitarScoreApp {
         sounds
     }
 
+    /// The preset or General MIDI kit the first sound of drum track `track` plays, if its mix is
+    /// just that.
+    pub(super) fn first_drum_choice(&self, track: usize) -> Option<PickerChoice> {
+        let tab = self.tabs.get(self.active)?;
+        let player = self.track_player_for(tab, track, 0)?;
+        let sound = tab.track_sounds(track).sound(0)?;
+        if !player.drums {
+            return None;
+        }
+        if player.kit.is_none() && !sound.has_drum_mix() {
+            return Some(PickerChoice::DrumKit(player.program));
+        }
+        let mix = self.drum_mix_of(&sound, &player);
+        current_drum_choice(
+            &mix,
+            tab.tone_choice.get(&track),
+            &self.settings.drum_presets,
+        )
+    }
+
     /// The kit and the mix drum track `track` of the open document plays.
     pub(super) fn drum_mix(&self, track: usize) -> Option<DrumPreset> {
         let player = self.track_player(track).filter(|player| player.drums)?;

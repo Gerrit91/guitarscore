@@ -13660,3 +13660,58 @@ means when the tab is edited later.
   bar began with the first time, now do too, with the same code (`Line::held`). A track's sound
   stays the exception: a repeated riff has its own again after a solo in the first ending.
 - Grace notes take their length from the tempo that is playing, not from the one written at the bar.
+
+## 2026-12-31 — Grand staff
+
+- Every track has the choice "Single staff" or "Grand staff" beside the notation tiles, as in Guitar
+  Pro, in the track panel and the window for a new track (`Command::SetGrandStaff`,
+  `edit/grand_staff.rs`). New keyboards and synths start with a grand staff, all others with a
+  single one. It is greyed out for drums and where standard notation is off.
+- Notes below middle C move to the lower staff; tied, slurred and sliding notes stay together. Back
+  on one staff they join the upper notes, in a free voice where the rhythms differ. A bar repeated
+  on one of the staves only refuses it. Strings and frets are stored as Guitar Pro stores them.
+- The staves a track shows (tab, slashes) are kept meanwhile, so a guitar switched by mistake comes
+  back as it was: same strings, frets and voices (`test_grand_staff.rs`, over random songs).
+- Each staff of a grand staff shows the kinds chosen for the track (standard notation, tab, slashes),
+  as Guitar Pro stores them; it was standard notation alone. A guitar's lower staff has the guitar's
+  strings, so its tab keeps the frets; a keyboard's has Guitar Pro's five bass strings.
+- The playback cursor on the lower staff glided by the upper staff's rhythm; it has its own now
+  (`Sequence::beat_span_at`).
+- Barlines and repeat signs run through every row of a grand staff as one line. Its brace is drawn
+  (`draw_brace`), as the font's grew as wide as it was tall; the screen view and the diff's bars leave
+  room for it. A new track no longer takes over its neighbour's second staff.
+- A note below its open string has a negative number in the tab, the ASCII tab and the diff ("-7");
+  it was "?". A diff now also sees one such note changed to another.
+
+## 2026-12-31 — One window for new tracks and track properties
+
+- "Track properties" shows the window of a new track, with every field (`track_window.rs`): the
+  instrument, the first sound, strings, tuning, capo, staves and written pitch. It opened a small
+  window with a part of them before. The other sounds stay in the track panel.
+- Another instrument brings what it does not share with the one before. Its strings come with
+  `Command::SetTrackTuning` (`edit/new_strings.rs`): the notes keep their pitch and are fingered
+  anew; one below the strings has a negative number. Strings changed by hand keep the frets, as in
+  the tuning window.
+- What the song does not take (notes on strings that would go) disables OK, which says why.
+- "Edit track…" is gone from the menus: it only showed the track panel.
+
+## 2026-12-31 — No design mode handles in a multi-bar rest
+
+A multi-bar rest has a fixed width, so the handles of its bars did nothing. They are no longer
+shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to its bars.
+
+## 2026-12-31 — Notes entered on standard notation
+
+- The cursor is on the tab or on the standard notation, whichever staff was clicked
+  (`gscore-edit/src/staff_line.rs`). On standard notation it stands on a line or space, `Enter`
+  writes that note and Up and Down move it within the key (`Command::MoveNote`, with its effects and
+  ties); Ctrl+Alt+Up and Down move the cursor alone. String and fret come from the fingering.
+- Step entry: the note under the pointer snaps to the lines, and a click writes it. On the tab it is
+  the last fret; dragging up or down chooses another (`ghost::FretDrag`). A beat with notes gets one
+  more; a click on a note takes it out. The cursor stays on the clicked beat: only notes from the
+  keyboard or MIDI move it on (maintainer's decision). A drag selects nothing while the mode is on,
+  and Escape gives the held note up without leaving it.
+- `TrackView::written_step` and `pitch_on_step` say which line a note is on and back, tested over
+  every key, line and a transposing instrument.
+- Fixed: B sharp and C flat were drawn an octave off in the keys that have them (C sharp, G flat and
+  C flat major).

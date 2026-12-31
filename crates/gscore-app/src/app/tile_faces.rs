@@ -53,6 +53,10 @@ pub(crate) enum Face<'a> {
         letters: bool,
         more: bool,
     },
+    /// One staff.
+    SingleStaff,
+    /// Two staves joined by a brace.
+    GrandStaff,
     /// A tie: an engraved arc under two noteheads.
     Tie,
     /// A whole beat tied: two stacked noteheads on each side under one arc.
@@ -298,6 +302,24 @@ pub(super) fn paint_face(painter: &Painter, rect: Rect, face: Face<'_>, ink: Col
             letters,
             more,
         } => tuplet_bracket(painter, rect, text, letters, ink, more),
+        Face::SingleStaff => {
+            let line = Stroke::new(1.0, ink);
+            for y in [-4.0, -2.0, 0.0, 2.0, 4.0] {
+                painter.line_segment([at(-8.0, y), at(8.0, y)], line);
+            }
+            painter.line_segment([at(-8.0, -4.5), at(-8.0, 4.5)], line);
+        }
+        Face::GrandStaff => {
+            music_glyph(painter, at(-10.0, 9.0), "\u{E000}", 18.0, ink);
+            let line = Stroke::new(1.0, ink);
+            for top in [-9.0, 3.0] {
+                for number in 0..4_u8 {
+                    let y = f32::from(number).mul_add(2.0, top);
+                    painter.line_segment([at(-6.0, y), at(9.0, y)], line);
+                }
+            }
+            painter.line_segment([at(-6.0, -9.5), at(-6.0, 9.5)], line);
+        }
         Face::Tie => {
             for dx in [-5.0, 6.0] {
                 music_glyph(painter, at(dx, 3.0), "\u{ECA5}", 19.0, ink);
@@ -817,9 +839,15 @@ mod tests {
     }
 
     /// The track panel's staff switches.
-    fn staff_switches() -> [Face<'static>; 3] {
+    fn staff_switches() -> [Face<'static>; 5] {
         use crate::app::track_panel::look;
-        [look::NOTATION_FACE, look::TABLATURE_FACE, look::SLASH_FACE]
+        [
+            look::NOTATION_FACE,
+            look::TABLATURE_FACE,
+            look::SLASH_FACE,
+            Face::SingleStaff,
+            Face::GrandStaff,
+        ]
     }
 
     #[test]

@@ -17,9 +17,9 @@ pub(super) fn note_pitch(
     if !matches!(note.kind(), NoteKind::Normal | NoteKind::Tie) {
         return None;
     }
-    let fret = note.fret().ok()?;
+    let steps = note.steps_from_open()?;
     let open = tuning?.get(row)?.pitch.get();
-    Some(i16::from(open).saturating_add(i16::from(fret.get())))
+    Some(i16::from(open).saturating_add(steps))
 }
 
 /// True if the note has a slide that ends on the next note (a shift or legato slide), so
@@ -34,7 +34,7 @@ pub(super) fn is_eighth_or_longer(length: Duration) -> bool {
     length.numerator().saturating_mul(8) >= length.denominator()
 }
 
-/// How a note is written: its fret (ghost notes in parentheses, `x` for dead notes), then
+/// How a note is written: its fret (negative below the open string, ghost notes in parentheses, `x` for dead notes), then
 /// its effect symbols.
 pub(super) fn note_text(
     note: &NoteView<'_>,
@@ -44,9 +44,7 @@ pub(super) fn note_text(
 ) -> String {
     let fret = match note.kind() {
         NoteKind::Dead => Symbol::DeadNote.text().to_owned(),
-        NoteKind::Normal | NoteKind::Tie | NoteKind::Rest | NoteKind::Unknown => note
-            .fret()
-            .map_or_else(|_| "?".to_owned(), |f| f.get().to_string()),
+        NoteKind::Normal | NoteKind::Tie | NoteKind::Rest | NoteKind::Unknown => note.fret_text(),
     };
     let mut text = if note.is_ghost() {
         Symbol::GhostNote.wrap(&fret)

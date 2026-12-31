@@ -10,12 +10,18 @@ mod common;
 use gscore_edit::{Action, ActionId, BeatSpot, Command, Cursor, Outcome, Selection, TabEditor};
 use gscore_model::testing;
 use gscore_model::{
-    BeatIndex, BeatPosition, MeasureIndex, Song, StaffIndex, StringNumber, TrackIndex, VoiceIndex,
+    BeatIndex, BeatPosition, MeasureIndex, Song, StaffIndex, StringNumber, TrackIndex, TrackStaves,
+    VoiceIndex,
 };
 
-/// The piano (a track with two staves) and the guitar after it.
+/// The piano (a track with two staves) and the guitar after it. The piano shows its tab too,
+/// for the frets typed here.
 fn editor() -> TabEditor {
-    TabEditor::new(testing::song_with_two_staves().unwrap(), TrackIndex::new(0))
+    let mut song = testing::song_with_two_staves().unwrap();
+    let _ = song
+        .set_track_staves(TrackIndex::new(0), TrackStaves::NOTATION_AND_TAB)
+        .unwrap();
+    TabEditor::new(song, TrackIndex::new(0))
 }
 
 fn plain(editor: &mut TabEditor, id: ActionId) -> Outcome {

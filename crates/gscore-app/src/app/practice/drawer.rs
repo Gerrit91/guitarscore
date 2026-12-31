@@ -684,7 +684,14 @@ impl GuitarScoreApp {
                 // The last staff that is on stays on.
                 let enabled = possible && !(on && count == 1);
                 let mut switched = on;
-                ui.add_enabled_ui(enabled, |ui| switch_row(ui, &mut switched, label));
+                let why = if possible {
+                    "At least one staff must stay on"
+                } else {
+                    "This track has no tuning to write notes from"
+                };
+                ui.add_enabled_ui(enabled, |ui| switch_row(ui, &mut switched, label))
+                    .inner
+                    .on_disabled_hover_text(why);
                 if switched != on && enabled {
                     next = toggled;
                 }

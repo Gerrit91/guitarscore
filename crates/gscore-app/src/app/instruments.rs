@@ -1,5 +1,5 @@
-//! The instruments a new track can be: each with the sound, the strings, the staves and the
-//! written pitch that go with it, in the groups the new track window lists them in.
+//! The instruments a track can be: each with the sound, the strings, the staves and the
+//! written pitch that go with it, in the groups the track window lists them in.
 
 use gscore_model::{Clef, InstrumentSymbol, TrackStaves};
 
@@ -18,6 +18,8 @@ pub(super) struct Instrument {
     pub(super) staves: TrackStaves,
     pub(super) written: WrittenPitch,
     pub(super) clef: Clef,
+    /// Written on a grand staff.
+    pub(super) grand: bool,
 }
 
 impl Instrument {
@@ -53,6 +55,7 @@ const fn fretted(
         staves: TrackStaves::NOTATION_AND_TAB,
         written: WrittenPitch::GUITAR,
         clef: Clef::Treble,
+        grand: false,
     }
 }
 
@@ -80,6 +83,15 @@ const fn staff(
         staves: TrackStaves::NOTATION_ONLY,
         written: WrittenPitch::new(written.0, written.1),
         clef,
+        grand: false,
+    }
+}
+
+/// A keyboard for two hands.
+const fn keys(name: &'static str, symbol: InstrumentSymbol, program: u8) -> Instrument {
+    Instrument {
+        grand: true,
+        ..staff(name, symbol, program, GUITAR, C, Clef::Treble)
     }
 }
 
@@ -170,63 +182,14 @@ pub(super) const GROUPS: &[Group] = &[
     Group {
         name: "Keyboards",
         instruments: &[
-            staff("Piano", InstrumentSymbol::Piano, 0, GUITAR, C, Clef::Treble),
-            staff(
-                "Electric piano",
-                InstrumentSymbol::Piano,
-                4,
-                GUITAR,
-                C,
-                Clef::Treble,
-            ),
-            staff(
-                "Harpsichord",
-                InstrumentSymbol::Piano,
-                6,
-                GUITAR,
-                C,
-                Clef::Treble,
-            ),
-            staff(
-                "Drawbar organ",
-                InstrumentSymbol::Organ,
-                16,
-                GUITAR,
-                C,
-                Clef::Treble,
-            ),
-            staff(
-                "Rock organ",
-                InstrumentSymbol::Organ,
-                18,
-                GUITAR,
-                C,
-                Clef::Treble,
-            ),
-            staff(
-                "Accordion",
-                InstrumentSymbol::Organ,
-                21,
-                GUITAR,
-                C,
-                Clef::Treble,
-            ),
-            staff(
-                "Synth lead",
-                InstrumentSymbol::Synth,
-                81,
-                GUITAR,
-                C,
-                Clef::Treble,
-            ),
-            staff(
-                "Synth pad",
-                InstrumentSymbol::Synth,
-                89,
-                GUITAR,
-                C,
-                Clef::Treble,
-            ),
+            keys("Piano", InstrumentSymbol::Piano, 0),
+            keys("Electric piano", InstrumentSymbol::Piano, 4),
+            keys("Harpsichord", InstrumentSymbol::Piano, 6),
+            keys("Drawbar organ", InstrumentSymbol::Organ, 16),
+            keys("Rock organ", InstrumentSymbol::Organ, 18),
+            keys("Accordion", InstrumentSymbol::Organ, 21),
+            keys("Synth lead", InstrumentSymbol::Synth, 81),
+            keys("Synth pad", InstrumentSymbol::Synth, 89),
         ],
     },
     Group {
@@ -381,6 +344,29 @@ pub(super) const GROUPS: &[Group] = &[
         ],
     },
 ];
+
+/// The place of the instrument with this symbol and program, best one with as many strings.
+pub(super) fn place_of(
+    symbol: InstrumentSymbol,
+    program: u8,
+    strings: usize,
+) -> Option<(usize, usize)> {
+    let groups = GROUPS.iter().enumerate();
+    let all = groups.flat_map(|(group, own)| {
+        let instruments = own.instruments.iter().enumerate();
+        instruments.map(move |(index, own)| ((group, index), own))
+    });
+    let fitting = all.filter(|(_, own)| own.symbol == symbol && own.program == program);
+    // The first of those that fit alike.
+    let best = fitting.min_by_key(|(_, own)| !own.drums() && own.strings.len() != strings);
+    best.map(|(place, _)| place)
+}
+
+/// The group with instruments of this symbol.
+pub(super) fn group_of(symbol: InstrumentSymbol) -> usize {
+    let has = |group: &Group| group.instruments.iter().any(|own| own.symbol == symbol);
+    GROUPS.iter().position(has).unwrap_or(0)
+}
 
 /// The instrument at a place of the list; the first one beyond its end.
 pub(super) fn at((group, instrument): (usize, usize)) -> Instrument {

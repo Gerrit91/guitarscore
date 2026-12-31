@@ -16,6 +16,7 @@ use crate::cursor::Cursor;
 use crate::editor::{EditError, Editor};
 use crate::multi_cursor::Places;
 use crate::selection::{Clip, Selection};
+use crate::staff_line::Settle;
 
 /// How long after a fret digit a second digit still joins it (`1` then `2` is fret 12).
 pub const FRET_DIGIT_WINDOW_MS: u64 = 500;
@@ -88,6 +89,10 @@ pub struct TabEditor {
     pub(crate) step_entry: bool,
     /// The beat step entry entered last, which a chord note or a correction still changes.
     pub(crate) step: Option<crate::step_entry::Step>,
+    /// The cursor's line on standard notation (see [`crate::staff_line`]).
+    pub(crate) staff_line: crate::staff_line::StaffLine,
+    /// The fret typed last, for step entry's clicks on the tablature.
+    pub(crate) typed_fret: Option<Fret>,
     /// Where the cursors were before each undoable edit, parallel to the editor's history.
     undo_cursors: Vec<Places>,
     /// Where the cursors go when each undone edit is redone.
@@ -123,6 +128,8 @@ impl TabEditor {
             pending: None,
             step_entry: false,
             step: None,
+            staff_line: Default::default(),
+            typed_fret: None,
             undo_cursors: Vec::new(),
             redo_cursors: Vec::new(),
             revision: 0,
@@ -201,6 +208,7 @@ impl TabEditor {
         self.step = None;
         self.cursor = cursor;
         self.cursor.clamp(self.editor.song());
+        self.settle_line(Settle::Beat);
     }
 
     /// Shows another track: the cursor keeps its measure and moves to that track.
@@ -294,6 +302,12 @@ impl TabEditor {
         command: Command,
         merge: bool,
     ) -> Result<Outcome, EditError> {
+        let outcome = self.run_command(command, merge);
+        self.settle_line(Settle::Note);
+        outcome
+    }
+
+    fn run_command(&mut self, command: Command, merge: bool) -> Result<Outcome, EditError> {
         let mut after = self.cursors();
         command.cursors_after(self.song(), &mut after);
         if command.changes_voices() {
@@ -308,6 +322,37 @@ impl TabEditor {
     /// Runs `action` at the cursor. `now_ms` is any monotonic clock in milliseconds; it
     /// decides whether a fret digit joins the one before. An error leaves the song unchanged.
     pub fn perform(&mut self, action: Action, now_ms: u64) -> Result<Outcome, EditError> {
+        if self.on_notation() {
+            self.last_command = None;
+            if let Some(outcome) = self.perform_on_staff(action)? {
+                self.pending = None;
+                return Ok(outcome);
+            }
+        }
+        let before = self.cursor.position();
+        let outcome = self.perform_action(action, now_ms);
+        if matches!(action, Action::Digit(_) | Action::ChordDigit(_)) && outcome.is_ok() {
+            self.keep_typed_fret();
+        }
+        let undone = matches!(action, Action::Plain(ActionId::Undo | ActionId::Redo));
+        let went = self.cursor.position() != before && !undone && self.stepped_note().is_none();
+        self.settle_line(if went { Settle::Beat } else { Settle::Note });
+        outcome
+    }
+
+    /// Remembers the fret a digit just made.
+    fn keep_typed_fret(&mut self) {
+        let written = match &self.last_command {
+            Some(Command::SetFret { fret, .. }) => Some(*fret),
+            _ => None,
+        };
+        let open = self.open_fret().and_then(|fret| Fret::new(fret).ok());
+        if let Some(fret) = open.or(written) {
+            self.typed_fret = Some(fret);
+        }
+    }
+
+    fn perform_action(&mut self, action: Action, now_ms: u64) -> Result<Outcome, EditError> {
         // Anything but another digit ends a fret number.
         let pending = self.pending.take();
         self.last_command = None;
@@ -354,6 +399,8 @@ impl TabEditor {
                 | ActionId::CursorRight
                 | ActionId::CursorUpString
                 | ActionId::CursorDownString
+                | ActionId::CursorLineUp
+                | ActionId::CursorLineDown
                 | ActionId::PreviousMeasure
                 | ActionId::NextMeasure
                 | ActionId::CursorHome
@@ -372,8 +419,12 @@ impl TabEditor {
         match id {
             ActionId::CursorLeft => Ok(moved(self.cursor.left(song))),
             ActionId::CursorRight => self.cursor_right(),
-            ActionId::CursorUpString => Ok(moved(self.cursor.up(song))),
-            ActionId::CursorDownString => Ok(moved(self.cursor.down(song))),
+            ActionId::CursorUpString | ActionId::CursorLineUp => Ok(moved(self.cursor.up(song))),
+            ActionId::CursorDownString | ActionId::CursorLineDown => {
+                Ok(moved(self.cursor.down(song)))
+            }
+            // A line has a pitch only on standard notation.
+            ActionId::EnterNote => Ok(Outcome::Nothing),
             ActionId::PreviousMeasure => Ok(moved(self.cursor.to_measure(song, false))),
             ActionId::NextMeasure => Ok(moved(self.cursor.to_measure(song, true))),
             ActionId::PreviousSection => Ok(moved(self.cursor.to_section(song, false))),
@@ -653,6 +704,7 @@ impl TabEditor {
             }
         }
         self.cursor.clamp(self.editor.song());
+        self.settle_line(Settle::Note);
         Ok(Outcome::Edited)
     }
 
@@ -673,6 +725,7 @@ impl TabEditor {
         }
         self.drop_trimmed_cursors();
         self.cursor.clamp(self.editor.song());
+        self.settle_line(Settle::Note);
         Ok(Outcome::Edited)
     }
 

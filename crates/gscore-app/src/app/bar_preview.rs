@@ -960,7 +960,7 @@ pub(in crate::app) fn range_layout(
     let width_units = (width_key(width) / scale).max(40.0);
     let options = LayoutOptions {
         page_width: width_units,
-        margin_left: 1.0,
+        margin_left: 1.0 + gscore_layout::name_room(&copy, &[TrackIndex::new(track)]),
         margin_right: 1.0,
         margin_top: 1.0,
         margin_bottom: 1.0,

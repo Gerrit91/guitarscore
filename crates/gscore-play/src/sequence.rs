@@ -458,9 +458,11 @@ impl Sequence {
     /// measure spans the whole measure.
     pub fn beat_span_at(&self, song: &Song, at: BeatPosition, tick: u64) -> Option<BeatSpan> {
         let span = self.measure_at(tick)?;
-        let measure = song.track(at.track)?.measure(span.measure)?;
+        // Each staff of a grand staff has its own rhythm.
+        let staff = song.track(at.track)?.on_staff(at.staff)?;
+        let measure = staff.measure(span.measure)?;
         let position = |beat: usize| BeatPosition {
-            staff: gscore_model::StaffIndex::new(0),
+            staff: at.staff,
             track: at.track,
             measure: span.measure,
             voice: at.voice,

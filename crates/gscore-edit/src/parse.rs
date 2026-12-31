@@ -403,6 +403,16 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let string = string_arg(args)?;
             Ok(Command::ClearNote { at, string })
         }
+        "move_note" => {
+            let at = position(args)?;
+            let string = string_arg(args)?;
+            let semitones = semitones_arg(args)?;
+            Ok(Command::MoveNote {
+                at,
+                string,
+                semitones,
+            })
+        }
         "set_duration" => {
             let at = position(args)?;
             let duration = duration_arg(args)?;
@@ -657,6 +667,10 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let staves = staves_named(args, &text)?;
             Ok(Command::SetTrackStaves { track, staves })
         }
+        "set_grand_staff" => Ok(Command::SetGrandStaff {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            on: bool_arg(args, "on")?,
+        }),
         "set_master_volume" => Ok(Command::SetMasterVolume {
             volume: midi_value_arg(args, "volume")?,
         }),
@@ -712,6 +726,26 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             strings: string_count_arg(args)?,
         }),
+        "set_track_tuning" => {
+            let track = TrackIndex::new(optional_position(args, "track")?.unwrap_or(0));
+            let text = args.required("strings")?;
+            let strings: Result<Vec<Pitch>, _> = text.split(',').map(Pitch::parse).collect();
+            let expected = "note names or MIDI numbers from the lowest string up: E1,A1,D2,G2";
+            let strings = strings.map_err(|_| bad(args.command, "strings", &text, expected))?;
+            let capo = match args.take("capo") {
+                None => 0,
+                Some(text) => text
+                    .parse()
+                    .ok()
+                    .filter(|capo| *capo <= 127)
+                    .ok_or_else(|| bad(args.command, "capo", &text, "a fret from 0 to 127"))?,
+            };
+            Ok(Command::SetTrackTuning {
+                track,
+                strings,
+                capo,
+            })
+        }
         "set_track_string_pitch" => Ok(Command::SetTrackStringPitch {
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             string: string_arg(args)?,

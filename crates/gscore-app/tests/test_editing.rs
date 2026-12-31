@@ -3245,7 +3245,9 @@ fn a_paste_at_the_song_end_adds_the_bars_it_needs() {
 #[test]
 fn a_fret_typed_on_the_second_staff_lands_there_and_the_click_finds_it() {
     // A piano (a track with two staves) and a guitar, written as GP7 and opened again.
-    let song = gscore_model::testing::song_with_two_staves().unwrap();
+    let mut song = gscore_model::testing::song_with_two_staves().unwrap();
+    let both = gscore_model::TrackStaves::NOTATION_AND_TAB;
+    let _ = song.set_track_staves(TrackIndex::new(0), both).unwrap();
     let bytes = gscore_io::export_to_bytes(&song, gscore_io::FileFormat::Gp).unwrap();
     let dir = std::env::temp_dir().join(format!("gscore-app-staves-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -3705,6 +3707,43 @@ fn only_a_bar_just_added_steps_out_of_a_multi_bar_rest() {
     put_cursor(&mut harness, 0, 0, 1);
     harness.run();
     assert!(one_rest(&bar_widths(&harness, bars, 5)), "joined again");
+}
+
+/// A multi-bar rest has a fixed width, so the design mode has no handles for its bars.
+#[test]
+fn the_design_mode_has_no_handles_in_a_multi_bar_rest() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let document = harness.state_mut().document_mut().unwrap();
+    for _ in 0..2 {
+        document
+            .editor_mut()
+            .execute_command(gscore_edit::Command::InsertMeasure {
+                measure: MeasureIndex::new(1),
+            })
+            .unwrap();
+    }
+    put_cursor(&mut harness, 0, 0, 1);
+    harness.state_mut().view_mut().design_mode = true;
+    let mut handles = |multi_bar_rests: bool| {
+        harness.state_mut().view_mut().multi_bar_rests = multi_bar_rests;
+        harness.run();
+        let shown = |bar: usize| {
+            let barline = format!("Barline of measure {}", bar + 1);
+            let beat = format!("Move beat 1 of measure {}", bar + 1);
+            harness.query_by_label(&barline).is_some() && harness.query_by_label(&beat).is_some()
+        };
+        let hidden = |bar: usize| {
+            let own = format!(" of measure {}", bar + 1);
+            let ends = |start: &str| harness.query_by_label(&format!("{start}{own}")).is_none();
+            ends("Barline") && ends("Move beat 1")
+        };
+        assert!(shown(0), "the first bar has notes");
+        (1..3)
+            .map(|bar| (shown(bar), hidden(bar)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(handles(false), [(true, false); 2], "bars of their own");
+    assert_eq!(handles(true), [(false, true); 2], "one rest");
 }
 
 /// A slide over a run of selected notes joins each pair once; the last note on the string

@@ -404,7 +404,7 @@ impl GuitarScoreApp {
                 options.page_width
             };
             let side = if practice { PRACTICE_SCORE_MARGIN } else { 2.0 };
-            // With several tracks, their names stand left of the staves: clear of the edge.
+            // Track names and a grand staff's brace stand left of the staves: clear of the edge.
             let tracks: Vec<TrackIndex> =
                 score.tracks.iter().copied().map(TrackIndex::new).collect();
             let names = gscore_layout::name_room(document.shown_song(), &tracks);
@@ -547,6 +547,11 @@ impl GuitarScoreApp {
         let mut select_around: Option<Around> = None;
         // The click adds a cursor there, or takes it away.
         let mut add_cursor = false;
+        // Step entry writes a note where the click was; `again`: it was a double click's second.
+        let (mut write_note, mut again) = (false, false);
+        let mut note_click = None;
+        let mut fret_dragged = None;
+        let mut held_written = None;
         let mut jumped = false;
         let mut drag_to: Option<Cursor> = None;
         let mut choices: Vec<MenuChoice> = Vec::new();
@@ -783,6 +788,7 @@ impl GuitarScoreApp {
                     }
                 }
 
+                let point_to_screen = |p: Point| origin + arrangement.to_display(p) * scale;
                 let to_screen = |r: gscore_layout::Rect| {
                     let r = arrangement.rect(r);
                     Rect::from_min_size(
@@ -945,8 +951,14 @@ impl GuitarScoreApp {
                     .map(to_screen);
                 // The line after the cursor's, for the view to turn over before it runs out.
                 let next_line = next_line_rect(places, cursor.measure).map(to_screen);
-                let string = places
-                    .cursor_rect(cursor.measure, cursor.voice, cursor.beat, cursor.string)
+                let staff_cursor = document.editor().staff_cursor();
+                let string = staff_cursor
+                    .and_then(|own| {
+                        places.line_rect(cursor.measure, cursor.voice, cursor.beat, own.step)
+                    })
+                    .or_else(|| {
+                        places.cursor_rect(cursor.measure, cursor.voice, cursor.beat, cursor.string)
+                    })
                     .map(to_screen);
                 // The cursor's bar, lightly tinted (a selection is marked on its own).
                 if shown_selection.is_none()
@@ -1000,6 +1012,16 @@ impl GuitarScoreApp {
                     // the rest; the selection's one shade covers it already.
                     let column_band = (!in_selection || practice_loop).then_some(shown);
                     canvas::paint_cursor(&painter, column_band, string, theme);
+                    // The note Enter writes there, lightly.
+                    if let Some(own) = staff_cursor
+                        && own.string.is_none()
+                        && string.is_some()
+                        && let Some(ghost) = super::ghost::on_line(places, cursor, own.step)
+                    {
+                        let value = document.editor().length_written_at(cursor.position());
+                        let ghost = ghost.on_screen(&point_to_screen, scale);
+                        ghost.paint(&painter, value, music, theme, super::ghost::LIGHT);
+                    }
                     tab.cursor_in_view = ui.clip_rect().intersects(column);
                     tab.cursor_on_screen = Some(column);
                     if scroll_to_cursor {
@@ -1072,7 +1094,6 @@ impl GuitarScoreApp {
                 {
                     ui.scroll_to_rect(*first, None);
                 }
-                let point_to_screen = |p: Point| origin + arrangement.to_display(p) * scale;
                 // Guitar Pro's design mode: dashed guides, drag handles and the buttons that
                 // set how many bars a line holds. Its handles take the pointer, so the page
                 // does not select beats while one is dragged.
@@ -1110,8 +1131,49 @@ impl GuitarScoreApp {
                 }
                 // What the pointer is on: the beat and string of whichever track's staves.
                 let hit = response.interact_pointer_pos().and_then(|pos| {
-                    super::voices::hit(&layout, document.song(), cursor, to_layout(pos))
+                    super::voices::spot(&layout, document.song(), cursor, to_layout(pos), true)
                 });
+                // Step entry: the note or fret a click writes follows the pointer.
+                let writes = document.editor().step_entry()
+                    && !document.is_read_only()
+                    && !(playing || practice || design_mode)
+                    && ui.input(|input| !input.modifiers.any());
+                if writes
+                    && !response.dragged()
+                    && let Some(pos) = response.hover_pos()
+                    && let Some(spot) =
+                        super::voices::spot(&layout, document.song(), cursor, to_layout(pos), false)
+                    && let Some(places) = layout.staff_places(spot.cursor.track, spot.cursor.staff)
+                {
+                    let editor = document.editor();
+                    let ghost = match spot.step {
+                        Some(step) => super::ghost::on_line(places, spot.cursor, step),
+                        None => editor
+                            .next_fret(spot.cursor)
+                            .and_then(|fret| super::ghost::on_string(places, spot.cursor, fret)),
+                    };
+                    if let Some(ghost) = ghost {
+                        let ghost = ghost.on_screen(&point_to_screen, scale);
+                        ghost.paint(
+                            &painter,
+                            editor.length_written_at(spot.cursor.position()),
+                            music,
+                            theme,
+                            super::ghost::STRONG,
+                        );
+                        // Right under a pointer at rest the note takes its place.
+                        if ghost.at.distance(pos) < 1.2 * scale {
+                            let rested = ui.input(|input| input.pointer.time_since_last_movement());
+                            let left = super::ghost::HIDE_POINTER_AFTER - rested;
+                            if left > 0.0 {
+                                let left = std::time::Duration::from_secs_f32(left);
+                                ui.ctx().request_repaint_after(left);
+                            } else {
+                                ui.set_cursor_icon(egui::CursorIcon::None);
+                            }
+                        }
+                    }
+                }
                 // A press on the page gives Shift with the arrows back to the score's beats.
                 if response.is_pointer_button_down_on()
                     || response.clicked()
@@ -1127,16 +1189,9 @@ impl GuitarScoreApp {
                 }
                 if !practice
                     && response.secondary_clicked()
-                    && let Some((track, hit)) = hit
+                    && let Some(spot) = hit
                 {
-                    let target = Cursor {
-                        staff: hit.staff,
-                        track,
-                        measure: hit.measure,
-                        voice: hit.voice,
-                        beat: hit.beat,
-                        string: hit.string,
-                    };
+                    let target = spot.cursor;
                     tab.menu_beat = Some(target.position());
                     let selected = document.editor().selection().is_some_and(|selection| {
                         selection_contains(selection, document.song(), target)
@@ -1144,8 +1199,8 @@ impl GuitarScoreApp {
                     if !selected && !document.editor().is_at_a_cursor(target) {
                         document.editor_mut().set_selection(None);
                         tab.selection = None;
-                        tab.track = track.get();
-                        document.editor_mut().set_cursor(target);
+                        tab.track = target.track.get();
+                        spot.go(document.editor_mut());
                     }
                 }
                 if !practice {
@@ -1196,6 +1251,76 @@ impl GuitarScoreApp {
                     document.editor_mut().set_cursor(focus);
                     tab.selection = measure_selection(selection);
                 }
+                // Step entry: a press writes a note, also when the pointer moves before it is
+                // let go. Up or down from a string changes the fret; nothing is selected.
+                if writes
+                    && response.drag_started()
+                    && tab.drag_edge.is_none()
+                    && !ui.input(egui::InputState::any_touches)
+                    && let Some(press) = ui.input(|input| input.pointer.press_origin())
+                    && let Some(spot) = super::voices::spot(
+                        &layout,
+                        document.song(),
+                        cursor,
+                        to_layout(press),
+                        false,
+                    )
+                {
+                    let editor = document.editor();
+                    let fret = editor
+                        .fret_at(spot.cursor)
+                        .or_else(|| editor.next_fret(spot.cursor));
+                    if spot.step.is_some() {
+                        tab.held_note = Some(spot);
+                    } else if let Some(fret) = fret {
+                        tab.fret_drag = Some(super::ghost::FretDrag::new(
+                            spot.cursor,
+                            fret,
+                            editor.highest_fret(spot.cursor),
+                            press,
+                        ));
+                    }
+                }
+                // Escape gives a held note or fret up: egui ends the drag then, with the
+                // button still down.
+                let given_up = ui.input(|input| input.pointer.primary_down());
+                if let Some(spot) = tab.held_note {
+                    let at = spot.cursor;
+                    if let Some(step) = spot.step
+                        && let Some(places) = layout.staff_places(at.track, at.staff)
+                        && let Some(ghost) = super::ghost::on_line(places, at, step)
+                    {
+                        let value = document.editor().length_written_at(at.position());
+                        let ghost = ghost.on_screen(&point_to_screen, scale);
+                        ghost.paint(&painter, value, music, theme, super::ghost::STRONG);
+                    }
+                    if !response.dragged() {
+                        held_written = (!given_up).then_some(spot);
+                        tab.held_note = None;
+                        ui.ctx().request_repaint();
+                    }
+                }
+                if let Some(drag) = &mut tab.fret_drag {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        drag.to(pos);
+                    }
+                    let at = drag.cursor;
+                    if let Some(fret) = drag.fret()
+                        && let Some(places) = layout.staff_places(at.track, at.staff)
+                        && let Some(mut ghost) = super::ghost::on_string(places, at, fret)
+                    {
+                        ghost.size = 1.4;
+                        let value = document.editor().length_written_at(at.position());
+                        let ghost = ghost.on_screen(&point_to_screen, scale);
+                        ghost.paint(&painter, value, music, theme, 1.0);
+                    }
+                    ui.set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                    if !response.dragged() {
+                        fret_dragged = drag.fret().map(|fret| (at, fret)).filter(|_| !given_up);
+                        tab.fret_drag = None;
+                        ui.ctx().request_repaint();
+                    }
+                }
                 // A drag selects beats of the voice it started in, across bar lines and system
                 // lines; the cursor follows the drag so the keyboard can go on from there. In
                 // the design mode the drag edits the layout instead. With Shift held the press
@@ -1204,8 +1329,10 @@ impl GuitarScoreApp {
                 if !designing
                     && !practice
                     && tab.drag_edge.is_none()
+                    && tab.held_note.is_none()
+                    && tab.fret_drag.is_none()
                     && response.drag_started()
-                    && let Some((track, hit)) = hit
+                    && let Some(spot) = hit
                 {
                     if ui.input(|input| input.modifiers.shift) {
                         // The beat that was pressed, not the few points dragged since: a
@@ -1229,20 +1356,15 @@ impl GuitarScoreApp {
                         // enough to count as a drag (pressed near a beat's right edge, that
                         // is the next one, and the beat pressed was left out).
                         let press = ui.input(|input| input.pointer.press_origin());
-                        let (track, hit) = press
+                        let spot = press
                             .and_then(|pos| {
-                                super::voices::hit(&layout, document.song(), cursor, to_layout(pos))
+                                let at = to_layout(pos);
+                                super::voices::spot(&layout, document.song(), cursor, at, true)
                             })
-                            .unwrap_or((track, hit));
-                        tab.track = track.get();
-                        let anchor = Cursor {
-                            staff: hit.staff,
-                            track,
-                            measure: hit.measure,
-                            voice: hit.voice,
-                            beat: hit.beat,
-                            string: hit.string,
-                        };
+                            .unwrap_or(spot);
+                        let anchor = spot.cursor;
+                        tab.track = anchor.track.get();
+                        spot.go(document.editor_mut());
                         tab.drag_anchor = Some(anchor);
                         drag_to = Some(anchor);
                     }
@@ -1373,8 +1495,12 @@ impl GuitarScoreApp {
                         if let Some(pos) = response.interact_pointer_pos() {
                             clicked = Some(to_layout(pos));
                         }
+                        write_note = writes;
+                        again = response.double_clicked() || response.triple_clicked();
                         // A second click takes the whole bar, a third the whole track.
-                        select_around = if response.triple_clicked() {
+                        select_around = if writes {
+                            None
+                        } else if response.triple_clicked() {
                             Some(Around::Track)
                         } else if response.double_clicked() {
                             Some(Around::Bar)
@@ -1391,24 +1517,22 @@ impl GuitarScoreApp {
             ui.ctx().request_repaint();
         }
         if let Some(point) = clicked
-            && let Some((track, hit)) = super::voices::hit(&layout, document.song(), cursor, point)
+            && let Some(spot) =
+                super::voices::spot(&layout, document.song(), cursor, point, !write_note)
         {
             // A click on another track's staves moves the cursor (and the track picker)
             // there.
+            let place = spot.cursor;
+            let (track, measure) = (place.track, place.measure);
             tab.track = track.get();
-            let place = Cursor {
-                staff: hit.staff,
-                track,
-                measure: hit.measure,
-                voice: hit.voice,
-                beat: hit.beat,
-                string: hit.string,
-            };
             if add_cursor {
                 document.editor_mut().toggle_cursor(place);
                 tab.selection = None;
+            } else if write_note {
+                // Written below. The second of two quick clicks would take it out again.
+                note_click = (!again).then_some(spot);
             } else {
-                document.editor_mut().set_cursor(place);
+                spot.go(document.editor_mut());
             }
             // While playing, a click moves playback there too, and Stop goes back there.
             // In the alternative sync mode the audio cursor stays where it is.
@@ -1416,21 +1540,36 @@ impl GuitarScoreApp {
             if let Some(around) = select_around {
                 let range = match around {
                     Around::Bar => Selection::Measures {
-                        anchor: hit.measure,
-                        focus: hit.measure,
+                        anchor: measure,
+                        focus: measure,
                         track: Some(track),
                     },
                     Around::Track => super::palm_mutes::whole_track(document.song(), track),
                 };
                 document.editor_mut().set_selection(Some(range));
                 tab.selection = measure_selection(range);
-            } else if !sync_mode {
+            } else if !sync_mode && !write_note {
                 let at = document.editor().cursor().position();
                 if let Err(error) = self.playback.jump_to(document.song(), at) {
                     self.notice = Some(error);
                 }
             }
             jumped = true;
+        }
+        if let Some(spot) = note_click {
+            self.click_note(spot, None, ui.ctx());
+        }
+        let dragged = fret_dragged.map(|(cursor, fret)| {
+            let spot = super::voices::Spot { cursor, step: None };
+            (spot, Some(fret))
+        });
+        if let Some((spot, fret)) = dragged.or(held_written.map(|spot| (spot, None))) {
+            if let Some(tab) = self.tabs.get_mut(self.active) {
+                tab.document.editor_mut().set_selection(None);
+                tab.selection = None;
+                tab.track = spot.cursor.track.get();
+            }
+            self.click_note(spot, fret, ui.ctx());
         }
         // The design mode's edits, once the page's own borrows are done: a drag continues
         // one undo step; a button's batch is one step of its own.
@@ -2385,6 +2524,8 @@ mod tests {
                     x: 10.0 * (beat as f32 + 1.0),
                 })
                 .collect(),
+            in_rest_run: false,
+            bottom_line: None,
         };
         Places {
             staff: StaffIndex::new(0),
@@ -2516,6 +2657,8 @@ mod tests {
                     })
                     .collect()
             },
+            in_rest_run: false,
+            bottom_line: None,
         };
         Places {
             staff: StaffIndex::new(0),

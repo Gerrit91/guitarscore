@@ -74,7 +74,7 @@ pub use movable::{MarkEnd, MarkTag, MovableMark};
 pub use music_font::MusicFontChoice;
 pub use options::{EmptyStaves, LayoutOptions, NoteSpacing, Spacing};
 pub use pdf::{PdfFonts, to_pdf, to_pdf_sheets};
-pub use place::{BeatPlace, Hit, MeasurePlace, Places, SystemPlace};
+pub use place::{BeatPlace, Hit, LineHit, MeasurePlace, Places, SystemPlace};
 pub use png::{PNG_DPI, page_to_png};
 pub use score::name_room;
 pub use score_mark::{ScoreMark, ScoreMarkKind};
@@ -182,6 +182,26 @@ impl Layout {
     /// else the nearest staff's whose system it is near.
     pub fn hit(&self, point: Point) -> Option<(TrackIndex, Hit)> {
         self.hit_where(point, |places| places.hit(point))
+    }
+
+    /// The line or space of a notation staff under `point`, on the staff nearest to it: not
+    /// where a tablature or another track's staves are nearer.
+    pub fn line_at(&self, point: Point) -> Option<(TrackIndex, LineHit)> {
+        let (away, track, hit) = self
+            .tracks
+            .iter()
+            .filter_map(|t| {
+                let (away, hit) = t.places.line_at(point)?;
+                Some((away, t.track, hit))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let nearer = self
+            .tracks
+            .iter()
+            .filter(|t| (t.track, t.staff) != (track, hit.staff))
+            .filter_map(|t| t.places.distance(point))
+            .any(|other| other < away);
+        (!nearer).then_some((track, hit))
     }
 
     /// The header's song text under `point` (the title, the artist, a credit), if any.

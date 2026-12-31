@@ -260,8 +260,10 @@ impl TabEditor {
         }
         let outcome = match id {
             ActionId::CursorLeft => self.move_all(Cursor::left),
-            ActionId::CursorUpString => self.change_strings(Cursor::up),
-            ActionId::CursorDownString => self.change_strings(Cursor::down),
+            ActionId::CursorUpString | ActionId::CursorLineUp => self.change_strings(Cursor::up),
+            ActionId::CursorDownString | ActionId::CursorLineDown => {
+                self.change_strings(Cursor::down)
+            }
             ActionId::PreviousMeasure => self.move_all(|at, song| at.to_measure(song, false)),
             ActionId::NextMeasure => self.move_all(|at, song| at.to_measure(song, true)),
             ActionId::CursorRight => self.all_right()?,

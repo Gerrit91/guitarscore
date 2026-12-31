@@ -244,6 +244,8 @@ struct Row {
     percussion: bool,
     /// Whether notation can be written from its strings.
     has_pitches: bool,
+    /// On a grand staff.
+    grand: bool,
     /// In the entry (for all tracks: shown in Guitar Pro's multitrack view).
     on: bool,
     /// The staves it shows there.
@@ -844,6 +846,7 @@ fn rows(song: &Song, entry: Entry) -> Vec<Row> {
             color: color32(view.color()),
             percussion: view.is_percussion(),
             has_pitches: view.note_tuning().ok().flatten().is_some(),
+            grand: view.staff_count() > 1,
             symbol: instrument::derived(&view, song.track_sound(at)),
             on,
             staves: staves.unwrap_or_else(|| view.staves()),
@@ -1344,6 +1347,7 @@ fn track_row(
             staves: row.staves,
             percussion: row.percussion,
             has_pitches: row.has_pitches,
+            grand: row.grand,
         };
         let of = format!(" of {}", row.name);
         let tiles = |ui: &mut egui::Ui| look::staff_tiles(ui, tiles::row_tile, choice, &of);

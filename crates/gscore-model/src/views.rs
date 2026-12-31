@@ -324,6 +324,11 @@ impl<'a> TrackView<'a> {
         Ok(Some(strings))
     }
 
+    /// The name the song gives the tuning, unless it is named by its notes.
+    pub fn own_tuning_name(&self) -> Option<&'a str> {
+        self.staff_data().tuning_label.map(String::as_str)
+    }
+
     /// The tuning's name: the one given in the file, or a recognized common tuning
     /// ("E standard", "Drop D", "Open G", "DADGAD", ...). `None` if the track has no tuning
     /// or it has no common name.
@@ -679,6 +684,24 @@ impl<'a> NoteView<'a> {
     /// The fret (or MIDI drum note on percussion tracks).
     pub fn fret(&self) -> Result<Fret, ModelError> {
         Fret::from_gp(self.inner.value)
+    }
+
+    /// How far above the open string the note is: its fret, or below 0 for a note under its
+    /// string, as a voice's or a piano's low notes are stored. `None` for a value that is
+    /// neither.
+    pub fn steps_from_open(&self) -> Option<i16> {
+        let limit = i16::from(crate::position::MAX_FRET);
+        let value = self.inner.value;
+        (limit.saturating_neg()..=limit)
+            .contains(&value)
+            .then_some(value)
+    }
+
+    /// The fret as the tab shows it: a number, `-7` for a note seven semitones below its open
+    /// string, `?` for a damaged one.
+    pub fn fret_text(&self) -> String {
+        self.steps_from_open()
+            .map_or_else(|| "?".to_owned(), |steps| steps.to_string())
     }
 
     /// Normal, tied, dead, ...

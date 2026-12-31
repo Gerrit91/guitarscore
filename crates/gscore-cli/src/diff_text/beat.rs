@@ -194,9 +194,7 @@ pub(crate) fn describe_note(note: &NoteView<'_>) -> String {
     let string = note
         .string()
         .map_or_else(|_| "?".to_owned(), |s| s.get().to_string());
-    let fret = note
-        .fret()
-        .map_or_else(|_| "?".to_owned(), |f| f.get().to_string());
+    let fret = note.fret_text();
     let kind_text = match note.kind() {
         NoteKind::Dead => format!("dead note on string {string}"),
         NoteKind::Tie => format!("tied note on string {string} fret {fret}"),

@@ -326,7 +326,7 @@ fn expected(a: &InkBox, b: &InkBox) -> bool {
         // The system's bracket or brace hooks over the clef's top: the font boxes touch,
         // the ink does not.
         (
-            Ink::Glyph(BracketTop | BracketBottom | Brace),
+            Ink::Glyph(BracketTop | BracketBottom),
             Ink::Glyph(GClef | FClef | CClef | GClef8vb | FClef8vb | CClef8vb),
         ) => true,
         // A flag meets its own notehead at the stem: an up stem's flag starts at the

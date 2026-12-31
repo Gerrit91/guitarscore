@@ -53,6 +53,8 @@ pub(super) fn fresh_track(
     // Nor the neighbour's GP7 sound (Guitar Pro would play it for the new instrument).
     track.gpif_sounds = None;
     track.gpif_audio_engine = None;
+    // Nor its second staff.
+    track.staves = Vec::new();
     track.measures = empty_measures(song)?;
     Ok(track)
 }

@@ -8,6 +8,10 @@ use crate::draw::{Point, Rect};
 
 /// Width of the cursor box around a fret number, in staff spaces.
 const CURSOR_WIDTH: f32 = 1.8;
+/// Height of a notation staff, in staff spaces.
+const NOTATION_HEIGHT: f32 = 4.0;
+/// How far above or below its staff a note can be placed with the pointer, in staff spaces.
+const LINE_REACH: f32 = 5.0;
 /// How far above a system's top and below its bottom a click still counts, in staff spaces.
 const HIT_MARGIN: f32 = 2.0;
 
@@ -67,6 +71,23 @@ pub struct MeasurePlace {
     pub content: f32,
     /// Its beats, in column order.
     pub beats: Vec<BeatPlace>,
+    /// Whether it is one of the bars of a multi-bar rest, which has a fixed width: its beats
+    /// and barlines are not drawn and cannot be moved.
+    pub in_rest_run: bool,
+    /// The step of the written scale (`octave * 7 + letter`, C4 is 28) on the notation
+    /// staff's bottom line; `None` for a drum kit, whose lines are no pitches.
+    pub bottom_line: Option<i32>,
+}
+
+/// A line or space of a notation staff found under a point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineHit {
+    /// The measure.
+    pub measure: MeasureIndex,
+    /// Which staff of the track it is.
+    pub staff: StaffIndex,
+    /// The step of the written scale (see [`MeasurePlace::bottom_line`]).
+    pub step: i32,
 }
 
 /// A beat and string found under a point.
@@ -103,6 +124,11 @@ impl Default for Places {
             measures: Vec::new(),
         }
     }
+}
+
+/// How far `y` is above `top` or below `bottom`; 0 between them.
+fn outside(y: f32, top: f32, bottom: f32) -> f32 {
+    (top - y).max(y - bottom).max(0.0)
 }
 
 impl Places {
@@ -149,6 +175,79 @@ impl Places {
             width: CURSOR_WIDTH,
             height,
         })
+    }
+
+    /// The y of the line or space `step` on the notation staff in `measure`.
+    pub fn line_y(&self, measure: MeasureIndex, step: i32) -> Option<f32> {
+        let place = self.measure(measure)?;
+        let top = self.systems.get(place.system)?.notation_top?;
+        Some(crate::notation::y_of(
+            top,
+            step.saturating_sub(place.bottom_line?),
+        ))
+    }
+
+    /// The step on the middle line of the staff `hit` is on.
+    pub fn middle(&self, hit: LineHit) -> Option<i32> {
+        Some(self.measure(hit.measure)?.bottom_line?.saturating_add(4))
+    }
+
+    /// The cursor box around the line or space `step` of a beat on the notation staff.
+    pub fn line_rect(
+        &self,
+        measure: MeasureIndex,
+        voice: VoiceIndex,
+        beat: BeatIndex,
+        step: i32,
+    ) -> Option<Rect> {
+        let (x, _) = self.beat_x(measure, voice, beat)?;
+        let y = self.line_y(measure, step)?;
+        Some(Rect {
+            origin: Point::new(x - CURSOR_WIDTH / 2.0, y - 0.5),
+            width: CURSOR_WIDTH,
+            height: 1.0,
+        })
+    }
+
+    /// The y of each ledger line a note on `step` needs.
+    pub fn ledger_ys(&self, measure: MeasureIndex, step: i32) -> Vec<f32> {
+        let bottom = self.measure(measure).and_then(|place| place.bottom_line);
+        let Some(bottom) = bottom else {
+            return Vec::new();
+        };
+        crate::notation::ledger_positions(step.saturating_sub(bottom))
+            .into_iter()
+            .filter_map(|position| self.line_y(measure, bottom.saturating_add(position)))
+            .collect()
+    }
+
+    /// The line or space of a notation staff under `point`, on or near the staff, and how far
+    /// the point is from it. Between the notation and its tablature, the nearer one counts.
+    pub fn line_at(&self, point: Point) -> Option<(f32, LineHit)> {
+        self.systems
+            .iter()
+            .enumerate()
+            .filter_map(|(index, system)| {
+                let top = system.notation_top?;
+                let away = outside(point.y, top, top + NOTATION_HEIGHT);
+                let tab = outside(point.y, system.tab_top, system.tab_bottom());
+                if away > LINE_REACH || (system.shows_tab && tab < away) {
+                    return None;
+                }
+                let place = self
+                    .measures
+                    .iter()
+                    .find(|m| m.system == index && point.x >= m.left && point.x < m.right)?;
+                // Within the reach, so the cast is in range.
+                let position = ((top + NOTATION_HEIGHT - point.y) * 2.0).round() as i32;
+                let hit = LineHit {
+                    measure: place.measure,
+                    staff: self.staff,
+                    step: place.bottom_line?.saturating_add(position),
+                };
+                Some((away, hit))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
     /// The column of a beat from the top staff to the tab's bottom line, for a highlight.
@@ -231,15 +330,7 @@ impl Places {
     pub fn distance(&self, point: Point) -> Option<f32> {
         self.systems
             .iter()
-            .map(|s| {
-                if point.y < s.top {
-                    s.top - point.y
-                } else if point.y > s.tab_bottom() {
-                    point.y - s.tab_bottom()
-                } else {
-                    0.0
-                }
-            })
+            .map(|s| outside(point.y, s.top, s.tab_bottom()))
             .min_by(f32::total_cmp)
     }
 

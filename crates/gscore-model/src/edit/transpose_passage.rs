@@ -149,6 +149,33 @@ impl Song {
         Ok(Change::batch(changes))
     }
 
+    /// Moves the note at `at` on `string`, with the notes tied to it, by `semitones`. It keeps
+    /// its effects and finds its place on the strings beside the chord's other notes, on its
+    /// own string where it can. The key signature decides how it is written.
+    pub fn move_note(
+        &mut self,
+        at: BeatPosition,
+        string: StringNumber,
+        semitones: i32,
+    ) -> Result<Change, ModelError> {
+        let by = TransposeBy::Semitones(semitones);
+        if !by.is_valid() {
+            return Err(ModelError::Invalid(
+                "a note moves by 1 to 12 semitones up or down".to_owned(),
+            ));
+        }
+        if self.note_on(at, string).is_none() {
+            return Err(ModelError::Invalid(format!("{at}: no note on {string}")));
+        }
+        let moved = self.moved_places(&[(at, string)], by)?;
+        if moved.is_empty() {
+            return Err(ModelError::Invalid(format!(
+                "{at}: the note on {string} has no pitch to move"
+            )));
+        }
+        self.replace_notes(moved)
+    }
+
     /// Moves the notes of `beats` alone.
     pub(super) fn move_notes_of(
         &mut self,
@@ -199,8 +226,17 @@ impl Song {
                     .filter(|before| self.beat(*before).is_some_and(|beat| beat.is_grace()));
             }
         }
+        self.moved_places(&places, by)
+    }
+
+    /// The beats that change when the notes at `places` move, with their notes after it.
+    fn moved_places(
+        &self,
+        places: &[Place],
+        by: TransposeBy,
+    ) -> Result<Vec<(BeatPosition, Vec<GpNote>)>, ModelError> {
         let mut going: BTreeMap<BeatPosition, BTreeMap<i8, i8>> = BTreeMap::new();
-        for (at, string) in self.notes_with(&places, false) {
+        for (at, string) in self.notes_with(places, false) {
             if let Ok(string) = i8::try_from(string.get()) {
                 going.entry(at).or_default().insert(string, string);
             }

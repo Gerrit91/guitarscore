@@ -59,6 +59,54 @@ pub(in crate::app) struct StaffChoice {
     /// Whether notation can be written: it needs pitches (a tuning, or a voice's stand-in
     /// strings); slash notation does not.
     pub(in crate::app) has_pitches: bool,
+    /// Whether the track is on a grand staff; each of its two staves shows the chosen kinds.
+    pub(in crate::app) grand: bool,
+}
+
+/// The choice between a single staff and a grand staff, beside the [`staff_tiles`], in every
+/// track; greyed out for drums and without standard notation. Returns whether another one was chosen, and which.
+pub(in crate::app) fn grand_staff_tiles(
+    ui: &mut egui::Ui,
+    choice: StaffChoice,
+    of: &str,
+) -> Option<bool> {
+    ui.add_space(8.0);
+    let two = "Grand staff\nTwo staves: notes below middle C move to the lower one";
+    // One that has two staves can always go back.
+    let missing = if choice.grand {
+        None
+    } else if choice.percussion {
+        Some("A drum kit has a single staff")
+    } else if !choice.staves.notation() {
+        Some("Only with standard notation")
+    } else {
+        None
+    };
+    let one = "Single staff\nNotes of a lower staff join the upper ones, in a voice of their own \
+               where the rhythms differ";
+    let mut chosen = None;
+    for (grand, face, name, tip) in [
+        (false, Face::SingleStaff, "Single staff", one),
+        (true, Face::GrandStaff, "Grand staff", two),
+    ] {
+        let on = choice.grand == grand;
+        let label = format!("{name}{of}");
+        let tip = missing.map_or_else(|| tip.to_owned(), |why| format!("{tip}\n{why}"));
+        if tiles::tile(
+            ui,
+            face,
+            on && missing.is_none(),
+            missing.is_none(),
+            &label,
+            &tip,
+        )
+        .clicked()
+            && !on
+        {
+            chosen = Some(grand);
+        }
+    }
+    chosen
 }
 
 /// How a tile is drawn, see [`tiles::tile`].
@@ -170,11 +218,16 @@ pub(super) fn staves(
         staves,
         percussion: snapshot.percussion,
         has_pitches: snapshot.has_pitches,
+        grand: snapshot.grand,
     };
     ui.horizontal(|ui| {
         if let Some(staves) = staff_tiles(ui, tiles::tile, choice, "") {
             let track = TrackIndex::new(index);
             commands.push((Command::SetTrackStaves { track, staves }, false));
+        }
+        if let Some(on) = grand_staff_tiles(ui, choice, "") {
+            let track = TrackIndex::new(index);
+            commands.push((Command::SetGrandStaff { track, on }, false));
         }
         if snapshot.percussion {
             return;

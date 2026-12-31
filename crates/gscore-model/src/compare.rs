@@ -359,7 +359,7 @@ pub(crate) struct BeatContent {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct NoteContent {
     pub(crate) string: Option<u8>,
-    pub(crate) fret: Option<u8>,
+    pub(crate) fret: Option<i16>,
     pub(crate) kind: NoteKind,
     pub(crate) hammer: bool,
     pub(crate) bend: Option<Bend>,
@@ -386,7 +386,7 @@ impl NoteContent {
     pub(crate) fn of(note: &NoteView<'_>) -> Self {
         NoteContent {
             string: note.string().ok().map(|s| s.get()),
-            fret: note.fret().ok().map(|f| f.get()),
+            fret: note.steps_from_open(),
             kind: note.kind(),
             hammer: note.is_hammer(),
             bend: note.bend(),

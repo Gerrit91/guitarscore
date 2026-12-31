@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use gscore_app::{GuitarScoreApp, PracticeChoice};
 
 /// The practice view at `size` with a song open and the drawer pulled up.
@@ -641,4 +641,27 @@ fn the_songs_start_opens_a_link_in_the_window_to_paste_it_into() {
     harness.get_by_label("Open a link…").click();
     harness.run_steps(4);
     assert!(harness.query_by_label("Share Link").is_some());
+}
+
+/// A staff switch that cannot be used says why.
+#[test]
+fn greyed_staff_switches_say_why() {
+    let says = |harness: &mut Harness<'static, GuitarScoreApp>, switch: &str, why: &str| {
+        let row = harness.get_by_label(switch);
+        assert!(row.accesskit_node().is_disabled(), "{switch}: {why}");
+        row.hover();
+        harness.run_steps(8);
+        assert!(harness.query_by_label(why).is_some(), "{switch}: {why}");
+    };
+    let run = |harness: &mut Harness<'static, GuitarScoreApp>, line: &str| {
+        let command = gscore_edit::parse_line(line).unwrap().unwrap();
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        let _ = editor.execute_command(command).unwrap();
+        harness.run_steps(4);
+    };
+    let mut harness = practice(egui::vec2(390.0, 760.0));
+    harness.get_by_label("Staves").click();
+    harness.run_steps(4);
+    run(&mut harness, "set_track_staves track=1 staves=tab");
+    says(&mut harness, "Tablature", "At least one staff must stay on");
 }

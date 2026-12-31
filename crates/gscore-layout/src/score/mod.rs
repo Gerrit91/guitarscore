@@ -24,7 +24,7 @@ use gscore_model::{Song, StaffIndex, SystemBreak, TrackIndex, TrackView};
 pub use self::draw::name_room;
 use self::draw::{
     Drawn, Group, GroupJoin, System, crowded_notes, draw_barline_links, draw_group, draw_part,
-    draw_system_join,
+    draw_system_join, join_barlines,
 };
 use self::part::Part;
 use self::split::split_system;
@@ -614,6 +614,9 @@ pub(crate) fn layout_with(
             // Where the track being drawn (its first staff) starts in this system, to join and
             // name its staves as a group.
             let mut group_top: Option<f32> = None;
+            // The rows of the track being drawn, and its first drawing.
+            let mut track_rows: Vec<(f32, f32)> = Vec::new();
+            let mut first_op = ops.len();
             // Bar numbers go over the piece's top staff (each page of a split system has them).
             let numbered = range.clone().find(|&part_index| {
                 shown
@@ -679,7 +682,12 @@ pub(crate) fn layout_with(
                     // line around them all, below.
                     join: !grouped.get(part_index).copied().unwrap_or(false),
                 };
+                if group_top.is_none() {
+                    first_op = ops.len();
+                    track_rows.clear();
+                }
                 draw_part(part, &system, drawn, &mut ops);
+                track_rows.extend(part.rows(top, plan.measures.clone()));
                 let tallest = part.staves_height(plan.measures.clone());
                 bottom = top + tallest;
                 group_top.get_or_insert(top);
@@ -691,6 +699,9 @@ pub(crate) fn layout_with(
                     || parts.get(next).is_none_or(|next| next.track != part.track);
                 if !last_of_track {
                     continue;
+                }
+                if several.get(part_index).copied().unwrap_or(false) {
+                    join_barlines(first_op..ops.len(), &track_rows, &mut ops);
                 }
                 let group_top = group_top.take().unwrap_or(top);
                 let (group_top, group_bottom) = draw_group(

@@ -153,6 +153,12 @@ impl GuitarScoreApp {
         {
             return;
         }
+        // Escape gives the note up that is held with the mouse (the page does), not step entry.
+        if let Some(tab) = self.tabs.get(self.active)
+            && (tab.held_note.is_some() || tab.fret_drag.is_some())
+        {
+            ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        }
         // Escape goes back to one cursor.
         if let Some(tab) = self.tabs.get_mut(self.active)
             && tab.document.editor().has_several_cursors()
@@ -802,6 +808,19 @@ impl GuitarScoreApp {
                         let string = gscore_model::StringNumber::new(cursor.string).ok();
                         string.map(|string| (cursor.position(), string))
                     }
+                    // Written or moved on standard notation.
+                    (
+                        Action::Plain(
+                            ActionId::EnterNote
+                            | ActionId::CursorUpString
+                            | ActionId::CursorDownString,
+                        ),
+                        _,
+                    ) => {
+                        let cursor = document.editor().cursor();
+                        let string = gscore_model::StringNumber::new(cursor.string).ok();
+                        string.map(|string| (cursor.position(), string))
+                    }
                     _ => None,
                 };
                 // A note or chord entered in step entry is heard as its whole beat.
@@ -880,8 +899,9 @@ impl GuitarScoreApp {
                 // Up past the top string or down past the bottom one: on to the track
                 // shown above or below, when several are shown.
                 let step = match action {
-                    Action::Plain(ActionId::CursorUpString) => Some(-1),
-                    Action::Plain(ActionId::CursorDownString) => Some(1),
+                    _ if document.editor().on_notation() => None,
+                    Action::Plain(ActionId::CursorUpString | ActionId::CursorLineUp) => Some(-1),
+                    Action::Plain(ActionId::CursorDownString | ActionId::CursorLineDown) => Some(1),
                     _ => None,
                 };
                 if let Some(step) = step {
@@ -922,9 +942,54 @@ impl GuitarScoreApp {
             return;
         };
         let now_ms = ctx.input(|i| (i.time.max(0.0) * 1000.0) as u64);
-        let document = &mut tab.document;
-        let editor = document.editor_mut();
+        let editor = tab.document.editor_mut();
         let entered = catch_unwind(AssertUnwindSafe(|| editor.enter_step(input, chord, now_ms)));
+        self.entered(entered, play, None, ctx);
+    }
+
+    /// Step entry's click on the score: writes the note or fret there (see
+    /// `TabEditor::click_staff`) and lets it be heard; with `fret`, the fret a drag chose.
+    pub(super) fn click_note(
+        &mut self,
+        spot: super::voices::Spot,
+        fret: Option<gscore_model::Fret>,
+        ctx: &egui::Context,
+    ) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let editor = tab.document.editor_mut();
+        let entered = catch_unwind(AssertUnwindSafe(|| match spot.step {
+            Some(step) => editor.click_staff(spot.cursor, step),
+            None => match fret {
+                Some(fret) => editor.write_fret(spot.cursor, fret),
+                None => editor.click_string(spot.cursor),
+            },
+        }));
+        let taken_out = matches!(editor.last_command(), Some(Command::ClearNote { .. }));
+        self.entered(entered, !taken_out, Some(spot.cursor.position()), ctx);
+        // Playback starts from the cursor, as after any click.
+        if let Some(tab) = self.tabs.get(self.active) {
+            let at = tab.document.editor().cursor().position();
+            if let Err(error) = self.playback.jump_to(tab.document.song(), at) {
+                self.notice = Some(error);
+            }
+        }
+    }
+
+    /// What follows step entry's own edits: the layout, playback and, with `play`, the sound
+    /// of the beat entered last, or of `at`.
+    fn entered(
+        &mut self,
+        entered: std::thread::Result<Result<Outcome, gscore_edit::EditError>>,
+        play: bool,
+        at: Option<BeatPosition>,
+        ctx: &egui::Context,
+    ) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let document = &mut tab.document;
         let Ok(entered) = entered else {
             document.snapshot();
             self.notice = Some(
@@ -942,7 +1007,7 @@ impl GuitarScoreApp {
                 let effect = editor
                     .last_command()
                     .map_or(EditEffect::Other, EditEffect::of);
-                let at = editor.stepped_beat();
+                let at = at.or_else(|| editor.stepped_beat());
                 self.sync_grid_selection();
                 self.after_edit(effect, layout);
                 if play && let Some(at) = at {

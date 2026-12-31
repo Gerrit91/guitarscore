@@ -346,11 +346,12 @@ fn odd_options_do_not_panic() {
 }
 
 #[test]
-fn unreadable_notes_show_as_question_marks_instead_of_failing_the_track() {
-    // A negative fret is shown as `?`; a note on a 9th string of a 6-string guitar has no
-    // line and is left out. Both are listed by the model as issues.
-    let song = testing::one_beat_with_raw_notes(&[(1, -7), (2, 5), (9, 3)]).unwrap();
-    assert_eq!(song.issues().len(), 2, "{:?}", song.issues());
+fn notes_below_their_string_show_a_negative_number() {
+    // A note below its open string shows how far below it is, a
+    // damaged one a `?`; a note on a 9th string of a 6-string guitar has no
+    // line and is left out. They are listed by the model as issues.
+    let song = testing::one_beat_with_raw_notes(&[(1, -7), (2, 5), (3, 300), (9, 3)]).unwrap();
+    assert_eq!(song.issues().len(), 3, "{:?}", song.issues());
     let layout = common::layout(&song, 0);
     assert_on_page(&layout, "odd notes");
     let texts: Vec<&str> = layout
@@ -365,7 +366,7 @@ fn unreadable_notes_show_as_question_marks_instead_of_failing_the_track() {
             _ => None,
         })
         .collect();
-    assert_eq!(texts, ["?", "5"]);
+    assert_eq!(texts, ["-7", "5", "?"]);
 }
 
 #[test]

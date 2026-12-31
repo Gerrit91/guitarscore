@@ -76,7 +76,7 @@ There are more than 100 editing commands. Some of them:
 
 | Topic | Commands |
 |---|---|
-| Notes | `set_fret` `clear_note` `set_duration` `set_tie` `set_note_effect` `set_beat_effect` |
+| Notes | `set_fret` `clear_note` `move_note` `set_duration` `set_tie` `set_note_effect` `set_beat_effect` |
 | Bars | `insert_measure` `delete_measure` `move_measures` `set_time_signature` `set_repeat` `set_section` |
 | Tracks | `insert_track` `duplicate_track` `rename_track` `set_track_capo` `set_track_string_pitch` |
 | Sound | `set_track_program` `set_track_volume` `set_track_pan` `set_tempo` |

@@ -37,6 +37,14 @@ impl Alter {
         }
     }
 
+    /// How many semitones the alteration raises its letter; below 0 it lowers it.
+    fn raises(self) -> i32 {
+        match self.semitones() {
+            down @ 6.. => down.saturating_sub(12),
+            up => up,
+        }
+    }
+
     /// The accidental that writes this alteration.
     pub(crate) fn glyph(self) -> Glyph {
         match self {
@@ -147,8 +155,9 @@ pub(crate) fn spell_in_key(midi: u8, key: i8) -> Spelled {
                 .unwrap_or((0, false));
             (letter, if changed { altered } else { Alter::Natural })
         });
-    // MIDI octave -1 starts at 0: octave = midi / 12 - 1.
-    let octave = i32::from(midi / 12).saturating_sub(1);
+    // MIDI octave -1 starts at 0. The octave is the letter's: C flat 4 sounds as B3.
+    let natural = i32::from(midi).saturating_sub(alter.raises());
+    let octave = natural.div_euclid(12).saturating_sub(1);
     let letter = i32::try_from(letter).unwrap_or(0);
     Spelled {
         step: octave.saturating_mul(7).saturating_add(letter),
@@ -196,7 +205,7 @@ impl Clef {
     }
 
     /// The diatonic step on the bottom line: E4 in treble, G2 in bass.
-    fn bottom_line_step(self) -> i32 {
+    pub(crate) fn bottom_line_step(self) -> i32 {
         match self {
             // Drums are not placed by pitch; treble positions are a harmless fallback.
             Clef::Treble | Clef::Percussion => 4 * 7 + 2,
@@ -239,11 +248,7 @@ impl Clef {
     /// Where a note sounding at `midi` is written with `alter` instead of the accidental its
     /// key takes, as [`Self::place`]; `None` where no letter gives it.
     pub(crate) fn place_with(self, midi: u8, alter: Alter, shift: i32) -> Option<(Spelled, i32)> {
-        let raised = match alter.semitones() {
-            down @ 6.. => down.saturating_sub(12),
-            up => up,
-        };
-        let natural = i32::from(moved(midi, shift)).saturating_sub(raised);
+        let natural = i32::from(moved(midi, shift)).saturating_sub(alter.raises());
         let letter = NATURAL_PITCH_CLASSES
             .iter()
             .position(|&class| class == natural.rem_euclid(12))?;
@@ -338,6 +343,15 @@ mod tests {
         assert_eq!(spell_in_key(67, 2), spelled(32, Alter::Natural)); // G4
         // Flat spellings of chromatic notes stay sharps in sharp keys.
         assert_eq!(spell_in_key(70, 2), spelled(33, Alter::Sharp)); // A#4
+    }
+
+    /// B sharp and C flat belong to the octave of their letter, not to that of their sound.
+    #[test]
+    fn a_letter_across_the_octave_keeps_its_own() {
+        assert_eq!(spell_in_key(60, 7), spelled(27, Alter::Sharp)); // B#3 in C# major
+        assert_eq!(spell_in_key(59, -7), spelled(28, Alter::Flat)); // Cb4 in Cb major
+        assert_eq!(spell_in_key(59, -6), spelled(28, Alter::Flat)); // Cb4 in Gb major
+        assert_eq!(spell_in_key(60, -7), spelled(28, Alter::Natural)); // C4
     }
 
     #[test]

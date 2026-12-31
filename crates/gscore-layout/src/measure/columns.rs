@@ -7,7 +7,7 @@ use gscore_model::{
     BeatKind, BeatView, Duration, Hand, MeasureView, NoteKind, NoteView, SlideKind, TimeSignature,
 };
 
-use super::{ColumnData, Item, UNREADABLE};
+use super::{ColumnData, Item};
 use crate::Context;
 use crate::error::LayoutError;
 use crate::glyph::Glyph;
@@ -127,12 +127,9 @@ pub(super) fn column_items(
                 .copied()
                 .unwrap_or_default();
             let holds = held.value;
-            // A fret the model cannot read (it lists those as issues) is shown as `?`, so
-            // one odd note does not hide the whole track.
-            let fret = || {
-                note.fret()
-                    .map_or_else(|_| UNREADABLE.to_owned(), |f| f.get().to_string())
-            };
+            // A note below its open string (a piano's or a voice's) has a negative number, and
+            // one the model cannot read a `?`, so one odd note does not hide the whole track.
+            let fret = || note.fret_text();
             let fret_value = note.fret().ok().map(|f| f.get());
             // Notes on strings the staff does not have are issues too; there is no line to
             // draw them on.

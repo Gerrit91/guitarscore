@@ -23,6 +23,7 @@ use crate::action::{Action, ActionId};
 use crate::cursor::Cursor;
 use crate::editor::EditError;
 use crate::fingering::{FingeringError, Neck, Place, hand_before};
+use crate::staff_line::Settle;
 use crate::tab_editor::{FRET_DIGIT_WINDOW_MS, MAX_TYPED_FRET, Outcome, TabEditor};
 
 mod names;
@@ -121,6 +122,18 @@ impl TabEditor {
             .map(|step| step.at.position())
     }
 
+    /// The note step entry entered last, while it can still be changed.
+    pub(crate) fn stepped_note(&self) -> Option<(gscore_model::BeatPosition, StringNumber)> {
+        let step = self.live_step()?;
+        Some((step.at.position(), step.notes.last()?.string))
+    }
+
+    /// The fret typed last in the beat that is still open.
+    pub(crate) fn open_fret(&self) -> Option<u8> {
+        let open = self.live_step()?.open?;
+        open.digit.map(|digit| digit.value)
+    }
+
     /// When the beat step entry waits on advances by itself (milliseconds on the clock
     /// [`TabEditor::perform`] gets), if one does: the app calls [`TabEditor::tick`] then.
     pub fn step_deadline_ms(&self) -> Option<u64> {
@@ -130,6 +143,7 @@ impl TabEditor {
     /// Advances the beat step entry waits on once its fret's digit window has ended.
     pub fn tick(&mut self, now_ms: u64) -> Outcome {
         if self.close_due(now_ms) {
+            self.settle_line(Settle::Note);
             Outcome::Moved
         } else {
             Outcome::Nothing
@@ -150,6 +164,12 @@ impl TabEditor {
         self.pending = None;
         self.last_command = None;
         self.close_due(now_ms);
+        let entered = self.write_input(input, chord);
+        self.settle_line(Settle::Note);
+        entered
+    }
+
+    fn write_input(&mut self, input: StepInput, chord: bool) -> Result<Outcome, EditError> {
         match input {
             StepInput::Rest => {
                 self.close_step();
@@ -184,7 +204,12 @@ impl TabEditor {
                 ActionId::StepStringDown => self.correct(Correction::String(true))?,
                 ActionId::LeaveStepEntry => self.set_step_entry(false),
                 // Moving between strings keeps a held beat open for its next chord note.
-                ActionId::CursorUpString | ActionId::CursorDownString if self.held() => {
+                ActionId::CursorUpString
+                | ActionId::CursorDownString
+                | ActionId::CursorLineUp
+                | ActionId::CursorLineDown
+                    if self.held() =>
+                {
                     return Ok(Handled::Continue { moved });
                 }
                 id => {
@@ -195,6 +220,8 @@ impl TabEditor {
                             | ActionId::CursorRight
                             | ActionId::CursorUpString
                             | ActionId::CursorDownString
+                            | ActionId::CursorLineUp
+                            | ActionId::CursorLineDown
                             | ActionId::PreviousMeasure
                             | ActionId::NextMeasure
                             | ActionId::CursorHome
@@ -348,10 +375,15 @@ impl TabEditor {
     /// The highest fret two typed digits make on the cursor's staff: its fret count, and
     /// 99 on a drum staff (the number is the sound).
     pub(crate) fn max_typed_fret(&self) -> u8 {
+        self.highest_fret(self.cursor)
+    }
+
+    /// The same on the staff of `at`.
+    pub fn highest_fret(&self, at: Cursor) -> u8 {
         // On a drum staff the "fret" is the drum sound's number, not a place on a neck.
         self.editor
             .song()
-            .staff(self.cursor.track, self.cursor.staff)
+            .staff(at.track, at.staff)
             .filter(|staff| !staff.is_percussion())
             .map_or(MAX_TYPED_FRET, |staff| staff.fret_count())
             .min(MAX_TYPED_FRET)
@@ -412,7 +444,11 @@ impl TabEditor {
     }
 
     /// Enters notes at places: a new beat, or with `chord` added to the beat entered last.
-    fn enter_places(&mut self, places: Vec<Place>, chord: bool) -> Result<Outcome, EditError> {
+    pub(crate) fn enter_places(
+        &mut self,
+        places: Vec<Place>,
+        chord: bool,
+    ) -> Result<Outcome, EditError> {
         if places.is_empty() {
             return Ok(Outcome::Nothing);
         }

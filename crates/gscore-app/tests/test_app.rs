@@ -3331,7 +3331,7 @@ fn a_measure_selection_is_shared_with_the_editor_for_copy_and_paste() {
 }
 
 #[test]
-fn the_view_menu_and_the_row_menu_show_the_track_panel() {
+fn the_view_menu_shows_the_track_panel() {
     let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
     harness.get_by_label("Instrument");
 
@@ -3341,9 +3341,9 @@ fn the_view_menu_and_the_row_menu_show_the_track_panel() {
     harness.run();
     assert!(harness.query_by_label("Instrument").is_none());
 
-    // The row's "Edit track…" opens it again.
-    right_click_track(&mut harness, "Track 1: Steel Guitar");
-    harness.get_by_label("Edit track…").click();
+    harness.get_by_label("View").click();
+    harness.run();
+    harness.get_by_label("Track panel").click();
     harness.run();
     harness.get_by_label("Instrument");
 }
@@ -3737,6 +3737,18 @@ fn click_with(
 fn right_click_track(harness: &mut Harness<'static, GuitarScoreApp>, label: &str) {
     let rect = harness.get_by_label(label).rect();
     right_click_at(harness, rect.left_center() + egui::vec2(60.0, 0.0));
+}
+
+/// The only track cannot be deleted, and the greyed entry says why.
+#[test]
+fn the_only_track_is_kept_and_the_menu_says_why() {
+    let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    right_click_track(&mut harness, "Track 1: Steel Guitar");
+    let delete = harness.get_by_label("Delete track");
+    assert!(delete.accesskit_node().is_disabled());
+    delete.hover();
+    harness.run_steps(40);
+    harness.get_by_label("A song has at least one track");
 }
 
 #[test]

@@ -112,6 +112,11 @@ pub struct Refingering {
 }
 
 impl Refingering {
+    /// The beats that change, with their notes.
+    pub(super) fn into_beats(self) -> Vec<(BeatPosition, Vec<GpNote>)> {
+        self.beats
+    }
+
     /// The notes that change their string: where they are afterwards.
     pub fn moved(&self) -> &[(BeatPosition, StringNumber)] {
         &self.moved
@@ -161,10 +166,10 @@ struct Fingering {
 }
 
 /// What a search is for.
-struct Wish {
-    area: NeckArea,
+pub(super) struct Wish {
+    pub(super) area: NeckArea,
     /// The strings the notes have now say nothing: an import put them anywhere.
-    afresh: bool,
+    pub(super) afresh: bool,
 }
 
 /// The cheapest way to a fingering of a beat.
@@ -236,7 +241,7 @@ impl Song {
         self.replace_notes(found.beats).map(|_| ())
     }
 
-    fn search(&self, notes: &[Place], wish: &Wish) -> Refingering {
+    pub(super) fn search(&self, notes: &[Place], wish: &Wish) -> Refingering {
         let area = &wish.area;
         let mut staves: BTreeMap<_, BTreeMap<BeatPosition, BTreeSet<i8>>> = BTreeMap::new();
         for (at, string) in self.joined_notes(notes) {

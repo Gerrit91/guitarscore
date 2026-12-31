@@ -15,8 +15,8 @@
 mod common;
 
 use gscore_layout::{
-    DrawOp, EmptyStaves, Fonts, Glyph, Layout, LayoutCache, LayoutOptions, Point, layout_track,
-    layout_tracks, name_room,
+    ColorToken, DrawOp, EmptyStaves, Fonts, Glyph, Layout, LayoutCache, LayoutOptions, Point,
+    layout_track, layout_tracks, name_room,
 };
 use gscore_model::{MeasureIndex, Song, TrackIndex, TrackStaves};
 
@@ -184,8 +184,18 @@ fn one_bracket_joins_all_tracks_of_a_system() {
     let piano = gscore_model::testing::song_with_two_staves().unwrap();
     let layout = layout_all(&piano, &LayoutOptions::default());
     let bracket = wings(&layout, Glyph::BracketTop);
-    let brace = wings(&layout, Glyph::Brace);
-    assert_eq!((bracket.len(), brace.len()), (1, 1));
+    // Its two halves meet at the tip.
+    let brace: Vec<Point> = (layout.ops.iter())
+        .filter_map(|op| match op {
+            DrawOp::Slur {
+                to,
+                color: ColorToken::Barline,
+                ..
+            } => Some(*to),
+            _ => None,
+        })
+        .collect();
+    assert_eq!((bracket.len(), brace.len()), (1, 2));
     assert!(
         brace[0].x < bracket[0].x,
         "the brace stands outside: {brace:?} {bracket:?}"
@@ -214,7 +224,7 @@ fn one_bracket_joins_all_tracks_of_a_system() {
 }
 
 /// A left margin of [`name_room`] holds the bracket, a brace and the track names, with
-/// little to spare; a single track needs none.
+/// little to spare; a single track needs room for its brace alone.
 #[test]
 fn the_name_room_holds_all_that_stands_left_of_the_staves() {
     let fonts = Fonts::bundled().unwrap();
@@ -223,7 +233,8 @@ fn the_name_room_holds_all_that_stands_left_of_the_staves() {
         gscore_model::testing::song_with_two_staves().unwrap(),
     ] {
         let tracks = all_tracks(&song);
-        assert_eq!(name_room(&song, &tracks[..1]), 0.0);
+        let braced = song.track(tracks[0]).unwrap().staff_count() > 1;
+        assert_eq!(name_room(&song, &tracks[..1]) > 0.0, braced);
         let room = name_room(&song, &tracks);
         let options = LayoutOptions {
             margin_left: room,

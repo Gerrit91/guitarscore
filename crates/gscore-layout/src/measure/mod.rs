@@ -101,8 +101,6 @@ pub(crate) fn fret_text_width(text: &str, size: f32, ctx: &Context<'_>) -> f32 {
 pub(crate) const TUPLETS_OVER_TAB: f32 = 1.5;
 /// Gap between a rest and its first dot.
 const DOT_GAP: f32 = 0.3;
-/// Shown instead of a fret number the model cannot read.
-const UNREADABLE: &str = "?";
 /// How far measure numbers sit above the staff (to its baseline).
 const MEASURE_NUMBER_RISE: f32 = 0.8;
 /// Half the width of a dead slapped beat's cross.

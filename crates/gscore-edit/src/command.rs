@@ -51,6 +51,15 @@ pub enum Command {
         /// The fret.
         fret: Fret,
     },
+    /// Move the note on one string of a beat to another pitch, with the notes tied to it.
+    MoveNote {
+        /// The beat.
+        at: BeatPosition,
+        /// The string.
+        string: StringNumber,
+        /// How far: 1 to 12 up, or below 0 down.
+        semitones: i32,
+    },
     /// Remove the note on one string of a beat, with the notes tied to it.
     ClearNote {
         /// The beat.
@@ -374,6 +383,13 @@ pub enum Command {
         /// Notation and tab, tab only, or notation only.
         staves: TrackStaves,
     },
+    /// Write the track on a grand staff, or on one staff again.
+    SetGrandStaff {
+        /// The track.
+        track: TrackIndex,
+        /// Whether it is on two staves.
+        on: bool,
+    },
     /// Set the master volume (0-127; 97, Guitar Pro's default, plays every track at its own
     /// volume).
     SetMasterVolume {
@@ -462,6 +478,15 @@ pub enum Command {
         track: TrackIndex,
         /// The number of strings.
         strings: usize,
+    },
+    /// Give the track other strings and another capo; its notes keep their pitch.
+    SetTrackTuning {
+        /// The track.
+        track: TrackIndex,
+        /// The open strings, the lowest first.
+        strings: Vec<Pitch>,
+        /// The capo fret.
+        capo: u8,
     },
     /// Set one string's open pitch.
     SetTrackStringPitch {
@@ -1052,6 +1077,15 @@ impl Command {
             Command::ClearNote { at: p, string } => {
                 format!("{id} {} string={}", at(p), string.get())
             }
+            Command::MoveNote {
+                at: p,
+                string,
+                semitones,
+            } => format!(
+                "{id} {} string={} semitones={semitones}",
+                at(p),
+                string.get()
+            ),
             Command::PasteBeats { at: p, music } => {
                 format!("{id} {} music={}", at(p), music.encoded)
             }
@@ -1285,6 +1319,9 @@ impl Command {
             Command::SetTrackStaves { track, staves } => {
                 format!("{id} track={} staves={}", one(track.get()), staves.id())
             }
+            Command::SetGrandStaff { track, on } => {
+                format!("{id} track={} on={on}", one(track.get()))
+            }
             Command::SetMasterVolume { volume } => format!("{id} volume={volume}"),
             Command::SetMasterPan { pan } => format!("{id} pan={pan}"),
             Command::SetTrackMute { track, mute } => {
@@ -1313,6 +1350,18 @@ impl Command {
             Command::SetConcertTone { on } => format!("{id} on={on}"),
             Command::SetTrackStrings { track, strings } => {
                 format!("{id} track={} strings={strings}", one(track.get()))
+            }
+            Command::SetTrackTuning {
+                track,
+                strings,
+                capo,
+            } => {
+                let strings: Vec<String> = strings.iter().map(ToString::to_string).collect();
+                let strings = strings.join(",");
+                format!(
+                    "{id} track={} strings={strings} capo={capo}",
+                    one(track.get())
+                )
             }
             Command::SetTrackStringPitch {
                 track,
@@ -1821,6 +1870,7 @@ impl Command {
         match self {
             Command::SetFret { at, .. }
             | Command::ClearNote { at, .. }
+            | Command::MoveNote { at, .. }
             | Command::SetDuration { at, .. }
             | Command::InsertBeat { at, .. }
             | Command::PasteBeats { at, .. }
@@ -1847,6 +1897,7 @@ impl Command {
         match self {
             Command::SetFret { .. } => &SET_FRET,
             Command::ClearNote { .. } => &CLEAR_NOTE,
+            Command::MoveNote { .. } => &crate::info::MOVE_NOTE,
             Command::SetDuration { .. } => &SET_DURATION,
             Command::InsertBeat { .. } => &INSERT_BEAT,
             Command::PasteBeats { .. } => &crate::info::PASTE_BEATS,
@@ -1888,6 +1939,7 @@ impl Command {
             Command::SetTrackReverb { .. } => &SET_TRACK_REVERB,
             Command::SetTrackChorus { .. } => &SET_TRACK_CHORUS,
             Command::SetTrackStaves { .. } => &SET_TRACK_STAVES,
+            Command::SetGrandStaff { .. } => &crate::info::SET_GRAND_STAFF,
             Command::SetMasterVolume { .. } => &SET_MASTER_VOLUME,
             Command::SetMasterPan { .. } => &SET_MASTER_PAN,
             Command::SetTrackMute { .. } => &SET_TRACK_MUTE,
@@ -1898,6 +1950,7 @@ impl Command {
             Command::SetTrackWrittenPitch { .. } => &SET_TRACK_WRITTEN_PITCH,
             Command::SetConcertTone { .. } => &SET_CONCERT_TONE,
             Command::SetTrackStrings { .. } => &SET_TRACK_STRINGS,
+            Command::SetTrackTuning { .. } => &crate::info::SET_TRACK_TUNING,
             Command::SetTrackStringPitch { .. } => &SET_TRACK_STRING_PITCH,
             Command::SetTrackTuningName { .. } => &SET_TRACK_TUNING_NAME,
             Command::SetSongText { .. } => &SET_SONG_TEXT,
@@ -2054,6 +2107,7 @@ impl Command {
     pub fn changes_layout(&self) -> bool {
         match self {
             Command::SetTrackStaves { .. }
+            | Command::SetGrandStaff { .. }
             | Command::SetTimeSignature { .. }
             | Command::SetTimeSignatureHere { .. }
             | Command::SetKeySignature { .. }
@@ -2108,6 +2162,7 @@ impl Command {
             | Command::SetSongMedia { .. }
             | Command::SetTrackVolume { .. }
             | Command::SetTrackStaves { .. }
+            | Command::SetGrandStaff { .. }
             | Command::SetMasterVolume { .. }
             | Command::SetMasterPan { .. }
             | Command::SetTrackPan { .. }
@@ -2121,6 +2176,7 @@ impl Command {
             | Command::SetTrackWrittenPitch { .. }
             | Command::SetConcertTone { .. }
             | Command::SetTrackStrings { .. }
+            | Command::SetTrackTuning { .. }
             | Command::SetTrackStringPitch { .. }
             | Command::SetTrackTuningName { .. }
             | Command::SetPageSetup { .. }
@@ -2239,6 +2295,7 @@ impl Command {
             | Command::SetTrackDrums { .. }
             | Command::SetTrackCapo { .. }
             | Command::SetTrackStrings { .. }
+            | Command::SetTrackTuning { .. }
             | Command::SetTrackStringPitch { .. }
             | Command::SetTempo { .. }
             | Command::TransposeSong { .. }
@@ -2259,6 +2316,7 @@ impl Command {
             | Command::SetPalmMutes { .. }
             | Command::SetLetRings { .. }
             | Command::MoveToString { .. }
+            | Command::MoveNote { .. }
             | Command::Refinger { .. }
             | Command::TransposePassage { .. }
             | Command::FixBars { .. }
@@ -2511,6 +2569,8 @@ impl Command {
             Command::PasteNote { at, string, music } => {
                 music.beats.len() == 1 && note_target(song, *at, *string).is_some()
             }
+            // Whether the pitch has a place on the strings only the move itself knows.
+            Command::MoveNote { .. } => self.apply(&mut song.clone()).is_ok(),
             Command::ClearNote { at, string } => note_target(song, *at, *string)
                 .is_some_and(|beat| beat.notes().any(|note| note.string().ok() == Some(*string))),
             Command::SetDuration { at, .. } => song
@@ -2594,6 +2654,8 @@ impl Command {
             | Command::SetTrackReverb { track, .. }
             | Command::SetTrackChorus { track, .. }
             | Command::SetTrackStaves { track, .. }
+            | Command::SetGrandStaff { track, .. }
+            | Command::SetTrackTuning { track, .. }
             | Command::SetTrackMute { track, .. }
             | Command::SetTrackSolo { track, .. }
             | Command::SetTrackDrums { track, .. } => track.get() < song.track_count(),
@@ -3023,6 +3085,11 @@ impl Command {
             Command::Batch { commands } => song.keep_sync_points(|song| batch(commands, song)),
             Command::SetFret { at, string, fret } => song.set_note(*at, *string, *fret),
             // The notes tied to it go too: they only held it.
+            Command::MoveNote {
+                at,
+                string,
+                semitones,
+            } => song.move_note(*at, *string, *semitones),
             Command::ClearNote { at, string } => song.clear_note_and_ties(*at, *string),
             Command::SetDuration { at, duration } => song.set_duration(*at, *duration),
             Command::InsertBeat { at, duration } => song.insert_beat(*at, *duration),
@@ -3208,6 +3275,12 @@ impl Command {
             Command::SetTrackReverb { track, reverb } => song.set_track_reverb(*track, *reverb),
             Command::SetTrackChorus { track, chorus } => song.set_track_chorus(*track, *chorus),
             Command::SetTrackStaves { track, staves } => song.set_track_staves(*track, *staves),
+            Command::SetGrandStaff { track, on } => song.set_grand_staff(*track, *on),
+            Command::SetTrackTuning {
+                track,
+                strings,
+                capo,
+            } => song.set_track_tuning(*track, strings, *capo),
             Command::SetMasterVolume { volume } => song.set_master_volume(*volume),
             Command::SetMasterPan { pan } => song.set_master_pan(*pan),
             Command::SetTrackMute { track, mute } => song.set_track_mute(*track, *mute),
