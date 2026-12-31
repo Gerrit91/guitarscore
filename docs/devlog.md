@@ -13725,3 +13725,14 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
 - `cargo xtask pictures` takes the 24 pictures of the README and the manual (the `pictures` example
   of `gscore-app`). It makes its songs and a recording itself and finds windows, panels and controls
   by name. Only a picture that looks different is written; `--check` lists those.
+
+## 2026-12-31 — Tuning of a grand staff; the title in the practice view
+
+- The tuning window and Track properties changed the first staff only: a guitar's lower tab kept the
+  old strings. A lower staff with the same strings now follows, in every tuning command
+  (`Song::tune_staves`); one with strings of its own, as a keyboard's, keeps them. Strings that the
+  lower staff has notes on cannot be taken away. A merge does the same (`Shared` in
+  `merge/tracks.rs`): one side's new grand staff takes the other side's tuning.
+- On a phone the track's chip covered the title. The page starts lower where it would
+  (`room_under_chip`).
+- The README's pictures of the practice view are in a phone's frame, without the desktop's title bar.

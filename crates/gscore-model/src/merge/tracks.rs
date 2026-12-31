@@ -501,9 +501,59 @@ fn measure_at(track: &gp::Track, staff: usize, measure: usize) -> Option<&gp::Me
     }
 }
 
+/// Which of its tuning's fields a lower staff shares with its track. As when the tuning is
+/// edited, a staff with the track's strings goes with them (a guitar on a grand staff); one with
+/// strings of its own, as a keyboard's, does not.
+#[derive(Clone, Copy)]
+struct Shared {
+    strings: bool,
+    has_tuning: bool,
+    label: bool,
+    capo: bool,
+}
+
+impl Shared {
+    fn of(track: &gp::Track, staff: &gp::Staff) -> Self {
+        let strings = staff.strings == track.strings;
+        Shared {
+            strings,
+            has_tuning: strings && staff.has_tuning == track.has_tuning,
+            label: strings && staff.tuning_label == track.tuning_label,
+            capo: staff.offset == track.offset,
+        }
+    }
+
+    fn and(self, other: Self) -> Self {
+        Shared {
+            strings: self.strings && other.strings,
+            has_tuning: self.has_tuning && other.has_tuning,
+            label: self.label && other.label,
+            capo: self.capo && other.capo,
+        }
+    }
+
+    /// Gives `staff` what it shares with the merged track.
+    fn follow(self, staff: &mut gp::Staff, merged: &gp::Track) {
+        if self.strings {
+            staff.strings.clone_from(&merged.strings);
+        }
+        if self.has_tuning {
+            staff.has_tuning = merged.has_tuning;
+        }
+        if self.label {
+            staff.tuning_label.clone_from(&merged.tuning_label);
+        }
+        if self.capo {
+            staff.offset = merged.offset;
+        }
+    }
+}
+
+/// The lower staves without their bars; `merged` is the track, its own fields merged already.
 fn merged_staves(
     resolver: &mut Resolver<'_>,
     merged_track: usize,
+    merged: &gp::Track,
     base: &gp::Track,
     mine: &gp::Track,
     theirs: &gp::Track,
@@ -517,6 +567,9 @@ fn merged_staves(
             base_meta.iter().zip(&mine_meta).zip(&theirs_meta)
         {
             let mut staff = mine_staff.clone();
+            let shared = Shared::of(base, base_staff)
+                .and(Shared::of(mine, mine_staff))
+                .and(Shared::of(theirs, theirs_staff));
             macro_rules! merge_staff_field {
                 ($field:ident) => {{
                     let value = resolver.pick_described(
@@ -542,10 +595,20 @@ fn merged_staves(
                     staff.$field = value;
                 }};
             }
-            merge_staff_field!(strings);
-            merge_staff_field!(has_tuning);
-            merge_staff_field!(tuning_label);
-            merge_staff_field!(offset);
+            // What goes with the track was decided there.
+            if !shared.strings {
+                merge_staff_field!(strings);
+            }
+            if !shared.has_tuning {
+                merge_staff_field!(has_tuning);
+            }
+            if !shared.label {
+                merge_staff_field!(tuning_label);
+            }
+            if !shared.capo {
+                merge_staff_field!(offset);
+            }
+            shared.follow(&mut staff, merged);
             merge_staff_field!(fret_count);
             merge_staff_field!(kept);
             staff.measures.clear();
@@ -553,13 +616,9 @@ fn merged_staves(
         }
         out
     } else {
-        let chosen = if let Some(choice) = resolver.auto(&base_meta, &mine_meta, &theirs_meta) {
-            match choice {
-                Choice::Mine => mine_meta,
-                Choice::Theirs => theirs_meta,
-            }
-        } else {
-            let choice = resolver.decide(ConflictInfo {
+        let choice = resolver.auto(&base_meta, &mine_meta, &theirs_meta);
+        let choice = choice.unwrap_or_else(|| {
+            resolver.decide(ConflictInfo {
                 kind: ConflictKind::TrackField,
                 location: format!("Track {}: staves", merged_track.saturating_add(1)),
                 detail: format!(
@@ -571,19 +630,16 @@ fn merged_staves(
                 track: Some(merged_track),
                 voice: None,
                 beat: None,
-            });
-            match choice {
-                Choice::Mine => mine_meta,
-                Choice::Theirs => theirs_meta,
-            }
-        };
-        chosen
-            .into_iter()
-            .map(|mut s| {
-                s.measures.clear();
-                s
             })
-            .collect()
+        });
+        let (side, mut chosen) = match choice {
+            Choice::Mine => (mine, mine_meta),
+            Choice::Theirs => (theirs, theirs_meta),
+        };
+        for staff in &mut chosen {
+            Shared::of(side, staff).follow(staff, merged);
+        }
+        chosen
     }
 }
 
@@ -847,7 +903,14 @@ pub(super) fn merge_track(
         // gpif_lyrics follows the lyrics decision (`copy_lyrics`).
         merge_track_attr!(gpif_instrument_set);
         merge_track_attr!(sound_entries);
-        staff_meta = merged_staves(resolver, merged_track, base_track, mine_track, theirs_track);
+        staff_meta = merged_staves(
+            resolver,
+            merged_track,
+            &out,
+            base_track,
+            mine_track,
+            theirs_track,
+        );
         // Channel.
         let base_ch = base_gp
             .channels
