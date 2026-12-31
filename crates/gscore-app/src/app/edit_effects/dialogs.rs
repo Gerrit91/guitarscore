@@ -2,7 +2,9 @@
 //! picking's speed, chosen by clicking engraved signs.
 
 use egui::{Margin, Pos2, RichText, vec2};
-use gscore_model::{Barre, Finger, Hand, Stroke, StrokeDirection, TremoloSpeed, Trill, TrillSpeed};
+use gscore_model::{
+    Barre, Finger, Hand, InstrumentKind, Stroke, StrokeDirection, TremoloSpeed, Trill, TrillSpeed,
+};
 
 use super::super::harmonic_editor::{buttons, keys};
 use super::super::shape_editor::Outcome;
@@ -176,7 +178,7 @@ impl TrillEditor {
 
 /// A fingering window, as Guitar Pro's: small, it stays open while the cursor moves
 /// through the score and always shows the cursor note's finger. A click (or a key: `0`-`4`
-/// and `t`, or `p i m a c`) sets the finger at once; arrows go to the next note.
+/// and `t`, `p i m a c`, or `1`-`5` on a piano) sets the finger at once; arrows go to the next note.
 #[derive(Debug, Clone)]
 pub(super) struct FingerEditor {
     pos: Option<Pos2>,
@@ -210,6 +212,7 @@ impl FingerEditor {
     pub(super) fn show(
         &mut self,
         ctx: &egui::Context,
+        kind: InstrumentKind,
         current: Option<Finger>,
         has_note: bool,
     ) -> FingerOutcome {
@@ -239,10 +242,13 @@ impl FingerEditor {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
-                            // As each hand writes them: 0 1 2 3 4 t, and p i m a c.
-                            let order = match self.hand {
-                                Hand::Left => Finger::ALL.to_vec(),
-                                Hand::Right => vec![
+                            // As each hand writes them: 0 1 2 3 4 t, and p i m a c; 1 to 5
+                            // without strings.
+                            let order = match (kind, self.hand) {
+                                (InstrumentKind::Strings | InstrumentKind::Drums, Hand::Left) => {
+                                    Finger::ALL.to_vec()
+                                }
+                                _ => vec![
                                     Finger::Thumb,
                                     Finger::Index,
                                     Finger::Middle,
@@ -251,15 +257,15 @@ impl FingerEditor {
                                 ],
                             };
                             for finger in order {
-                                let sign = finger.sign(self.hand);
+                                let sign = finger.sign_on(kind, self.hand);
                                 let chosen = current == Some(finger);
-                                let tip = format!("{} (key {sign})", finger_name(finger));
+                                let tip = format!("{} (key {sign})", finger.name());
                                 let response = tiles::large_tile(
                                     ui,
                                     Face::Finger(sign),
                                     chosen,
                                     has_note,
-                                    finger_name(finger),
+                                    finger.name(),
                                     &tip,
                                 );
                                 if response.clicked() {
@@ -298,26 +304,19 @@ impl FingerEditor {
     }
 }
 
-/// The finger a typed `text` chooses for `hand` (`Some(None)`: none), or `None` if the text
+/// The finger a typed `text` chooses for `hand` on an instrument of `kind` (`Some(None)`: none), or `None` if the text
 /// is no finger key.
-pub(in crate::app) fn finger_key(hand: Hand, text: &str) -> Option<Option<Finger>> {
+pub(in crate::app) fn finger_key(
+    hand: Hand,
+    kind: InstrumentKind,
+    text: &str,
+) -> Option<Option<Finger>> {
+    let open = hand == Hand::Left && kind != InstrumentKind::Other;
     Finger::ALL
         .into_iter()
-        .filter(|finger| hand == Hand::Left || *finger != Finger::Open)
-        .find(|finger| finger.sign(hand) == text)
+        .filter(|finger| open || *finger != Finger::Open)
+        .find(|finger| finger.sign_on(kind, hand) == text)
         .map(Some)
-}
-
-/// A finger's name for the dialog.
-fn finger_name(finger: Finger) -> &'static str {
-    match finger {
-        Finger::Open => "Open string",
-        Finger::Thumb => "Thumb",
-        Finger::Index => "Index",
-        Finger::Middle => "Middle",
-        Finger::Ring => "Ring",
-        Finger::Little => "Little",
-    }
 }
 
 /// The open tremolo dialog.

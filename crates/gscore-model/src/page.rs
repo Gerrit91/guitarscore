@@ -40,6 +40,32 @@ pub enum BarNumbers {
     None,
 }
 
+/// Where the score writes the lyrics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LyricPlace {
+    /// Below the staff.
+    #[default]
+    Below,
+    /// Above the staff.
+    Above,
+    /// Nowhere; the song keeps them.
+    Hidden,
+}
+
+impl LyricPlace {
+    /// All of them, Guitar Pro's usual one first.
+    pub const ALL: [LyricPlace; 3] = [LyricPlace::Below, LyricPlace::Above, LyricPlace::Hidden];
+
+    /// The name commands use.
+    pub fn id(self) -> &'static str {
+        match self {
+            LyricPlace::Below => "below",
+            LyricPlace::Above => "above",
+            LyricPlace::Hidden => "hidden",
+        }
+    }
+}
+
 impl BarNumbers {
     /// All of them, in the order Guitar Pro counts them.
     pub const ALL: [BarNumbers; 3] = [BarNumbers::All, BarNumbers::EachLine, BarNumbers::None];
@@ -80,6 +106,8 @@ pub struct PageSetup {
     pub bar_numbers: BarNumbers,
     /// Dynamics (*mf*, *f*, ...) are written. Crescendos stay either way.
     pub dynamics: bool,
+    /// Where the lyrics are written.
+    pub lyrics: LyricPlace,
     /// "sl." is written at legato slides.
     pub slide_text: bool,
     /// Transposing instruments show the notes that sound instead of the ones written for
@@ -199,6 +227,7 @@ impl Default for PageSetup {
             tab_rhythm: false,
             chord_list: false,
             bar_numbers: BarNumbers::All,
+            lyrics: LyricPlace::Below,
             dynamics: true,
             slide_text: true,
             concert_tone: false,

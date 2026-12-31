@@ -7,7 +7,7 @@
 
 use gscore_layout::ascii_tab;
 use gscore_model::{
-    BarNumbers, BeatKind, Duration, Fraction, MeasureIndex, MixTarget, Song, TabRhythm,
+    BarNumbers, BeatKind, Duration, Fraction, LyricPlace, MeasureIndex, MixTarget, Song, TabRhythm,
     TimeSignature, TrackIndex,
 };
 
@@ -340,7 +340,7 @@ fn push_summaries(out: &mut String, song: &Song) {
     out.push_str(&format!("  tracks = {}\n", song.track_count()));
     let page = song.page_setup();
     out.push_str(&format!(
-        "  page = {} x {} mm; margins {}/{}/{}/{} mm; scale {}%; page numbers {}; copyright {}; running header {}{}{}{}{}{}{}{}{}{}{}\n",
+        "  page = {} x {} mm; margins {}/{}/{}/{} mm; scale {}%; page numbers {}; copyright {}; running header {}{}{}{}{}{}{}{}{}{}{}{}\n",
         page.width_mm,
         page.height_mm,
         page.margins.top,
@@ -365,6 +365,11 @@ fn push_summaries(out: &mut String, song: &Song) {
             BarNumbers::All => "",
             BarNumbers::EachLine => "; bar numbers on each line",
             BarNumbers::None => "; no bar numbers",
+        },
+        match page.lyrics {
+            LyricPlace::Below => "",
+            LyricPlace::Above => "; lyrics above the staff",
+            LyricPlace::Hidden => "; no lyrics",
         },
         if page.dynamics { "" } else { "; no dynamics" },
         if page.slide_text { "" } else { "; slides without sl." },

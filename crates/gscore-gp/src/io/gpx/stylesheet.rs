@@ -43,6 +43,10 @@ const FIRST_INDENT: &str = "Global/firstSystemMarginMillimeter";
 const CHORD_LIST: &str = "Global/DrawChords";
 const BAR_NUMBERS: &str = "System/barIndexDrawType";
 const HIDE_DYNAMICS: &str = "StandardNotation/hideDynamics";
+/// The lyrics above the staff, and not shown. Guitar Pro has one choice for them but keeps it
+/// under two names; either one counts.
+const LYRICS_ABOVE: [&str; 2] = ["System/drawLyricsUpside", "Staff/drawLyricsUpside"];
+const HIDE_LYRICS: [&str; 2] = ["System/hideLyrics", "Staff/hideLyrics"];
 /// On writes "sl." at slides.
 const SLIDE_TEXT: &str = "Staff/drawSlOnSlides";
 
@@ -151,6 +155,20 @@ fn flag(sheet: &Stylesheet, name: &str) -> Option<bool> {
     }
 }
 
+/// Where `sheet` has the lyrics, as [`PageSetup::lyric_place`] counts; `None` when it does not
+/// say.
+fn lyric_place(sheet: &Stylesheet) -> Option<i32> {
+    let either = |names: [&str; 2]| {
+        let on = names.into_iter().filter_map(|name| flag(sheet, name));
+        on.reduce(|one, other| one || other)
+    };
+    match (either(HIDE_LYRICS), either(LYRICS_ABOVE)) {
+        (None, None) => None,
+        (Some(true), _) => Some(2),
+        (_, above) => Some(i32::from(above == Some(true))),
+    }
+}
+
 /// Takes the page size, margins, score size and what the header and footer show from
 /// `sheet` into `setup`; values the sheet lacks stay as they are. A landscape page has its
 /// width and height swapped.
@@ -201,6 +219,9 @@ pub(crate) fn apply_page_setup(sheet: &Stylesheet, setup: &mut PageSetup) {
     if let Some(on) = flag(sheet, HIDE_DYNAMICS) {
         setup.hide_dynamics = on;
     }
+    if let Some(place) = lyric_place(sheet) {
+        setup.lyric_place = place;
+    }
     if let Some(on) = flag(sheet, SLIDE_TEXT) {
         setup.hide_slide_text = !on;
     }
@@ -248,6 +269,17 @@ pub(crate) fn store_page_setup(setup: &PageSetup, sheet: &mut Stylesheet) {
     }
     if setup.hide_dynamics || sheet.get(HIDE_DYNAMICS).is_some() {
         sheet.set(HIDE_DYNAMICS, StyleValue::Bool(setup.hide_dynamics));
+    }
+    // An unchanged choice leaves the file's own switches as they are.
+    if lyric_place(sheet).unwrap_or(0) != setup.lyric_place {
+        for name in HIDE_LYRICS {
+            sheet.set(name, StyleValue::Bool(setup.lyric_place == 2));
+        }
+        if setup.lyric_place != 2 {
+            for name in LYRICS_ABOVE {
+                sheet.set(name, StyleValue::Bool(setup.lyric_place == 1));
+            }
+        }
     }
     if setup.hide_slide_text || sheet.get(SLIDE_TEXT).is_some() {
         sheet.set(SLIDE_TEXT, StyleValue::Bool(!setup.hide_slide_text));
@@ -373,6 +405,41 @@ mod tests {
         store_page_setup(&setup, &mut stored);
         apply_page_setup(&stored, &mut back);
         assert!(back.same_layout(&setup), "switched back: {back:?}");
+    }
+
+    #[test]
+    fn the_lyrics_place_goes_both_ways_and_either_switch_counts() {
+        let read = |sheet: &Stylesheet| {
+            let mut setup = PageSetup::default();
+            apply_page_setup(sheet, &mut setup);
+            setup.lyric_place
+        };
+        let mut stored = sheet();
+        assert_eq!(read(&stored), 0);
+        for place in [1, 2, 1, 0, 2, 0] {
+            let mut setup = PageSetup::default();
+            apply_page_setup(&stored, &mut setup);
+            setup.lyric_place = place;
+            store_page_setup(&setup, &mut stored);
+            assert_eq!(read(&stored), place);
+            for (name, on) in [("hideLyrics", 2), ("drawLyricsUpside", 1)] {
+                for group in ["System", "Staff"] {
+                    let own = flag(&stored, &format!("{group}/{name}"));
+                    // Hidden lyrics keep the place they had.
+                    if place != 2 || on == 2 {
+                        assert_eq!(own, Some(place == on), "{group}/{name}, {place}");
+                    }
+                }
+            }
+        }
+        // Set under one name only: read, and left as it is.
+        let mut one = sheet();
+        one.set("Staff/hideLyrics", StyleValue::Bool(true));
+        assert_eq!(read(&one), 2);
+        let mut setup = PageSetup::default();
+        apply_page_setup(&one, &mut setup);
+        store_page_setup(&setup, &mut one);
+        assert_eq!(one.get("System/hideLyrics"), None);
     }
 
     #[test]

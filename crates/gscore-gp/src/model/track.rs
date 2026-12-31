@@ -261,6 +261,34 @@ pub struct StaffMut<'a> {
     pub measures: &'a mut Vec<Measure>,
 }
 
+/// GuitarScore addition: whether a GP7 instrument type is a string instrument written as
+/// tablature.
+pub fn is_string_instrument_type(type_id: &str) -> bool {
+    const LAST_WORDS: &[&str] = &["guitar", "bass", "banjo", "ukulele", "mandolin"];
+    // The instrument is the last camelCase word: `electricBass` is a bass, but `bassClarinet`
+    // is a clarinet.
+    let start = type_id.rfind(char::is_uppercase).unwrap_or(0);
+    let last = type_id.get(start..).unwrap_or(type_id).to_lowercase();
+    LAST_WORDS.contains(&last.as_str())
+}
+
+/// GuitarScore addition: the name Guitar Pro gives an instrument type (`electricBass`: Electric
+/// Bass).
+pub fn instrument_type_name(type_id: &str) -> String {
+    let mut name = String::new();
+    for (index, character) in type_id.chars().enumerate() {
+        if index == 0 {
+            name.extend(character.to_uppercase());
+        } else {
+            if character.is_uppercase() {
+                name.push(' ');
+            }
+            name.push(character);
+        }
+    }
+    name
+}
+
 impl Track {
     /// GuitarScore addition: whether the points of `target` change the sound. Guitar Pro can
     /// switch a strip's automation off; the mixer's value holds then.
@@ -331,19 +359,13 @@ impl Track {
     /// GuitarScore addition: whether the track is a string instrument written as tablature
     /// (guitar, bass, banjo, ukulele, mandolin), by its GP7 instrument type.
     pub fn is_string_instrument(&self) -> bool {
-        const LAST_WORDS: &[&str] = &["guitar", "bass", "banjo", "ukulele", "mandolin"];
         if self.percussion_track {
             return false;
         }
         // GP3-GP5 store no instrument type; their other tracks are tab tracks.
-        let Some(type_id) = self.instrument_type.as_deref() else {
-            return true;
-        };
-        // The instrument is the last camelCase word: `electricBass` is a bass, but
-        // `bassClarinet` is a clarinet.
-        let start = type_id.rfind(char::is_uppercase).unwrap_or(0);
-        let last = type_id.get(start..).unwrap_or(type_id).to_lowercase();
-        LAST_WORDS.contains(&last.as_str())
+        self.instrument_type
+            .as_deref()
+            .is_none_or(is_string_instrument_type)
     }
 
     /// GuitarScore addition: every staff with its strings and capo, the first staff's

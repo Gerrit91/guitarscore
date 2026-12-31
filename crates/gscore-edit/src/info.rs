@@ -590,6 +590,23 @@ pub(crate) const SET_TRACK_SYMBOL: CommandInfo = CommandInfo {
     params: &[TRACK, SYMBOL],
 };
 
+pub(crate) const SET_TRACK_INSTRUMENT: CommandInfo = CommandInfo {
+    id: "set_track_instrument",
+    aliases: &[],
+    label: "Set the instrument",
+    help: "Sets which instrument the track is, as Guitar Pro stores it. Guitars and basses have \
+           strings and a tuning, a piano or a trumpet only notes. Its sound does not change.",
+    params: &[
+        TRACK,
+        ParamInfo {
+            name: "instrument",
+            required: true,
+            default: None,
+            help: "An instrument symbol, as for set_track_symbol",
+        },
+    ],
+};
+
 const SOUND_STATE: ParamInfo = ParamInfo {
     name: "state",
     required: true,
@@ -1144,6 +1161,11 @@ const PAGE_PARAMS: &[ParamInfo] = &[
         "bar_numbers",
         "all",
         "The bars with a number: all, line (the first of each line) or none",
+    ),
+    page_mm(
+        "lyrics",
+        "below",
+        "Where the lyrics are: below or above the staff, or hidden",
     ),
     page_mm("dynamics", "true", "Dynamics in the score: true or false"),
     page_mm(
@@ -2360,6 +2382,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_TRACK_SHORT_NAME,
     SET_TRACK_COLOR,
     SET_TRACK_SYMBOL,
+    SET_TRACK_INSTRUMENT,
     SET_TRACK_SOUND,
     ADD_TRACK_SOUND,
     RENAME_TRACK_SOUND,

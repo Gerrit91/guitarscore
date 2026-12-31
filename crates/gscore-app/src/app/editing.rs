@@ -31,7 +31,8 @@ pub(super) enum EditEffect {
     /// The linked recording or video, or its sync points, changed: playback is retimed in
     /// place (see `sync_song_media`), without a stop.
     MediaState,
-    /// Tracks were added, removed, duplicated or moved: per-track layouts are stale.
+    /// Tracks were added, removed, duplicated or moved: per-track layouts are stale, and
+    /// playback goes on at its place.
     Tracks,
     /// Anything else: measure stamps invalidate the layouts; playback stops.
     Other,
@@ -110,8 +111,11 @@ impl EditEffect {
             EditEffect::SoundState => Ok(()),
             // So is the linked media: `sync_song_sound` hands its points over.
             EditEffect::MediaState => Ok(()),
+            // The bars stay: it plays on once the tracks' sounds are handed over as well
+            // (`after_edit`).
+            EditEffect::Tracks => playback.hold(),
             // Anything else changes the score: stop and rebuild on the next play.
-            EditEffect::Tracks | EditEffect::Other => {
+            EditEffect::Other => {
                 playback.song_changed();
                 Ok(())
             }
@@ -275,7 +279,11 @@ impl GuitarScoreApp {
             .tabs
             .get(self.active)
             .filter(|_| !in_settings)
-            .and_then(|tab| tab.edit_palette.finger_hand());
+            .and_then(|tab| {
+                let editor = tab.document.editor();
+                let track = tab.document.song().track(editor.cursor().track)?;
+                Some((tab.edit_palette.finger_hand()?, track.instrument_kind()))
+            });
         // In step entry its own keys come first (letters are notes then).
         let step_entry = self
             .tabs
@@ -308,9 +316,9 @@ impl GuitarScoreApp {
                 kept.push(event.clone());
                 continue;
             }
-            if let Some(hand) = finger_hand {
+            if let Some((hand, kind)) = finger_hand {
                 let chosen = match event {
-                    egui::Event::Text(text) => super::edit_effects::finger_key(hand, text),
+                    egui::Event::Text(text) => super::edit_effects::finger_key(hand, kind, text),
                     egui::Event::Key {
                         key: egui::Key::Backspace | egui::Key::Delete,
                         pressed: true,
@@ -327,7 +335,7 @@ impl GuitarScoreApp {
                 if let egui::Event::Key { key, modifiers, .. } = event
                     && !modifiers.command
                     && !modifiers.alt
-                    && key_types_finger(hand, *key)
+                    && key_types_finger(hand, kind, *key)
                 {
                     continue;
                 }
@@ -1254,6 +1262,14 @@ impl GuitarScoreApp {
         // Undoing an edit can change the song's own sound too, so take it from the
         // document after every edit; the player ignores what did not change.
         self.sync_song_sound();
+        if matches!(effect, EditEffect::Tracks) {
+            self.sync_one_voice();
+            if let Some(tab) = self.tabs.get(self.active)
+                && let Err(error) = self.playback.play_on(tab.document.song())
+            {
+                self.notice = Some(error);
+            }
+        }
         self.sync_history_stamps();
     }
 
@@ -2111,9 +2127,13 @@ fn copies_text(event: &egui::Event) -> bool {
 }
 
 /// Whether `key` types one of `hand`'s finger characters (its key event is then no command).
-fn key_types_finger(hand: gscore_model::Hand, key: egui::Key) -> bool {
+fn key_types_finger(
+    hand: gscore_model::Hand,
+    kind: gscore_model::InstrumentKind,
+    key: egui::Key,
+) -> bool {
     let name = key.name().to_lowercase();
-    super::edit_effects::finger_key(hand, &name).is_some()
+    super::edit_effects::finger_key(hand, kind, &name).is_some()
         || matches!(key, egui::Key::Backspace | egui::Key::Delete)
 }
 

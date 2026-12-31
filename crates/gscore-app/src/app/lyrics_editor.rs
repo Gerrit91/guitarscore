@@ -24,6 +24,8 @@ pub(super) struct LyricsEditor {
     /// The track whose lyrics are edited (every track has its own), and its name.
     pub(super) track: gscore_model::TrackIndex,
     pub(super) track_name: String,
+    /// The page layout hides the lyrics: what is typed is not seen.
+    pub(super) hidden: bool,
 }
 
 impl LyricsEditor {
@@ -45,6 +47,7 @@ impl LyricsEditor {
             undo_start: None,
             track: gscore_model::TrackIndex::new(0),
             track_name: String::new(),
+            hidden: false,
         }
     }
 
@@ -176,6 +179,11 @@ impl LyricsEditor {
                             )
                             .weak(),
                         );
+                        if self.hidden {
+                            ui.label(
+                                "The page layout hides the lyrics: choose Below or Above there.",
+                            );
+                        }
                         ui.add_space(2.0);
                         let response = ui.add(
                             egui::TextEdit::multiline(&mut self.text)

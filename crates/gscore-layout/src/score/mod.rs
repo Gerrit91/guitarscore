@@ -469,6 +469,7 @@ pub(crate) fn layout_with(
                         plan.stretch,
                         &part.ctx,
                     ))
+                    .with_lyrics(part.lyric_lines_above(plan.measures.clone()))
                     // Above the notes that reach over the staff (high notes, their ledger
                     // lines and stems), not through them.
                     .lifted(

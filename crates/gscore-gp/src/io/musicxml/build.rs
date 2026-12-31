@@ -238,6 +238,8 @@ struct Strings<'a> {
     written: bool,
     /// The semitones from the written pitch to the one that is placed.
     shift: i16,
+    /// Whether it is a staff below the first.
+    lower: bool,
 }
 
 /// What a string played last.
@@ -422,6 +424,16 @@ fn finished(
     if strings.placement == Placement::Drums {
         return note;
     }
+    if strings.placement == Placement::Pitched {
+        // The right hand, unless it is on a lower staff.
+        note.effect.left_hand_finger = Fingering::Open;
+        let hand = if strings.lower {
+            &mut note.effect.left_hand_finger
+        } else {
+            &mut note.effect.right_hand_finger
+        };
+        *hand = read.finger.clone().unwrap_or(Fingering::Open);
+    }
     note.effect.bend = read.bend.bend(bent);
     if read.trill {
         note.effect.trill = Some(TrillEffect {
@@ -554,8 +566,13 @@ fn staves(part: &Part, plan: &Plan, bars: &[Bar], misfits: &mut MidiFit) -> Made
         tuning: &raised,
         written: plan.fixed,
         shift,
+        lower: false,
     };
-    let voices = part.staves.iter().map(|staff| {
+    let voices = part.staves.iter().enumerate().map(|(index, staff)| {
+        let strings = Strings {
+            lower: index > 0,
+            ..strings
+        };
         let mut voices = voices(staff, bars, misfits);
         for bars in &mut voices {
             for (slots, own) in bars.iter_mut().zip(&staff.bars) {

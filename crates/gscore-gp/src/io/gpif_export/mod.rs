@@ -271,14 +271,14 @@ impl WriteGpifInGpifStringOrder for Song {
             }
             // GuitarScore addition: Guitar Pro's per-track playback settings (its icon,
             // palm-mute strength, playing style, ...), kept exactly as the file had them.
-            let stringed = track.has_tuning && !track.percussion_track;
+            let stringed = track.has_tuning && track.is_string_instrument();
             if !track.gpif_playback.is_empty() {
                 let mut use_one = track
                     .gpif_playback
                     .iter()
                     .any(|element| element.contains("UseOneChannelPerString"));
                 for element in &track.gpif_playback {
-                    // Guitar Pro writes this before the icon for every stringed track;
+                    // Guitar Pro writes this before the icon for every guitar and bass;
                     // older GuitarScore saves lack it, and its RSE guitar wants per-string
                     // channels.
                     if stringed && !use_one && element.trim_start().starts_with("<IconId") {
@@ -760,8 +760,8 @@ impl WriteGpifInGpifStringOrder for Song {
                     } {
                         _ if track.percussion_track => "Neutral",
                         MeasureClef::Bass => "F4",
-                        MeasureClef::Alto => "C4",
-                        MeasureClef::Tenor => "C3",
+                        MeasureClef::Alto => "C3",
+                        MeasureClef::Tenor => "C4",
                         MeasureClef::Treble => "G2",
                     };
                     bars.push(BarXml {

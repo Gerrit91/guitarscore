@@ -15,6 +15,8 @@ pub(super) struct ReadNote {
     /// How far each step of its bend goes, and whether it starts bent.
     pub(super) bend: Steps,
     pub(super) trill: bool,
+    /// Its finger where fingers are numbered from the thumb (1 to 5), as on a piano.
+    pub(super) finger: Option<Fingering>,
     /// How it is spelled.
     pub(super) spelled: Option<SpelledPitch>,
     /// What it does; the string and the fret are not set.
@@ -178,7 +180,10 @@ fn technical(note: &Element, read: &mut ReadNote, beat: &mut ReadBeat, own: bool
                     ..HarmonicEffect::default()
                 });
             }
-            "fingering" => effect.left_hand_finger = finger(text),
+            "fingering" => {
+                effect.left_hand_finger = finger(text);
+                read.finger = from_thumb(text);
+            }
             "pluck" => effect.right_hand_finger = finger(text),
             "down-bow" => beat.beat.effect.pick_stroke = BeatStrokeDirection::Down,
             "up-bow" => beat.beat.effect.pick_stroke = BeatStrokeDirection::Up,
@@ -230,6 +235,18 @@ fn other_technical(text: &str, effect: &mut NoteEffect, beat: &mut BeatEffects) 
         kind: harmonic,
         ..HarmonicEffect::default()
     });
+}
+
+/// A finger as pianists number them.
+fn from_thumb(text: &str) -> Option<Fingering> {
+    match text {
+        "1" => Some(Fingering::Thumb),
+        "2" => Some(Fingering::Index),
+        "3" => Some(Fingering::Middle),
+        "4" => Some(Fingering::Annular),
+        "5" => Some(Fingering::Little),
+        _ => None,
+    }
 }
 
 fn finger(text: &str) -> Fingering {

@@ -304,7 +304,7 @@ fn default_set(track: &Track, kind: &str) -> String {
     let name = track
         .instrument_name
         .clone()
-        .unwrap_or_else(|| default_name(kind));
+        .unwrap_or_else(|| crate::model::track::instrument_type_name(kind));
     format!(
         "<InstrumentSet><Name>{}</Name><Type>{}</Type><LineCount>5</LineCount><Elements>\
          <Element><Name>Pitched</Name><Type>pitched</Type><SoundbankName /><Articulations>\
@@ -316,22 +316,6 @@ fn default_set(track: &Track, kind: &str) -> String {
         super::escape_xml(&name),
         super::escape_xml(kind)
     )
-}
-
-/// The name Guitar Pro gives an instrument type (`electricBass`: Electric Bass).
-fn default_name(kind: &str) -> String {
-    let mut name = String::new();
-    for (index, character) in kind.chars().enumerate() {
-        if index == 0 {
-            name.extend(character.to_uppercase());
-        } else {
-            if character.is_uppercase() {
-                name.push(' ');
-            }
-            name.push(character);
-        }
-    }
-    name
 }
 
 /// The articulations of an instrument set, in order.

@@ -42,6 +42,15 @@ the check and the write remains possible.
 Actions with options use their existing dialogs. Inline bar counts, stroke
 patterns and translated aliases from GP8 are still missing.
 
+**Instrument types (2026-12-31).** New tracks and Track properties store Guitar Pro's
+instrument type. Guitar Pro has fewer types than sounds (a music box is a vibraphone there),
+and those no test file has are not checked in Guitar Pro 7. Tracks made before that, and GP3-5
+tracks with a piano's sound, stay string instruments until an instrument is chosen.
+
+**Bends in MIDI files (2026-12-31).** A random session (`test_midi_sessions.rs`) found a note
+of a MIDI export that is still bent when read again: a tie, a slide into the note and a
+passage transposed by three semitones, in `advanced_ornaments.gp`.
+
 **Instrument symbols (2026-12-31).** For a track without a stored symbol, the app uses
 the sound and string count. Those cannot distinguish a six-string baritone guitar
 from a clean guitar with the same program. New Track saves the chosen symbol in GP7.
@@ -228,10 +237,10 @@ export says so).
    Positions, the cursor (Up/Down cross from one staff to the next), clicks, undo, the
    recovery journal (`staff=`), copy/paste and issues all address a staff. Still open: the
    tuning dialog edits the first staff only (the panel lists every staff's tuning);
-   MusicXML with second staves; `gscore-cli dump` and the lyrics editor show the first
-   staff only. A track is put on a grand staff and back since 2026-12-31. GP3-5 exports leave further staves out and say so.
+   `gscore-cli dump` shows the first staff only. A track is put on a grand staff and back since 2026-12-31. GP3-5 exports leave further staves out and say so.
 6. **Lyrics and fingerings** can be shown and edited: five lyric lines under the tab, per
-   syllable on the beats, and left/right-hand fingerings in the notation. Chord diagrams
+   syllable on the beats, below or above the staff, and left/right-hand fingerings in the
+   notation (1 to 5 without strings). Chord diagrams
    can be created, shown in the score, edited and removed. Still open: lyric editing is
    per line for the whole song (not per syllable), and a chord diagram has no drag-and-drop
    grid yet (the dialog sets each string).

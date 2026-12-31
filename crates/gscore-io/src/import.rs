@@ -159,6 +159,12 @@ mod tests {
         let track = song.track(gscore_model::TrackIndex::new(0)).unwrap();
         assert_eq!(track.instrument_kind(), gscore_model::InstrumentKind::Other);
         assert!(!track.staves().flags().1, "no tablature staff for a piano");
+        // Guitar Pro is told that it is a piano.
+        let file = crate::export_to_bytes(song, FileFormat::Gp).expect("saved");
+        let mut read = GpSong::default();
+        read.read_gp(&file).expect("read again");
+        let kind = read.tracks[0].instrument_type.as_deref();
+        assert_eq!(kind, Some("acousticPiano"));
         let note = song
             .beat(BeatPosition {
                 staff: StaffIndex::new(0),

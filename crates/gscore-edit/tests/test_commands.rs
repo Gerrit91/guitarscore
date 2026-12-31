@@ -496,6 +496,10 @@ fn every_track_command_edits_and_undoes() {
             track: TrackIndex::new(0),
             symbol: gscore_model::InstrumentSymbol::Banjo,
         },
+        Command::SetTrackInstrument {
+            track: TrackIndex::new(0),
+            instrument: gscore_model::InstrumentSymbol::Piano,
+        },
         Command::SetTrackVolume {
             track: TrackIndex::new(0),
             volume: 30,

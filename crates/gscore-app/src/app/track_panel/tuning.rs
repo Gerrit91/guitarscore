@@ -612,7 +612,7 @@ pub(super) fn button(ui: &mut egui::Ui, snapshot: &TrackPanel, open: &mut bool) 
     let name = snapshot
         .tuning_name
         .clone()
-        .unwrap_or_else(|| "Set a tuning…".to_owned());
+        .unwrap_or_else(|| "none".to_owned());
     let response = ui.add_enabled(
         enabled,
         egui::Button::new(format!("Tuning: {name}…")).min_size(vec2(ui.available_width(), 24.0)),

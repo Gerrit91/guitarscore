@@ -4176,6 +4176,91 @@ fn an_exotic_instrument_is_chosen_and_found_again() {
     harness.snapshot("track_properties_exotic");
 }
 
+/// A piano has no strings, tuning, capo and, until it exists, no tablature.
+#[test]
+fn a_new_piano_has_no_strings_and_can_show_a_tablature_later() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    harness.state_mut().open_new_track();
+    harness.run();
+    let off = |harness: &Harness<'static, GuitarScoreApp>, name: &str| {
+        harness.get_by_label(name).accesskit_node().is_disabled()
+    };
+    let strings = ["More strings", "Tuning of the track", "Capo"];
+    for name in strings {
+        assert!(!off(&harness, name), "{name}");
+    }
+    choose_instrument(&mut harness, "Keyboards", "Piano");
+    for name in strings {
+        assert!(off(&harness, name), "{name}");
+    }
+    assert!(off(&harness, "Tablature of the new track"));
+    harness.get_by_label("Create track").click();
+    harness.run();
+    let track = TrackIndex::new(1);
+    let own = song(&harness);
+    let view = own.track(track).unwrap();
+    assert_eq!(view.instrument_kind(), gscore_model::InstrumentKind::Other);
+    assert_eq!(view.staff_count(), 2);
+
+    open_properties(&mut harness);
+    assert!(off(&harness, "Capo"));
+    harness.get_by_label("Tablature in the properties").click();
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    let own = song(&harness);
+    assert!(own.track(track).unwrap().staves().tablature());
+}
+
+/// A guitar with a capo keeps its pitches as a piano, and as a guitar again.
+#[test]
+fn a_guitar_becomes_a_piano_and_a_guitar_again() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    // On a grand staff the lower notes are on the lower staff.
+    let all = |harness: &Harness<'static, GuitarScoreApp>| {
+        let own = song(harness);
+        let track = own.track(TrackIndex::new(0)).unwrap();
+        let mut found = Vec::new();
+        for staff in track.all_staves().map(|staff| staff.view()) {
+            let voices = staff.measures().flat_map(|bar| bar.voices());
+            let notes = voices.flat_map(|voice| voice.beats().flat_map(|beat| beat.notes()));
+            found.extend(notes.map(|note| staff.written_pitch(&note).unwrap().get()));
+        }
+        found.sort_unstable();
+        found
+    };
+    let before = all(&harness);
+    let kind = |harness: &Harness<'static, GuitarScoreApp>| {
+        let own = song(harness);
+        let track = own.track(TrackIndex::new(0)).unwrap();
+        (track.instrument_kind(), track.capo().unwrap())
+    };
+    for (group, name, now) in [
+        ("Keyboards", "Piano", gscore_model::InstrumentKind::Other),
+        ("Woodwinds", "Bassoon", gscore_model::InstrumentKind::Other),
+        ("Woodwinds", "Alto sax", gscore_model::InstrumentKind::Other),
+        (
+            "Acoustic guitar",
+            "Steel guitar",
+            gscore_model::InstrumentKind::Strings,
+        ),
+    ] {
+        open_properties(&mut harness);
+        choose_instrument(&mut harness, group, name);
+        harness.get_by_label("OK").click();
+        harness.run();
+        assert_eq!(kind(&harness), (now, 0), "{name}");
+        assert_eq!(all(&harness), before, "{name}");
+        if name == "Bassoon" {
+            let own = song(&harness);
+            let track = own.track(TrackIndex::new(0)).unwrap();
+            let bass =
+                |bar: gscore_model::MeasureView<'_>| bar.clef() == Some(gscore_model::Clef::Bass);
+            assert!(track.measures().all(bass), "every bar is in bass clef");
+        }
+    }
+}
+
 /// Opens the properties of the first track.
 fn open_properties(harness: &mut Harness<'static, GuitarScoreApp>) {
     harness.get_by_label("Track properties").click();

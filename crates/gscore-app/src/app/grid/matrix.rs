@@ -167,6 +167,11 @@ pub(super) fn ruler(
         }
     }
     let band = Rect::from_min_max(pos2(rect.left(), rect.top() + NUMBERS_HEIGHT), rect.max);
+    // One pixel between the numbers and the sections, whatever the display's scale.
+    let pixel = ui.ctx().pixels_per_point().recip();
+    let line = Rect::from_min_size(band.left_top(), vec2(band.width(), pixel));
+    let ink = visuals.weak_text_color().gamma_multiply(0.35);
+    painter.rect_filled(line, 0.0, ink);
     sections(ui, &painter, &response, band, left, grid, view, actions);
     // A click on the measure numbers (or a bar before the first section) puts the cursor on
     // the bar (in the cursor's track); shift-click selects whole bars across every track,

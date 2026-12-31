@@ -5,11 +5,12 @@
 use std::sync::Arc;
 
 use gscore_model::{
-    ArrangedSection, LyricSyllable, Song, StaffIndex, TabRhythm, TrackIndex, TrackView, VoiceIndex,
+    ArrangedSection, LyricPlace, LyricSyllable, Song, StaffIndex, TabRhythm, TrackIndex, TrackView,
+    VoiceIndex,
 };
 
 use super::NAME_SIZE;
-use crate::marks::MeasureMarks;
+use crate::marks::{LYRIC_LINE, MeasureMarks};
 use crate::measure::MeasureLayout;
 use crate::notation::{self, Clef, Notation};
 use crate::staff::Staff;
@@ -46,7 +47,6 @@ const VIBRATO_CLEARANCE: f32 = 0.5;
 /// Lyrics: the gap between the ink above and the first line's text, the distance between
 /// two lines, and how far below its line's top a syllable's baseline is.
 const LYRIC_GAP: f32 = 0.4;
-const LYRIC_LINE: f32 = 1.45;
 const LYRIC_BASELINE: f32 = 1.1;
 /// Between the lyrics and the tab below them (room for the tab's high fret numbers).
 const LYRICS_ABOVE_TAB: f32 = 1.2;
@@ -108,7 +108,7 @@ impl<'a> Part<'a> {
         let mut measures = Vec::with_capacity(view.measures().len());
         // Lyrics belong to the track: they are written under its first staff only.
         let mut lyrics: Vec<Vec<LyricSyllable>> = vec![Vec::new(); view.measures().len()];
-        if staff.get() == 0 {
+        if staff.get() == 0 && options.lyrics != LyricPlace::Hidden {
             for syllable in song.lyric_syllables(track) {
                 if let Some(slot) = lyrics.get_mut(syllable.measure.get()) {
                     slot.push(syllable);
@@ -402,8 +402,31 @@ impl<'a> Part<'a> {
             .fold(0.0, f32::max)
     }
 
-    /// The number of lyric lines in `measures` (up to the last one used).
+    /// Whether the lyrics go above the staves.
+    pub(super) fn lyrics_above(&self) -> bool {
+        self.ctx.options.lyrics == LyricPlace::Above
+    }
+
+    /// The number of lyric lines above the staves in `measures`.
+    pub(super) fn lyric_lines_above(&self, measures: std::ops::Range<usize>) -> usize {
+        if self.lyrics_above() {
+            self.all_lyric_lines(measures)
+        } else {
+            0
+        }
+    }
+
+    /// The number of lyric lines below or between the staves in `measures`.
     fn lyric_lines(&self, measures: std::ops::Range<usize>) -> usize {
+        if self.lyrics_above() {
+            0
+        } else {
+            self.all_lyric_lines(measures)
+        }
+    }
+
+    /// The number of lyric lines in `measures` (up to the last one used).
+    fn all_lyric_lines(&self, measures: std::ops::Range<usize>) -> usize {
         self.lyrics
             .get(measures)
             .unwrap_or_default()

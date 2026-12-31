@@ -185,6 +185,12 @@ pub(crate) enum Icon {
     Choose,
     /// Swap two sides (an arrow right over an arrow left).
     Swap,
+    /// The letter A: where a track switches its sounds (the grid's header).
+    SoundSwitches,
+    /// Scroll to the section before (two triangles, as tall as the header's other icons).
+    PreviousSection,
+    /// Scroll to the next section.
+    NextSection,
     /// Every track together (three stacked track rows, each with its colour square).
     Band,
 }
@@ -726,12 +732,12 @@ fn sized_toggle(
     response.on_hover_text(tip)
 }
 
-/// Draws `icon` inside `rect` in `color`.
 /// YouTube's red, for [`Icon::YouTube`].
+const YOUTUBE_RED: Color32 = Color32::from_rgb(0xFF, 0x00, 0x00);
 /// The icon of something linked that is there.
 const FOUND_GREEN: Color32 = Color32::from_rgb(0x54, 0xC9, 0x8A);
-const YOUTUBE_RED: Color32 = Color32::from_rgb(0xFF, 0x00, 0x00);
 
+/// Draws `icon` inside `rect` in `color`.
 pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
     let stroke = Stroke::new(1.5, color);
     let center = rect.center();
@@ -739,6 +745,11 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
     // At normal toolbar scale a 16 px mask lands on whole pixels instead of
     // straddling two pixels with every key and string.
     let glyph = |name, parts| vector_icon::paint(painter, rect.expand(0.5), name, parts, color);
+    // Icons wider than tall: 20 pixels for the others' 16, and as tall as those.
+    let wide = |name, parts, ink| {
+        let more = 0.5 + (size + 1.0) * 0.125;
+        vector_icon::paint(painter, rect.expand(more), name, parts, ink);
+    };
     match icon {
         Icon::Play => {
             let half = size * 0.45;
@@ -1052,28 +1063,7 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
             painter.line_segment([center, center + vec2(0.0, -size * 0.24)], stroke);
             painter.line_segment([center, center + vec2(size * 0.18, size * 0.1)], stroke);
         }
-        Icon::Mixer => {
-            for (index, offset) in [-0.28_f32, 0.0, 0.28].into_iter().enumerate() {
-                let x = center.x + offset * size;
-                painter.line_segment(
-                    [
-                        pos2(x, rect.top() + size * 0.12),
-                        pos2(x, rect.bottom() - size * 0.12),
-                    ],
-                    stroke,
-                );
-                let knob_y = match index {
-                    0 => rect.top() + size * 0.34,
-                    1 => rect.top() + size * 0.62,
-                    _ => rect.top() + size * 0.46,
-                };
-                painter.rect_filled(
-                    Rect::from_center_size(pos2(x, knob_y), vec2(size * 0.24, size * 0.1)),
-                    1.0,
-                    color,
-                );
-            }
-        }
+        Icon::Mixer => glyph("mixer", MIXER),
         Icon::Grid => {
             // A 2x2 table: a square outline and a cross through it.
             let square = Rect::from_center_size(center, Vec2::splat(size * 0.9));
@@ -1224,34 +1214,8 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
             painter.line_segment([tip, tip + vec2(back * size * 0.28, -size * 0.28)], stroke);
             painter.line_segment([tip, tip + vec2(back * size * 0.28, size * 0.28)], stroke);
         }
-        Icon::ZoomIn | Icon::ZoomOut => {
-            let radius = size * 0.32;
-            let lens = center + vec2(-size * 0.08, -size * 0.08);
-            painter.circle_stroke(lens, radius, stroke);
-            painter.line_segment(
-                [
-                    lens + Vec2::angled(std::f32::consts::FRAC_PI_4) * radius,
-                    rect.right_bottom() - vec2(size * 0.08, size * 0.08),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    lens + vec2(-radius * 0.5, 0.0),
-                    lens + vec2(radius * 0.5, 0.0),
-                ],
-                stroke,
-            );
-            if matches!(icon, Icon::ZoomIn) {
-                painter.line_segment(
-                    [
-                        lens + vec2(0.0, -radius * 0.5),
-                        lens + vec2(0.0, radius * 0.5),
-                    ],
-                    stroke,
-                );
-            }
-        }
+        Icon::ZoomIn => glyph("zoom-in", ZOOM_IN),
+        Icon::ZoomOut => glyph("zoom-out", ZOOM_OUT),
         Icon::Settings => {
             // A gear as the emoji draws it: a solid body with a small hole in the middle,
             // and eight broad teeth that grow out of it.
@@ -1328,53 +1292,8 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 painter.line_segment([pos2(left + square * 1.6, y), pos2(right, y)], bar);
             }
         }
-        Icon::Add => {
-            let half = size * 0.42;
-            painter.line_segment([center - vec2(half, 0.0), center + vec2(half, 0.0)], stroke);
-            painter.line_segment([center - vec2(0.0, half), center + vec2(0.0, half)], stroke);
-        }
-        Icon::Delete => {
-            // A trash can: a lid with its handle, and below it a slightly tapered body with
-            // two ribs.
-            let lid = center.y - size * 0.24;
-            let lid_half = size * 0.38;
-            painter.line_segment(
-                [
-                    pos2(center.x - lid_half, lid),
-                    pos2(center.x + lid_half, lid),
-                ],
-                stroke,
-            );
-            let handle = size * 0.13;
-            painter.add(Shape::line(
-                vec![
-                    pos2(center.x - handle, lid),
-                    pos2(center.x - handle, lid - size * 0.13),
-                    pos2(center.x + handle, lid - size * 0.13),
-                    pos2(center.x + handle, lid),
-                ],
-                stroke,
-            ));
-            let top = lid + size * 0.12;
-            let bottom = center.y + size * 0.42;
-            let (top_half, bottom_half) = (size * 0.29, size * 0.23);
-            painter.add(Shape::line(
-                vec![
-                    pos2(center.x - top_half, top),
-                    pos2(center.x - bottom_half, bottom),
-                    pos2(center.x + bottom_half, bottom),
-                    pos2(center.x + top_half, top),
-                ],
-                stroke,
-            ));
-            for side in [-1.0, 1.0] {
-                let x = center.x + side * size * 0.09;
-                painter.line_segment(
-                    [pos2(x, top + size * 0.08), pos2(x, bottom - size * 0.1)],
-                    stroke,
-                );
-            }
-        }
+        Icon::Add => glyph("add", ADD),
+        Icon::Delete => glyph("delete", DELETE),
         Icon::Rename => {
             // A pencil: a thin body from the lower left to the upper right, and its tip.
             let tip_at = center + vec2(-size * 0.34, size * 0.34);
@@ -1472,6 +1391,8 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
             // small sizes it is shown at.
             vector_icon::paint(painter, rect, "filter", MAGNIFIER, color);
         }
+        // Too small for the pedal's meter and screws.
+        Icon::StompBox if size < 20.0 => glyph("small-pedal", SMALL_PEDAL),
         Icon::StompBox => {
             // A pedal from the front: a tall rounded box with four corner screws, a meter
             // window at the top, its knob below and the concentric footswitch at the
@@ -1698,48 +1619,9 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 stroke,
             );
         }
-        Icon::Waveform => {
-            // A recording's waveform: bars of different heights about a middle line.
-            let heights = [0.18, 0.42, 0.7, 0.36, 0.86, 0.52, 0.24, 0.6, 0.3];
-            let step = size * 0.9 / heights.len() as f32;
-            for (index, height) in heights.iter().enumerate() {
-                let x = center.x - size * 0.45 + step * (index as f32 + 0.5);
-                let half = size * 0.5 * height;
-                painter.line_segment([pos2(x, center.y - half), pos2(x, center.y + half)], stroke);
-            }
-        }
-        Icon::Disc => {
-            // A CD: the disc, its spindle hole, a data ring and a shiny highlight.
-            painter.circle_stroke(center, size * 0.43, stroke);
-            painter.circle_stroke(center, size * 0.13, stroke);
-            painter.circle_filled(center, size * 0.035, color);
-            // A short bright arc across the upper left of the surface.
-            let glint: Vec<Pos2> = (0..=6)
-                .map(|step| {
-                    let angle = -2.35 + 0.75 * step as f32 / 6.0;
-                    center + vec2(size * 0.29 * angle.cos(), size * 0.29 * angle.sin())
-                })
-                .collect();
-            painter.add(Shape::line(glint, stroke));
-        }
-        Icon::Camera => {
-            // A film camera: a body, two reels on top and the lens at the front.
-            let body = Rect::from_center_size(
-                center + vec2(-size * 0.03, size * 0.1),
-                vec2(size * 0.64, size * 0.4),
-            );
-            painter.rect_stroke(body, size * 0.06, stroke, egui::StrokeKind::Middle);
-            for reel in [-size * 0.18, size * 0.1] {
-                let reel_center = center + vec2(reel, -size * 0.2);
-                painter.circle_stroke(reel_center, size * 0.14, stroke);
-                painter.circle_filled(reel_center, size * 0.035, color);
-            }
-            let lens = Rect::from_center_size(
-                center + vec2(size * 0.34, size * 0.1),
-                vec2(size * 0.14, size * 0.22),
-            );
-            painter.rect_stroke(lens, size * 0.02, stroke, egui::StrokeKind::Middle);
-        }
+        Icon::Waveform => wide("waveform", WAVEFORM, color),
+        Icon::Disc => glyph("disc", DISC),
+        Icon::Camera => glyph("camera", CAMERA),
         Icon::Notes => {
             // Two beamed eighth notes.
             let left = center + vec2(-size * 0.24, size * 0.2);
@@ -1822,63 +1704,13 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 stroke,
             );
         }
-        Icon::Video => {
-            // A screen with a play triangle.
-            let screen = Rect::from_center_size(center, vec2(size * 0.82, size * 0.58));
-            painter.rect_stroke(screen, size * 0.08, stroke, egui::StrokeKind::Middle);
-            let half = size * 0.15;
-            painter.add(Shape::convex_polygon(
-                vec![
-                    center + vec2(-half * 0.6, -half),
-                    center + vec2(half, 0.0),
-                    center + vec2(-half * 0.6, half),
-                ],
-                color,
-                Stroke::NONE,
-            ));
-        }
+        Icon::Video => wide("video", VIDEO, color),
         Icon::YouTube => {
-            // YouTube's colours on the Video icon's shape, filled: a red rounded screen
-            // and a white play triangle (`color` is not used).
-            let screen = Rect::from_center_size(center, vec2(size * 0.9, size * 0.64));
-            painter.rect_filled(screen, size * 0.16, YOUTUBE_RED);
-            let half = size * 0.19;
-            painter.add(Shape::convex_polygon(
-                vec![
-                    center + vec2(-half * 0.7, -half),
-                    center + vec2(half, 0.0),
-                    center + vec2(-half * 0.7, half),
-                ],
-                Color32::WHITE,
-                Stroke::NONE,
-            ));
+            // YouTube's colours on the Video icon's shape, filled (`color` is not used).
+            wide("youtube-screen", VIDEO_SCREEN, YOUTUBE_RED);
+            wide("youtube-play", VIDEO_PLAY, Color32::WHITE);
         }
-        Icon::Speaker => {
-            // The outline of a speaker (a short box and its cone, one closed line) and two
-            // waves from the cone's mouth, drawn as thin as the eye's lids.
-            let shift = size * 0.03;
-            let at = |x: f32, y: f32| center + vec2(x * size + shift, y * size);
-            let outline = vec![
-                at(-0.40, -0.14),
-                at(-0.22, -0.14),
-                at(-0.02, -0.34),
-                at(-0.02, 0.34),
-                at(-0.22, 0.14),
-                at(-0.40, 0.14),
-            ];
-            painter.add(Shape::closed_line(outline, stroke));
-            let mouth = at(-0.02, 0.0);
-            let wave = |radius: f32, span: f32| -> Vec<Pos2> {
-                (0..=12)
-                    .map(|step| {
-                        let angle = -span + 2.0 * span * step as f32 / 12.0;
-                        mouth + vec2(angle.cos(), angle.sin()) * radius * size
-                    })
-                    .collect()
-            };
-            painter.add(Shape::line(wave(0.18, 0.75), stroke));
-            painter.add(Shape::line(wave(0.36, 0.72), stroke));
-        }
+        Icon::Speaker => glyph("speaker", SPEAKER),
         Icon::Volume => {
             // A loudspeaker: a box with a cone, and two sound arcs.
             let body = Rect::from_center_size(
@@ -2065,23 +1897,11 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 painter.rect_filled(cup, size * 0.06, color);
             }
         }
-        Icon::MoveUp | Icon::MoveDown => {
-            // Drawn pointing up, mirrored for down.
-            let sign = if matches!(icon, Icon::MoveUp) {
-                1.0
-            } else {
-                -1.0
-            };
-            let half = size * 0.45;
-            let tip = center - vec2(0.0, half * sign);
-            painter.line_segment([tip, center + vec2(0.0, half * sign)], stroke);
-            for side in [-1.0, 1.0] {
-                painter.line_segment(
-                    [tip, tip + vec2(side * half * 0.7, half * 0.7 * sign)],
-                    stroke,
-                );
-            }
-        }
+        Icon::MoveUp => glyph("move-up", MOVE_UP),
+        Icon::MoveDown => glyph("move-down", MOVE_DOWN),
+        Icon::SoundSwitches => glyph("sound-switches", LETTER_A),
+        Icon::PreviousSection => glyph("previous-section", PREVIOUS_SECTION),
+        Icon::NextSection => glyph("next-section", NEXT_SECTION),
         Icon::WindowMinimize => {
             let y = center.y + size * 0.1;
             painter.line_segment(
@@ -2153,6 +1973,120 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
 }
 
 // Leave a break in the case where the pendulum crosses it.
+// The grid's icons, on the toolbar's 16 pixel box: every one is 14 pixels tall, from the
+// second pixel to the last but one, and its straight strokes lie on whole pixels.
+
+const MIXER: &[Part] = &[
+    Part::Fill(&["M 12.5 6.25 L 25 6.25 L 25 93.75 L 12.5 93.75 Z"]),
+    Part::Fill(&["M 6.25 18.75 L 31.25 18.75 L 31.25 37.5 L 6.25 37.5 Z"]),
+    Part::Fill(&["M 43.75 6.25 L 56.25 6.25 L 56.25 93.75 L 43.75 93.75 Z"]),
+    Part::Fill(&["M 37.5 56.25 L 62.5 56.25 L 62.5 75 L 37.5 75 Z"]),
+    Part::Fill(&["M 75 6.25 L 87.5 6.25 L 87.5 93.75 L 75 93.75 Z"]),
+    Part::Fill(&["M 68.75 31.25 L 93.75 31.25 L 93.75 50 L 68.75 50 Z"]),
+];
+
+const WAVEFORM: &[Part] = &[
+    Part::Fill(&["M 0 40 L 10 40 L 10 60 L 0 60 Z"]),
+    Part::Fill(&["M 15 25 L 25 25 L 25 75 L 15 75 Z"]),
+    Part::Fill(&["M 30 35 L 40 35 L 40 65 L 30 65 Z"]),
+    Part::Fill(&["M 45 15 L 55 15 L 55 85 L 45 85 Z"]),
+    Part::Fill(&["M 60 30 L 70 30 L 70 70 L 60 70 Z"]),
+    Part::Fill(&["M 75 20 L 85 20 L 85 80 L 75 80 Z"]),
+    Part::Fill(&["M 90 40 L 100 40 L 100 60 L 90 60 Z"]),
+];
+
+const ADD: &[Part] = &[Part::Line("M 50 12 L 50 88 M 12 50 L 88 50", 11.0)];
+
+const DELETE: &[Part] = &[
+    Part::Line("M 36 25 L 36 12 L 64 12 L 64 25 M 11 25 L 89 25", 11.0),
+    Part::Line("M 20 25 L 25 88 L 75 88 L 80 25", 11.0),
+    Part::Line("M 42 43 L 42 70 M 58 43 L 58 70", 8.0),
+];
+
+const MOVE_UP: &[Part] = &[Part::Line("M 50 12 L 50 88 M 23 39 L 50 12 L 77 39", 11.0)];
+
+const MOVE_DOWN: &[Part] = &[Part::Line("M 50 88 L 50 12 M 23 61 L 50 88 L 77 61", 11.0)];
+
+const LETTER_A: &[Part] = &[Part::Line("M 17 88 L 50 12 L 83 88 M 28 63 L 72 63", 11.0)];
+
+const PREVIOUS_SECTION: &[Part] = &[
+    Part::Fill(&["M 50 6.5 L 50 93.5 L 4 50 Z"]),
+    Part::Fill(&["M 96 6.5 L 96 93.5 L 50 50 Z"]),
+];
+
+const NEXT_SECTION: &[Part] = &[
+    Part::Fill(&["M 50 6.5 L 50 93.5 L 96 50 Z"]),
+    Part::Fill(&["M 4 6.5 L 4 93.5 L 50 50 Z"]),
+];
+
+const ZOOM_OUT: &[Part] = &[
+    Part::Line(
+        "M 12 43 C 12 25.9 25.9 12 43 12 C 60.1 12 74 25.9 74 43 C 74 60.1 60.1 74 43 74 C 25.9 74 12 60.1 12 43 M 65 65 L 88 88",
+        11.0,
+    ),
+    Part::Line("M 30 43 L 56 43", 9.0),
+];
+
+const ZOOM_IN: &[Part] = &[
+    Part::Line(
+        "M 12 43 C 12 25.9 25.9 12 43 12 C 60.1 12 74 25.9 74 43 C 74 60.1 60.1 74 43 74 C 25.9 74 12 60.1 12 43 M 65 65 L 88 88",
+        11.0,
+    ),
+    Part::Line("M 30 43 L 56 43 M 43 30 L 43 56", 9.0),
+];
+
+const SPEAKER: &[Part] = &[
+    Part::Line("M 9 37 L 24 37 L 47 12 L 47 88 L 24 63 L 9 63 L 9 37", 10.0),
+    Part::Line(
+        "M 63 36 C 71 44 71 56 63 64 M 77 22 C 95 38 95 62 77 78",
+        9.0,
+    ),
+];
+
+const DISC: &[Part] = &[
+    Part::Line(
+        "M 12 50 C 12 29 29 12 50 12 C 71 12 88 29 88 50 C 88 71 71 88 50 88 C 29 88 12 71 12 50",
+        11.0,
+    ),
+    Part::Line(
+        "M 39 50 C 39 43.9 43.9 39 50 39 C 56.1 39 61 43.9 61 50 C 61 56.1 56.1 61 50 61 C 43.9 61 39 56.1 39 50",
+        9.0,
+    ),
+];
+
+const CAMERA: &[Part] = &[
+    Part::Line(
+        "M 16 24 C 16 17.4 21.4 12 28 12 C 34.6 12 40 17.4 40 24 C 40 30.6 34.6 36 28 36 C 21.4 36 16 30.6 16 24",
+        9.0,
+    ),
+    Part::Line(
+        "M 46 24 C 46 17.4 51.4 12 58 12 C 64.6 12 70 17.4 70 24 C 70 30.6 64.6 36 58 36 C 51.4 36 46 30.6 46 24",
+        9.0,
+    ),
+    Part::Line("M 11 46 L 69 46 L 69 88 L 11 88 L 11 46", 11.0),
+    Part::Fill(&["M 76 60 L 95 48 L 95 86 L 76 74 Z"]),
+];
+
+const VIDEO: &[Part] = &[
+    Part::Line(
+        "M 16.5 19.5 L 83.5 19.5 C 90.1 19.5 95.5 24.9 95.5 31.5 L 95.5 68.5 C 95.5 75.1 90.1 80.5 83.5 80.5 L 16.5 80.5 C 9.9 80.5 4.5 75.1 4.5 68.5 L 4.5 31.5 C 4.5 24.9 9.9 19.5 16.5 19.5",
+        9.0,
+    ),
+    Part::Fill(&["M 41 35 L 41 65 L 66 50 Z"]),
+];
+
+const VIDEO_SCREEN: &[Part] = &[Part::Fill(&[
+    "M 18 15 L 82 15 C 91.9 15 100 23.1 100 33 L 100 67 C 100 76.9 91.9 85 82 85 L 18 85 C 8.1 85 0 76.9 0 67 L 0 33 C 0 23.1 8.1 15 18 15 Z",
+])];
+
+const VIDEO_PLAY: &[Part] = &[Part::Fill(&["M 40 33 L 40 67 L 69 50 Z"])];
+
+const SMALL_PEDAL: &[Part] = &[
+    Part::Line("M 21 12 L 79 12 L 79 88 L 21 88 L 21 12", 11.0),
+    Part::Line("M 39 33 L 39 34 M 61 33 L 61 34", 14.0),
+    Part::Line("M 50 64 L 50 65", 24.0),
+];
+
 const METRONOME: &[Part] = &[
     Part::Line("M 58 20 L 55 9 L 36 9 L 10 89 L 81 89 L 70 56", 10.0),
     Part::Line("M 19 70 L 74 70 M 44 69 L 91 13", 10.0),
@@ -2279,10 +2213,55 @@ fn paint_triangle(painter: &Painter, center: Pos2, half: f32, right: bool, color
 #[cfg(test)]
 mod step_field_tests {
     #![allow(clippy::unwrap_used)]
+    use super::{
+        ADD, CAMERA, DELETE, DISC, LETTER_A, MIXER, MOVE_DOWN, MOVE_UP, NEXT_SECTION,
+        PREVIOUS_SECTION, SMALL_PEDAL, SPEAKER, VIDEO, VIDEO_SCREEN, WAVEFORM, ZOOM_IN, ZOOM_OUT,
+        vector_icon,
+    };
+    use egui::Color32;
     use egui_kittest::{Harness, kittest::Queryable as _};
 
     /// The field is as high as a list beside it, its steps are two equal halves, and a step at
     /// its end does nothing.
+    #[test]
+    fn the_grids_icons_are_equally_tall() {
+        let icons = [
+            ("mixer", MIXER),
+            ("add", ADD),
+            ("delete", DELETE),
+            ("move up", MOVE_UP),
+            ("move down", MOVE_DOWN),
+            ("sound switches", LETTER_A),
+            ("previous section", PREVIOUS_SECTION),
+            ("next section", NEXT_SECTION),
+            ("zoom out", ZOOM_OUT),
+            ("zoom in", ZOOM_IN),
+            ("speaker", SPEAKER),
+            ("pedal", SMALL_PEDAL),
+            ("disc", DISC),
+            ("camera", CAMERA),
+        ];
+        let wide = [
+            ("waveform", WAVEFORM),
+            ("video", VIDEO),
+            ("a linked video", VIDEO_SCREEN),
+        ];
+        let sized = icons.into_iter().map(|icon| (icon, 16));
+        for ((name, parts), side) in sized.chain(wide.map(|icon| (icon, 20))) {
+            let image = vector_icon::rasterize(parts, side);
+            let inked = |row: &[Color32]| row.iter().any(|pixel| pixel.a() > 40);
+            let rows: Vec<bool> = image.pixels.chunks(side).map(inked).collect();
+            let first = rows.iter().position(|inked| *inked);
+            let last = rows.iter().rposition(|inked| *inked);
+            let middle = side / 2;
+            assert_eq!(
+                (first, last),
+                (Some(middle - 7), Some(middle + 6)),
+                "{name}"
+            );
+        }
+    }
+
     #[test]
     fn a_stepped_value_lines_up_with_a_list_and_steps_within_its_limits() {
         let mut harness = Harness::new_ui_state(

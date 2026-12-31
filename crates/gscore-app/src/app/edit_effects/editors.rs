@@ -233,7 +233,10 @@ impl EffectsState {
                 Hand::Right => note.finger_right,
             });
         let has_note = !snapshot.note_targets.is_empty();
-        let outcome = match (editor.show(ctx, current, has_note), self.finger_key.take()) {
+        let outcome = match (
+            editor.show(ctx, snapshot.instrument, current, has_note),
+            self.finger_key.take(),
+        ) {
             (FingerOutcome::Open, Some(finger)) => FingerOutcome::Set(finger),
             (outcome, _) => outcome,
         };
@@ -320,12 +323,13 @@ impl EffectsState {
     fn show_lyrics(
         &mut self,
         ctx: &egui::Context,
-        _snapshot: &PaletteSnapshot,
+        snapshot: &PaletteSnapshot,
         commands: &mut Vec<Command>,
     ) {
         let Some(editor) = &mut self.lyrics else {
             return;
         };
+        editor.hidden = snapshot.lyrics_hidden;
         let outcome = editor.show(ctx);
         let show = |editor: &LyricsEditor| Command::SetLyricLine {
             track: Some(editor.track),

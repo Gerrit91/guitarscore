@@ -3,7 +3,7 @@
 
 use gscore_edit::{ActionId, Command};
 
-use gscore_model::{BarNumbers, TabRhythm};
+use gscore_model::{BarNumbers, LyricPlace, TabRhythm};
 
 use super::GuitarScoreApp;
 use super::command_search::Sign;
@@ -86,6 +86,7 @@ pub(super) enum Window {
     ReturnOnStop,
     ChordList,
     BarNumbers(BarNumbers),
+    LyricPlace(LyricPlace),
     /// Where the tab has the stems of the cursor's voice.
     TabStems(TabRhythm),
     Dynamics,
@@ -184,6 +185,9 @@ const WINDOWS: &[Window] = &[
     Window::BarNumbers(BarNumbers::All),
     Window::BarNumbers(BarNumbers::EachLine),
     Window::BarNumbers(BarNumbers::None),
+    Window::LyricPlace(LyricPlace::Below),
+    Window::LyricPlace(LyricPlace::Above),
+    Window::LyricPlace(LyricPlace::Hidden),
     Window::TabStems(TabRhythm::Above),
     Window::TabStems(TabRhythm::Below),
     Window::TabStems(TabRhythm::Hidden),
@@ -328,6 +332,11 @@ impl Window {
                 ),
                 BarNumbers::None => ("No bar numbers", "hide measure numbers"),
             },
+            Window::LyricPlace(place) => match place {
+                LyricPlace::Below => ("Lyrics below the staff", "text words place show under"),
+                LyricPlace::Above => ("Lyrics above the staff", "text words place show over"),
+                LyricPlace::Hidden => ("Hide the lyrics", "text words place show no"),
+            },
             Window::TabStems(place) => match place {
                 TabRhythm::Above => (
                     "This voice's stems above the tablature",
@@ -452,6 +461,7 @@ impl Window {
             Window::ReturnOnStop => Icon::ReturnOnStop,
             Window::ChordList
             | Window::BarNumbers(_)
+            | Window::LyricPlace(_)
             | Window::TabStems(_)
             | Window::Dynamics
             | Window::SlideText
@@ -539,6 +549,7 @@ impl Window {
             | Window::SongInfo
             | Window::ChordList
             | Window::BarNumbers(_)
+            | Window::LyricPlace(_)
             | Window::TabStems(_)
             | Window::Dynamics
             | Window::SlideText
@@ -736,6 +747,7 @@ impl GuitarScoreApp {
             Window::ReturnOnStop => Some(self.settings.return_on_stop),
             Window::ChordList => page(&|setup| setup.chord_list),
             Window::BarNumbers(numbers) => page(&|setup| setup.bar_numbers == numbers),
+            Window::LyricPlace(place) => page(&|setup| setup.lyrics == place),
             Window::TabStems(place) => {
                 let voice = self.document()?.editor().cursor().voice;
                 page(&|setup| setup.tab_voices.get(voice.get()) == Some(&place))
@@ -872,6 +884,7 @@ impl GuitarScoreApp {
             Window::ReturnOnStop => self.set_return_on_stop(!on),
             Window::ChordList
             | Window::BarNumbers(_)
+            | Window::LyricPlace(_)
             | Window::TabStems(_)
             | Window::Dynamics
             | Window::SlideText
@@ -882,6 +895,7 @@ impl GuitarScoreApp {
                     match window {
                         Window::ChordList => setup.chord_list = !on,
                         Window::BarNumbers(numbers) => setup.bar_numbers = numbers,
+                        Window::LyricPlace(place) => setup.lyrics = place,
                         Window::TabStems(place) => {
                             let cursor = self.document().map(|document| document.editor().cursor());
                             let voice = cursor.map_or(0, |cursor| cursor.voice.get());
@@ -1079,7 +1093,9 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
         | "set_track_tuning"
         | "set_track_string_pitch"
         | "set_track_tuning_name" => &[("Open the tuning window…", Open(Window::Tuning))],
-        "set_track_written_pitch" => &[("Open the track's properties", Open(Window::RenameTrack))],
+        "set_track_written_pitch" | "set_track_instrument" => {
+            &[("Open the track's properties", Open(Window::RenameTrack))]
+        }
         "insert_track" => &[("Open the new track window…", Action(ActionId::AddTrack))],
         "set_score_view" | "delete_score_view" => {
             &[("Open the views and layouts…", Open(Window::ScoreViews))]

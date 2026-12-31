@@ -860,7 +860,17 @@ pub(super) fn merge_track(
             &mut out,
             merged_track,
         );
-        merge_track_attr!(instrument_name);
+        if mine_track.instrument_type == theirs_track.instrument_type {
+            merge_track_attr!(instrument_name);
+        } else {
+            // One question: a trumpet is not called a guitar.
+            let own = if out.instrument_type == mine_track.instrument_type {
+                mine_track
+            } else {
+                theirs_track
+            };
+            out.instrument_name.clone_from(&own.instrument_name);
+        }
         merge_track_attr!(tuning_label);
         merge_track_attr!(bars_per_system, super::readable::bars_per_line_value);
         merge_track_attr!(symbol);

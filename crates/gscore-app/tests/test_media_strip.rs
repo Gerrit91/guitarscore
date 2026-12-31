@@ -339,6 +339,8 @@ fn the_strip_matches_its_snapshot() {
         harness.get_by_label("Close Notifications").click();
         harness.run();
     }
+    // The presets scroll to the one that is used.
+    common::settle(&mut harness);
     harness.snapshot("media_strip");
     let _ = std::fs::remove_dir_all(dir);
     let _ = std::fs::remove_dir_all(stable);

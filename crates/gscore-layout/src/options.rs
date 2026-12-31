@@ -37,6 +37,8 @@ pub struct LayoutOptions {
     pub chord_list: bool,
     /// Which bars are numbered.
     pub bar_numbers: gscore_model::BarNumbers,
+    /// Where the lyrics are written.
+    pub lyrics: gscore_model::LyricPlace,
     /// Dynamics are written (crescendos stay either way).
     pub dynamics: bool,
     /// "sl." is written at legato slides.
@@ -284,6 +286,7 @@ impl LayoutOptions {
             tab_voices: setup.tab_voices,
             chord_list: setup.chord_list,
             bar_numbers: setup.bar_numbers,
+            lyrics: setup.lyrics,
             dynamics: setup.dynamics,
             slide_text: setup.slide_text,
             first_indent: spaces(setup.first_indent_mm),
@@ -308,6 +311,8 @@ impl LayoutOptions {
             page_numbers: page.page_numbers,
             copyright: page.copyright,
             running_header: page.running_header,
+            // Lyrics are placed around the measures.
+            lyrics: page.lyrics,
             // Which systems a track is drawn in does not change a measure.
             empty_staves: page.empty_staves,
             // Each staff's cache key holds its own track's staves.
@@ -369,6 +374,7 @@ impl Default for LayoutOptions {
             tab_voices: gscore_model::TabRhythm::USUAL,
             chord_list: false,
             bar_numbers: gscore_model::BarNumbers::All,
+            lyrics: gscore_model::LyricPlace::Below,
             dynamics: true,
             slide_text: true,
             tab_line_spacing: 1.5,
