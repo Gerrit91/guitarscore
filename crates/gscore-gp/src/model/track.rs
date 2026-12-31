@@ -177,7 +177,7 @@ pub struct Track {
 /// GuitarScore addition: one of a track's sounds, as GP7 keeps it in `<Sounds>`: its name,
 /// its RSE path (`Stringed/Electric Guitars/Overdrive Guitar;Blues;Factory`), its role
 /// and its General MIDI program.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Eq, Default)]
 pub struct SoundEntry {
     /// The name shown for it (Guitar Pro's `<Name>`).
     #[serde(default)]
@@ -186,14 +186,37 @@ pub struct SoundEntry {
     #[serde(default)]
     pub path: String,
     /// Guitar Pro's `<Role>`, when the file has one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub role: Option<String>,
     /// Its General MIDI program, when the file names one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub program: Option<i32>,
+    /// The name it had before it was renamed, which is what the kept `<Sounds>` element
+    /// ([`Track::gpif_sounds`]) still calls it: a save finds its `<Sound>` by it. `None`
+    /// for a sound that was not renamed. Set by [`SoundEntry::rename`].
+    #[serde(default)]
+    pub renamed_from: Option<String>,
+}
+
+/// Two entries are the same sound whatever they were called before: a saved and reread song
+/// no longer knows, and a merge must not ask about it.
+impl PartialEq for SoundEntry {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.path == other.path
+            && self.role == other.role
+            && self.program == other.program
+    }
 }
 
 impl SoundEntry {
+    /// Gives the sound another name, remembering the one the file has for it.
+    pub fn rename(&mut self, name: String) {
+        let before = std::mem::replace(&mut self.name, name);
+        let original = self.renamed_from.take().unwrap_or(before);
+        self.renamed_from = (original != self.name).then_some(original);
+    }
+
     /// The value a `Sound` automation names this sound by: `path;name;role`, as Guitar Pro
     /// writes it (`Stringed/Electric Guitars/Distortion Guitar;Rhythm;Factory`); the bare
     /// path for a sound without a name.

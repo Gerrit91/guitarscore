@@ -266,9 +266,21 @@ pub struct GpifBeatKept {
     /// A grace beat the user made, which reading must not fold into the next beat. Set for
     /// writing ([`Song::with_grace_beats`]).
     pub own_grace: bool,
+    /// A grace beat without notes is played on the beat (`<GraceNotes>OnBeat`); its notes
+    /// say it otherwise ([`Beat::is_grace_on_beat`]).
+    pub grace_on_beat: bool,
 }
 
 impl Beat {
+    /// GuitarScore addition: whether a grace beat ([`Self::grace`]) is played on the beat
+    /// rather than before it: as its first note says, or as kept when no note says it.
+    pub fn is_grace_on_beat(&self) -> bool {
+        let first = self.notes.first();
+        first
+            .and_then(|note| note.effect.grace.as_ref())
+            .map_or(self.kept.grace_on_beat, |grace| grace.is_on_beat)
+    }
+
     /// GuitarScore addition: how the user set this beat's beam to go on to the next.
     pub fn beam_join(&self) -> BeamJoin {
         beam_join(&self.x_properties)

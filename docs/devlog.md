@@ -13573,3 +13573,59 @@ means when the tab is edited later.
 - `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]` quotes in the release notes have a
   colored bar, a sign and a title (`updates/notes/alerts.rs`). Older versions show the marker as text.
   Open: a plain quote right after an alert is drawn as part of it (craft-markdown joins them).
+
+## 2026-12-31 — Accents written with Guitar Pro's bit
+
+- A `.gp` save wrote an accent as `<Accent>2</Accent>`; Guitar Pro's is 8 (4 is the heavy one). Our
+  reader takes both, so the round trip hid it. Songs saved before still open with their accents.
+
+## 2026-12-31 — Bends and whammy keep their hold and Guitar Pro's numbers
+
+- A GPIF shape has a middle held between two offsets and an offset for its origin. Only the first
+  middle offset was read, so a held bend was released at once and a late one started at once; a save
+  wrote that back. All four are read now (`shape_points`).
+- A bend that is done before its middle (Guitar Pro leaves the unused middle at 50 percent) goes
+  straight to its end instead of through the middle.
+- Points are twelfths and quarter tones, the file's numbers are finer. They are kept beside the points
+  (`BendEffect::written`) and written back while the points are the ones they give; an edited shape is
+  written from its points (`bend_numbers`).
+
+## 2026-12-31 — A tempo of 90.0001 can be saved
+
+- A quarter tempo a hair off a whole number made a tempo mark of 90.00, which is written as `90` and
+  reads back as no mark, so the check after writing refused the save. `TempoMark::new` looks at the
+  number as it will be written. The ten-thousandths are lost: the song counts whole quarters.
+
+## 2026-12-31 — A renamed sound keeps its Guitar Pro data
+
+- Renaming a track's sound wrote it anew from its program's preset: soundbank patch, pickups, effect
+  chain and own label were lost. `SoundEntry::renamed_from` remembers the file's name, so swapped,
+  moved and same-instrument sounds keep their own `<Sound>`, and an added one does not take a renamed
+  one's.
+- Open: a sound whose name or path the file writes as escaped text instead of CDATA is still written
+  anew.
+
+## 2026-12-31 — Grace beats keep their lyrics
+
+- A grace beat with a lyric syllable, a chord diagram, an octave sign of its own or a moved column was
+  folded into the next note on opening, and they were lost. It stays a beat now (`can_fold`).
+- GP3-5 saves attach the grace note whatever else its beat carries (`can_attach`); it was left out.
+- A grace beat without notes keeps `OnBeat` (`GpifBeatKept::grace_on_beat`).
+- Open: `lyric_columns` does not draw a syllable on a grace beat, and a grace beat that stays a beat
+  cannot be edited like an attached grace note.
+
+## 2026-12-31 — A save adds no tie or hammer-on marks
+
+- A `.gp` save marked tie origins and `HopoDestination`s the file does not have. Links reach the
+  voice's next beat only (the writer went back over any number of beats), a grace note of the tied
+  note's fret is the tie's origin, and an end the file leaves unmarked stays so until the link is
+  edited (guitarpro.md 71).
+- Open: playback (`hammering` in `gscore-play`) still carries a hammer-on over beats without the
+  string.
+
+## 2026-12-31 — Share links with sounds that differ in what they have
+
+- A link to a song where only some sounds of a track have a role or a program could not be opened
+  ("a stream ends early"): the fields were left out when empty, but the format reads by position.
+  They are always there now (also a sound switch's value and a chord diagram's fingers). Links that
+  opened before still do.

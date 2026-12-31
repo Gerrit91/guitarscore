@@ -18,6 +18,7 @@ fn song(position: f32, beats: i8, note: u16) -> Song {
             path: "Stringed/Electric Guitars/Clean Guitar".to_owned(),
             role: Some("User".to_owned()),
             program: Some(27),
+            ..SoundEntry::default()
         })
         .to_vec();
     let time = &mut song.measure_headers[1].time_signature;

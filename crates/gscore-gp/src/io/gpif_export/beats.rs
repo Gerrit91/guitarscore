@@ -23,9 +23,9 @@ pub(super) fn build_beat_xml(
     chord_id: Option<i32>,
     next_note_id: &mut i32,
     prev_velocity: &mut i16,
-    // For a string: whether a tie starts from its note, and whether a hammer-on or
-    // pull-off lands on it.
-    links: impl Fn(i8) -> (bool, bool),
+    // For a note (its index in the beat): whether a tie that is marked starts from it, and
+    // whether a hammer-on or pull-off that is marked lands on it.
+    links: impl Fn(usize) -> (bool, bool),
 ) -> GpResult<BeatExport> {
     let mut note_xmls: Vec<String> = Vec::new();
     let mut note_ids: Vec<i32> = Vec::new();
@@ -43,14 +43,14 @@ pub(super) fn build_beat_xml(
 
     // Build note XMLs
     if beat.status == BeatStatus::Normal {
-        for note in &beat.notes {
+        for (index, note) in beat.notes.iter().enumerate() {
             let note_id = next_id(next_note_id)?;
             note_ids.push(note_id);
             note_xmls.push(build_note_xml(
                 note,
                 instrument,
                 note_id,
-                links(note.string),
+                links(index),
                 beat.effect.slap_effect == SlapEffect::Tapping,
                 read_velocity,
             ));
@@ -61,13 +61,8 @@ pub(super) fn build_beat_xml(
 
     // Grace notes marker
     if is_grace_beat {
-        let on_beat = beat
-            .notes
-            .first()
-            .and_then(|n| n.effect.grace.as_ref())
-            .map(|g| g.is_on_beat)
-            .unwrap_or(false);
-        if on_beat {
+        // GuitarScore fix: a grace beat without notes was always written `BeforeBeat`.
+        if beat.is_grace_on_beat() {
             bxml.push_str("<GraceNotes>OnBeat</GraceNotes>");
         } else {
             bxml.push_str("<GraceNotes>BeforeBeat</GraceNotes>");
@@ -217,34 +212,12 @@ pub(super) fn build_beat_xml(
     // Tremolo bar. GuitarScore fix: written as GP7's <Whammy> with origin, middle and
     // destination (the importer reads it back); the legacy <Tremolo> only held the
     // destination, so a dip (down and back up) was lost.
-    if let Some(trem) = &beat.effect.tremolo_bar
-        && let (Some(first), Some(last)) = (trem.points.first(), trem.points.last())
-    {
-        // Two points are a straight line: its middle is half way.
-        let half_way = BendPoint {
-            position: first.position.midpoint(last.position),
-            value: first.value.midpoint(last.value),
-            vibrato: false,
-        };
-        let middle = match trem.points.as_slice() {
-            [_, _] => &half_way,
-            points => points.get(points.len() / 2).unwrap_or(first),
-        };
-        let value = |p: &BendPoint| f64::from(p.value) * f64::from(GP_BEND_SEMITONE);
-        let offset =
-            |p: &BendPoint| f64::from(p.position) * 100.0 / f64::from(BEND_EFFECT_MAX_POSITION);
-        bxml.push_str(&format!(
-            "<Whammy originValue=\"{:.6}\" middleValue=\"{:.6}\" destinationValue=\"{:.6}\" \
-             originOffset=\"{:.6}\" middleOffset1=\"{:.6}\" middleOffset2=\"{:.6}\" \
-             destinationOffset=\"{:.6}\"/>",
-            value(first),
-            value(middle),
-            value(last),
-            offset(first),
-            offset(middle),
-            offset(middle),
-            offset(last),
-        ));
+    let whammy = beat.effect.tremolo_bar.as_ref().and_then(whammy_numbers);
+    if let Some(whammy) = &whammy {
+        let attributes: String = bend_fields(whammy)
+            .map(|(name, number)| format!(" {}=\"{number:.6}\"", lower_first(name)))
+            .collect();
+        bxml.push_str(&format!("<Whammy{attributes}/>"));
     } else if beat.kept.flat_whammy {
         // GuitarScore addition: a whammy that does not move, as Guitar Pro wrote it.
         bxml.push_str(
@@ -281,17 +254,8 @@ pub(super) fn build_beat_xml(
                 .join(" ");
             // With the three values `<Whammy>` gets (as written above), so a whammy changed
             // in Guitar Pro is not overridden by this copy (see `split_shape_stamp`).
-            let value = |point: Option<&BendPoint>| point.map_or(0, |point| point.value);
-            let middle = match bar.points.as_slice() {
-                [first, last] => first.value.midpoint(last.value),
-                points => value(points.get(points.len() / 2)),
-            };
-            format!(
-                "{shape} @ {} {} {}",
-                value(bar.points.first()),
-                middle,
-                value(bar.points.last())
-            )
+            let stamp = whammy.as_ref().map(bend_stamp).unwrap_or_default();
+            format!("{shape} @ {stamp}")
         });
     // Slap or pop: a beat property in Guitar Pro's files (tapping is on the notes).
     let slap = match beat.effect.slap_effect {
@@ -449,4 +413,30 @@ pub(super) fn build_beat_xml(
         rhythm_xml: rxml,
         note_xmls,
     })
+}
+
+/// The numbers `<Whammy>` gets for `bar`: two points are a straight line, its middle half
+/// way; of many the one in the middle is written.
+fn whammy_numbers(bar: &BendEffect) -> Option<WrittenBend> {
+    let first = bar.points.first()?;
+    let middle = match bar.points.as_slice() {
+        [first, last] => BendPoint {
+            position: first.position.midpoint(last.position),
+            value: first.value.midpoint(last.value),
+            vibrato: false,
+        },
+        points => points.get(points.len() / 2).unwrap_or(first).clone(),
+    };
+    bend_numbers(bar, &middle)
+}
+
+/// `OriginValue` as the attribute `originValue`.
+fn lower_first(name: &str) -> String {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .map(|first| first.to_ascii_lowercase())
+        .into_iter()
+        .chain(chars)
+        .collect()
 }

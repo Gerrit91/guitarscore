@@ -160,7 +160,7 @@ pub(crate) use beats::{convert_trills, flip_note_strings, tremolo_text};
 use helpers::*;
 pub(crate) use helpers::{
     CHORUS_PROPERTY, REVERB_PROPERTY, SLASH_PROPERTY, SYMBOL_PROPERTY, build_note_bend,
-    build_whammy_effect, extract_symbol,
+    build_whammy_effect, extract_symbol, shape_points,
 };
 pub(crate) use notes::finger_name;
 use notes::{convert_note, slap_of};
@@ -768,6 +768,7 @@ impl SongGpifOps for Song {
                             .map(|role| role.trim().to_owned())
                             .filter(|role| !role.is_empty()),
                         program: sound.midi.as_ref().and_then(|midi| midi.program),
+                        renamed_from: None,
                     })
                     .collect();
             }
@@ -891,6 +892,7 @@ impl SongGpifOps for Song {
         keep_read_against(&mut self.tracks, &self.measure_headers);
         flip_note_strings(&mut self.tracks);
         spread_shared_strings(&mut self.tracks);
+        crate::io::gpif_export::keep_unmarked_ends(&mut self.tracks);
         convert_trills(&mut self.tracks, false);
         // GuitarScore addition: tempo changes inside a bar go on their beats.
         let mid_bar: Vec<tempo::MidTempo> = gpif

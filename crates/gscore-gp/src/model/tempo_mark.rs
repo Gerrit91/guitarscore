@@ -16,7 +16,9 @@ impl TempoMark {
     pub fn new(unit: u8, count: f64) -> Self {
         let hundredths = (count * 100.0).round();
         let quarters = !matches!(unit, 1 | 3..=5);
-        if (quarters && count.fract() == 0.0) || !(1.0..1e8).contains(&hundredths) {
+        // GuitarScore fix: whole as it would be written. 90.0001 quarters made a mark of
+        // 90.00, which reads back as none, so such a file could not be saved at all.
+        if (quarters && hundredths % 100.0 == 0.0) || !(1.0..1e8).contains(&hundredths) {
             return TempoMark::default();
         }
         TempoMark {
@@ -77,7 +79,12 @@ mod tests {
         // 121.5 quarters are read as 121.
         assert!(TempoMark::new(3, 81.0).saying(121).is_some());
         assert_eq!(TempoMark::new(2, 92.5).count(), "92.5");
-        for plain in [TempoMark::new(2, 120.0), TempoMark::new(9, 120.0)] {
+        for plain in [
+            TempoMark::new(2, 120.0),
+            TempoMark::new(9, 120.0),
+            // Written with two decimals, this is a whole number too.
+            TempoMark::new(2, 90.0001),
+        ] {
             assert_eq!(plain, TempoMark::default());
         }
         for odd in [f64::NAN, f64::INFINITY, -80.0, 0.0] {

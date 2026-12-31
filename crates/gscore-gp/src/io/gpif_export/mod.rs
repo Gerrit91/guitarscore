@@ -30,7 +30,8 @@ mod ties;
 use beats::*;
 use helpers::*;
 use notes::*;
-use ties::TieOrigins;
+use ties::LinkMarks;
+pub(crate) use ties::keep_unmarked_ends;
 
 /// One bar to write: its id, voices, simile mark, clef and Guitar Pro's layout properties.
 struct BarXml {
@@ -653,11 +654,7 @@ impl WriteGpifInGpifStringOrder for Song {
             for (s_idx, (measures, strings)) in staves.zip(staff_strings).enumerate() {
                 // Velocity persists across all measures/voices of a staff
                 let mut prev_velocity: i16 = FORTE;
-                let origins = TieOrigins::of(measures);
-                // By voice and string: whether the last note there starts a hammer-on or
-                // pull-off (the next note on that string is where it goes).
-                let mut hopo_from: std::collections::BTreeMap<(usize, i8), bool> =
-                    std::collections::BTreeMap::new();
+                let marks = LinkMarks::of(measures);
 
                 for m_idx in 0..num_measures {
                     let bar_id = bar_id(first.saturating_add(s_idx), num_measures, m_idx)?;
@@ -698,20 +695,6 @@ impl WriteGpifInGpifStringOrder for Song {
                                     .map(|(id, _)| *id)
                             });
 
-                            let destinations: Vec<i8> = beat
-                                .notes
-                                .iter()
-                                .map(|note| note.string)
-                                .filter(|string| {
-                                    hopo_from.get(&(v_idx, *string)).copied().unwrap_or(false)
-                                })
-                                .collect();
-                            if beat.status == BeatStatus::Rest {
-                                hopo_from.retain(|(voice, _), _| *voice != v_idx);
-                            }
-                            for note in &beat.notes {
-                                hopo_from.insert((v_idx, note.string), note.effect.hammer);
-                            }
                             let pitch = instrument::PitchContext {
                                 strings,
                                 transpose,
@@ -728,11 +711,9 @@ impl WriteGpifInGpifStringOrder for Song {
                                 chord_id,
                                 &mut next_note_id,
                                 &mut prev_velocity,
-                                |string| {
-                                    (
-                                        origins.starts(m_idx, v_idx, b_idx, string),
-                                        destinations.contains(&string),
-                                    )
+                                |note| {
+                                    let at = (m_idx, v_idx, b_idx, note);
+                                    (marks.tie_starts(at), marks.hopo_lands(at))
                                 },
                             )?;
                             beats_xml.push(export.beat_xml);
@@ -1314,9 +1295,12 @@ fn generated_sounds_xml(
 }
 
 /// GuitarScore addition: a kept `<Sounds>` element written for the track's sounds as the
-/// model has them. A sound the file has unchanged (same name, path and program) keeps its
-/// own `<Sound>` with all its RSE data; a renamed, reprogrammed or added one is written
-/// anew; a deleted one is left out.
+/// model has them. A sound the file has (same name, path and program) keeps its own
+/// `<Sound>` with all its RSE data; a reprogrammed or added one is written anew; a deleted
+/// one is left out.
+///
+/// GuitarScore fix: a renamed sound keeps its `<Sound>` too, with the new name in it. It
+/// used to be written anew, which lost its patch, pickups and effect chain.
 fn sounds_with_extra_sounds(
     raw: &str,
     entries: &[SoundEntry],
@@ -1335,26 +1319,104 @@ fn sounds_with_extra_sounds(
     if entries.is_empty() {
         return raw.to_owned();
     }
-    let mut used = vec![false; spans.len()];
     let mut out = String::with_capacity(raw.len());
     out.push_str(raw.get(..first).unwrap_or_default());
-    for entry in entries {
-        let kept = spans.iter().enumerate().position(|(index, &(start, end))| {
-            !used.get(index).copied().unwrap_or(true)
-                && sound_matches(raw.get(start..end).unwrap_or_default(), entry)
-        });
-        match kept.and_then(|index| Some((index, *spans.get(index)?))) {
-            Some((index, (start, end))) => {
-                if let Some(slot) = used.get_mut(index) {
-                    *slot = true;
-                }
-                out.push_str(raw.get(start..end).unwrap_or_default());
-            }
+    for (entry, kept) in entries.iter().zip(kept_sounds(raw, &spans, entries)) {
+        match kept {
+            Some(sound) => out.push_str(&sound_named(sound, &entry.name)),
             None => out.push_str(&extra_sound_xml(entry, program, percussion)),
         }
     }
     out.push_str(raw.get(last..).unwrap_or_default());
     out
+}
+
+/// The `<Sound>` of `raw` (its `spans`) each of `entries` has in the file, if any; no two
+/// get the same one.
+///
+/// A renamed sound looks for the name the file has for it, and before the others: a sound
+/// added since may have taken that name. What is left goes by the names of now. Of several
+/// equal elements a sound takes the one in its own place.
+fn kept_sounds<'a>(
+    raw: &'a str,
+    spans: &[(usize, usize)],
+    entries: &[SoundEntry],
+) -> Vec<Option<&'a str>> {
+    let mut left: Vec<Option<&str>> = spans
+        .iter()
+        .map(|&(start, end)| raw.get(start..end))
+        .collect();
+    let mut take = |place: usize, name: &str, entry: &SoundEntry| -> Option<&'a str> {
+        let fits =
+            |sound: &Option<&str>| sound.is_some_and(|sound| sound_matches(sound, name, entry));
+        let index = if left.get(place).is_some_and(fits) {
+            place
+        } else {
+            left.iter().position(fits)?
+        };
+        left.get_mut(index)?.take()
+    };
+    let mut kept: Vec<Option<&str>> = entries
+        .iter()
+        .enumerate()
+        .map(|(place, entry)| take(place, entry.renamed_from.as_deref()?, entry))
+        .collect();
+    for (place, (entry, slot)) in entries.iter().zip(&mut kept).enumerate() {
+        if slot.is_none() {
+            *slot = take(place, &entry.name, entry);
+        }
+    }
+    kept
+}
+
+/// `sound` (one `<Sound>` element) with `name` as its `<Name>`, and as its `<Label>` when
+/// that said the same as the old name; untouched when it has that name already.
+fn sound_named(sound: &str, name: &str) -> String {
+    let old = sound_value(sound, "Name").unwrap_or_default();
+    if old == name {
+        return sound.to_owned();
+    }
+    let mut out = sound.to_owned();
+    if sound_value(sound, "Label").is_some_and(|label| label == old) {
+        set_sound_value(&mut out, "Label", name);
+    }
+    if !set_sound_value(&mut out, "Name", name) {
+        // The file's sound had no name.
+        for empty in ["<Name/>", "<Name />"] {
+            out = out.replacen(empty, "", 1);
+        }
+        let named = format!("<Sound><Name>{}</Name>", cdata(name));
+        out = out.replacen("<Sound>", &named, 1);
+    }
+    out
+}
+
+/// Where the text of the first `<{tag}>` of `sound` is.
+fn sound_value_span(sound: &str, tag: &str) -> Option<std::ops::Range<usize>> {
+    let open = format!("<{tag}>");
+    let start = sound.find(&open)?.saturating_add(open.len());
+    let length = sound.get(start..)?.find(&format!("</{tag}>"))?;
+    Some(start..start.saturating_add(length))
+}
+
+/// The text of the first `<{tag}>` of `sound`, without its CDATA marks.
+fn sound_value(sound: &str, tag: &str) -> Option<String> {
+    let text = sound.get(sound_value_span(sound, tag)?)?;
+    Some(
+        text.replace("<![CDATA[", "")
+            .replace("]]>", "")
+            .trim()
+            .to_owned(),
+    )
+}
+
+/// Writes `text` into the first `<{tag}>` of `sound`; false when it has none.
+fn set_sound_value(sound: &mut String, tag: &str, text: &str) -> bool {
+    let Some(span) = sound_value_span(sound, tag) else {
+        return false;
+    };
+    sound.replace_range(span, &cdata(text));
+    true
 }
 
 /// The byte ranges of each `<Sound>...</Sound>` in `raw`, in order.
@@ -1373,28 +1435,17 @@ fn sound_spans(raw: &str) -> Vec<(usize, usize)> {
     spans
 }
 
-/// Whether `sound` (one `<Sound>` element) says `entry`'s name, path and program.
-fn sound_matches(sound: &str, entry: &SoundEntry) -> bool {
-    let value = |tag: &str| -> Option<String> {
-        let open = format!("<{tag}>");
-        let close = format!("</{tag}>");
-        let after = sound.split(&open).nth(1)?;
-        let text = after.split(&close).next()?;
-        Some(
-            text.replace("<![CDATA[", "")
-                .replace("]]>", "")
-                .trim()
-                .to_owned(),
-        )
-    };
-    if value("Name").unwrap_or_default() != entry.name {
+/// Whether `sound` (one `<Sound>` element) is called `name` and says `entry`'s path and
+/// program.
+fn sound_matches(sound: &str, name: &str, entry: &SoundEntry) -> bool {
+    if sound_value(sound, "Name").unwrap_or_default() != name {
         return false;
     }
-    if value("Path").unwrap_or_default() != entry.path {
+    if sound_value(sound, "Path").unwrap_or_default() != entry.path {
         return false;
     }
     if let Some(program) = entry.program {
-        let written = value("Program").and_then(|text| text.parse::<i64>().ok());
+        let written = sound_value(sound, "Program").and_then(|text| text.parse::<i64>().ok());
         if written != Some(i64::from(program)) {
             return false;
         }

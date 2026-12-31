@@ -71,11 +71,11 @@ pub(super) fn build_note_xml(
     // Writing points[2] as the destination skipped bends with fewer points and turned a
     // bend-and-release into no bend at all.
     if let Some(bend) = &note.effect.bend
-        && let (Some(first), Some(last)) = (bend.points.first(), bend.points.last())
+        && let Some(first) = bend.points.first()
     {
         // As Guitar Pro writes a bent note: flagged, then its shape.
         s.push_str("<Property name=\"Bended\"><Enable /></Property>");
-        // GPIF's bend has three points. The middle one is the peak (the largest movement
+        // GPIF's bend has one middle value. Of many points it is the peak (the largest movement
         // from zero), nearest the middle of the note when several points share it: a
         // prebend held flat and released keeps its peak that way, instead of picking the
         // release and reading back as a plain release.
@@ -89,20 +89,10 @@ pub(super) fn build_note_xml(
                     .min_by_key(|point| point.position.abs_diff(BEND_EFFECT_MAX_POSITION / 2))
             })
             .unwrap_or(first);
-        let value = |p: &BendPoint| f64::from(p.value) * f64::from(GP_BEND_SEMITONE);
-        let offset =
-            |p: &BendPoint| f64::from(p.position) * 100.0 / f64::from(BEND_EFFECT_MAX_POSITION);
-        for (name, number) in [
-            ("BendOriginValue", value(first)),
-            ("BendMiddleValue", value(middle)),
-            ("BendDestinationValue", value(last)),
-            ("BendOriginOffset", offset(first)),
-            ("BendMiddleOffset1", offset(middle)),
-            ("BendMiddleOffset2", offset(middle)),
-            ("BendDestinationOffset", offset(last)),
-        ] {
+        let numbers = bend_numbers(bend, middle);
+        for (name, number) in numbers.iter().flat_map(bend_fields) {
             s.push_str(&format!(
-                "<Property name=\"{name}\"><Float>{number:.6}</Float></Property>"
+                "<Property name=\"Bend{name}\"><Float>{number:.6}</Float></Property>"
             ));
         }
         // GuitarScore addition: GPIF's three points and the model's bend kind do not hold
@@ -118,11 +108,9 @@ pub(super) fn build_note_xml(
         // With the three values Guitar Pro gets, so a bend changed in Guitar Pro is not
         // overridden by this copy (see `split_shape_stamp`).
         s.push_str(&format!(
-            "<Property name=\"GuitarScoreBend\"><Text>{} {shape} @ {} {} {}</Text></Property>",
+            "<Property name=\"GuitarScoreBend\"><Text>{} {shape} @ {}</Text></Property>",
             from_bend_type(&bend.kind),
-            first.value,
-            middle.value,
-            last.value
+            numbers.as_ref().map(bend_stamp).unwrap_or_default()
         ));
     }
 
@@ -211,7 +199,8 @@ pub(super) fn build_note_xml(
         accent |= 0x01;
     }
     if note.effect.accentuated_note {
-        accent |= 0x02;
+        // GuitarScore fix: Guitar Pro's accent is 8 (2 was written, which it does not use).
+        accent |= 0x08;
     }
     if note.effect.heavy_accentuated_note {
         accent |= 0x04;

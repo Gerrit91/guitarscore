@@ -371,7 +371,7 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     and struck every tied note anew without them (heard in the M22 reference tabs, notes
     tied across bar lines). The model keeps only the destination, so the writer finds the
     origins per staff and voice: the last note on the tied note's string, also across bar
-    lines; a rest ends it, grace beats are passed over. Tests in the module.
+    lines; a rest ends it, grace beats are passed over. Tests in the module. (Its reach: see 71.)
 52. The save audit's remaining verbatim data (`src/io/gpif/{mod,bars}.rs`,
     `src/io/gpif_import/{mod,helpers}.rs`, `src/io/gpif_export/{mod,helpers}.rs`,
     `src/model/{song,track,measure}.rs`, `src/io/gpx/mod.rs`, 2026-11-24): a save still
@@ -412,7 +412,11 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     plays and draws as none (`NoteView::bend`), a fermata's `<Length>` is kept (the model's
     fermata list is now `(type, offset, length)`), a tempo automation at a bar's very end is
     kept (`MeasureHeader::end_tempos`), and a grace beat carrying kept data is no longer
-    folded into the next note (`fold_grace_beats`), so its `<Variation>` survives. Tests in
+    folded into the next note (`fold_grace_beats`), so its `<Variation>` survives. Since
+    2026-12-31 the same holds for a lyric syllable, a chord diagram, an octave sign that
+    differs from the main note's and a moved column (all were lost on opening). GP3-5
+    attach the grace note whatever else its beat carries (it was left out with the beat). A
+    grace beat without notes keeps `OnBeat` in `GpifBeatKept::grace_on_beat`. Tests in
     `gpif_export/repeat_tests.rs`.
 54. Save fidelity across alphaTab's test files (`src/io/gpif/{mod,bars}.rs`,
     `src/io/gpif_import/{mod,beats,notes,helpers,staves,tempo}.rs`,
@@ -633,3 +637,26 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     a change of instrument the later notes and keys are rewritten for the first one, so
     that every note sounds as it should, and a notice says so. Regression tests
     are in `gscore-io/tests/test_musicxml_import.rs`.
+71. Tie and hammer-on marks the file does not have (`src/io/gpif_export/ties.rs`,
+    `src/io/gpif_import/{mod,notes}.rs`, `src/model/{note,grace}.rs`, 2026-12-31): a save
+    added `<Tie origin="true">` and `HopoDestination` to notes that had none. The writer
+    looked back to the last note on the string over any number of beats; Guitar Pro links a
+    note to the voice's next beat only. In 406 `.gp` files (about 63 600 tied notes and
+    15 400 hammer-ons) no link goes further; a grace note of the tied note's own fret is the
+    tie's origin itself. Where the file marks one end only of a link to the next beat,
+    `Note::tie_unmarked` or `NoteEffect::hammer_unmarked` (`UnmarkedEnd`) remembers it with
+    both frets, and the save leaves that end unmarked while the frets are the same and the
+    user has not made the tie or hammer-on anew. A file with no far end marked anywhere (an
+    early GuitarScore's) is still completed. Tests in `ties.rs`.
+72. Accents, bends, tempos and sounds of a `.gp` save (2026-12-31).
+    `src/io/gpif_export/notes.rs`: a normal accent is bit 8 (it was 2, which Guitar Pro does
+    not know). `src/io/gpif_import/helpers.rs`, `src/io/gpif_export/helpers.rs`,
+    `src/model/effects.rs`: a bend or whammy shape has all its four offsets, a middle that is
+    outside the bend is not a point of it, and the file's own numbers are written back while
+    the points are the ones they give (`BendEffect::written`). `src/model/tempo_mark.rs`: a
+    tempo that is whole when written with two decimals has no mark, so 90.0001 can be saved.
+    `src/model/track.rs`, `src/io/gpif_export/mod.rs`: a renamed sound keeps its own `<Sound>`
+    (`SoundEntry::renamed_from`). `src/model/{track,measure,chord}.rs`: no field is left out
+    when empty, because share links read them by position. Tests in
+    `gpif_import/effect_tests.rs`, `gpif_export/repeat_tests.rs`, `tempo_mark.rs` and
+    `gscore-io/src/share.rs`.

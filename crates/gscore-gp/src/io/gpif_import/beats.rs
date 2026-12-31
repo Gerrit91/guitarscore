@@ -177,13 +177,7 @@ pub(super) fn convert_beat(
     // Whammy bar: GP7 stores the shape in <Whammy>, GP6 (GPX) in the WhammyBar* beat
     // properties below. <Tremolo> is a separate legacy field.
     if let Some(whammy) = &g_beat.whammy {
-        s_beat.effect.tremolo_bar = build_whammy_effect(
-            whammy.origin_value,
-            whammy.middle_value,
-            whammy.destination_value,
-            whammy.middle_offset,
-            whammy.destination_offset,
-        );
+        s_beat.effect.tremolo_bar = build_whammy_effect(written_whammy(whammy));
         // GuitarScore addition: a whammy that does not move is kept as such.
         s_beat.kept.flat_whammy = s_beat.effect.tremolo_bar.is_none();
     } else if let Some(tremolo_str) = &g_beat.tremolo
@@ -315,12 +309,21 @@ pub(super) fn convert_beat(
         .is_none_or(|ids| ids.trim().is_empty())
     {
         s_beat.kept.rest_dynamic.clone_from(&g_beat.dynamic);
+        // GuitarScore fix: no note to say it (see `Beat::is_grace_on_beat`).
+        s_beat.kept.grace_on_beat = grace_on_beat;
     }
     if s_beat.effect.tremolo_bar.is_none()
         && let (Some(origin), Some(destination)) = (whammy_origin, whammy_destination)
     {
-        s_beat.effect.tremolo_bar =
-            build_whammy_effect(origin, whammy_middle, destination, None, None);
+        s_beat.effect.tremolo_bar = build_whammy_effect(WrittenBend {
+            origin,
+            middle: whammy_middle,
+            destination,
+            origin_offset: None,
+            middle_offset_1: None,
+            middle_offset_2: None,
+            destination_offset: None,
+        });
     }
     // GuitarScore addition: the whole whammy shape a save of ours kept (GPIF holds three
     // points), while the file's whammy is still the one written beside it.
@@ -338,7 +341,10 @@ pub(super) fn convert_beat(
         if written.is_some_and(|(origin, middle, destination)| {
             matches_stamp(stamp, origin, middle, destination)
         }) {
-            s_beat.effect.tremolo_bar = Some(shape);
+            s_beat.effect.tremolo_bar = Some(BendEffect {
+                written: g_beat.whammy.as_ref().map(written_whammy),
+                ..shape
+            });
             s_beat.kept.flat_whammy = false;
         }
     }
@@ -379,4 +385,17 @@ pub(super) fn convert_beat(
     }
 
     s_beat
+}
+
+/// GuitarScore addition: the numbers of a `<Whammy>`.
+fn written_whammy(whammy: &Whammy) -> WrittenBend {
+    WrittenBend {
+        origin: whammy.origin_value,
+        middle: whammy.middle_value,
+        destination: whammy.destination_value,
+        origin_offset: whammy.origin_offset,
+        middle_offset_1: whammy.middle_offset_1,
+        middle_offset_2: whammy.middle_offset_2,
+        destination_offset: whammy.destination_offset,
+    }
 }

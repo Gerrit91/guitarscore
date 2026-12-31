@@ -22,7 +22,7 @@ pub const GP_BEND_POSITION: f32 = 60.0;
 pub const GP_BEND_SEMITONE_LENGTH: f32 = 1.0;
 
 /// This effect is used to describe string bends and tremolo bars
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct BendEffect {
     pub kind: BendType,
     pub value: i16,
@@ -30,6 +30,43 @@ pub struct BendEffect {
     pub semitone_length: u8,
     pub max_position: u8,
     pub max_value: u8,
+    /// GuitarScore addition: the numbers a Guitar Pro 6+ file has for this shape. They are
+    /// finer than the points, so a save writes them back as long as the points still are
+    /// the ones they give. How the file writes the bend, not what it is: not compared, and
+    /// not in a share link.
+    #[serde(skip)]
+    pub written: Option<WrittenBend>,
+}
+
+impl PartialEq for BendEffect {
+    fn eq(&self, other: &Self) -> bool {
+        let of = |bend: &Self| {
+            (
+                bend.value,
+                bend.semitone_length,
+                bend.max_position,
+                bend.max_value,
+            )
+        };
+        self.kind == other.kind && self.points == other.points && of(self) == of(other)
+    }
+}
+
+impl Eq for BendEffect {}
+
+/// GuitarScore addition: a bend or whammy as Guitar Pro 6 and later store it: from the
+/// origin to the middle value, held there between two offsets, then to the destination.
+/// Values are in hundredths of a whole tone (25 a quarter tone), offsets in percent of the
+/// note. An offset the file leaves out is `None`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WrittenBend {
+    pub origin: f64,
+    pub middle: Option<f64>,
+    pub destination: f64,
+    pub origin_offset: Option<f64>,
+    pub middle_offset_1: Option<f64>,
+    pub middle_offset_2: Option<f64>,
+    pub destination_offset: Option<f64>,
 }
 
 impl Default for BendEffect {
@@ -41,6 +78,7 @@ impl Default for BendEffect {
             semitone_length: 1,
             max_position: BEND_EFFECT_MAX_POSITION,
             max_value: 12,
+            written: None,
         }
     }
 }

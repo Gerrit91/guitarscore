@@ -64,7 +64,10 @@ pub(super) fn convert_note(
     let mut bend_origin: Option<f64> = None;
     let mut bend_middle: Option<f64> = None;
     let mut bend_dest: Option<f64> = None;
-    let mut bend_middle_offset: Option<f64> = None;
+    let mut bend_origin_offset: Option<f64> = None;
+    let mut bend_middle_offset_1: Option<f64> = None;
+    let mut bend_middle_offset_2: Option<f64> = None;
+    let mut written_bend: Option<WrittenBend> = None;
     let mut bend_dest_offset: Option<f64> = None;
     let mut harmonic_fret: Option<f64> = None;
     // GuitarScore addition: a `Bended` note whose shape does not move (every value 0), which
@@ -124,7 +127,9 @@ pub(super) fn convert_note(
             }
             // GuitarScore fix: the middle and the offsets carry bend-and-release shapes.
             "BendMiddleValue" => bend_middle = prop.float,
-            "BendMiddleOffset1" => bend_middle_offset = prop.float,
+            "BendOriginOffset" => bend_origin_offset = prop.float,
+            "BendMiddleOffset1" => bend_middle_offset_1 = prop.float,
+            "BendMiddleOffset2" => bend_middle_offset_2 = prop.float,
             "BendDestinationOffset" => bend_dest_offset = prop.float,
             "GuitarScoreBend" => {
                 bend_property = prop.text.as_deref().and_then(|text| {
@@ -156,12 +161,13 @@ pub(super) fn convert_note(
             // GuitarScore fix: GPIF marks both ends of a hammer-on/pull-off
             // (`HopoOrigin` on the first note, `HopoDestination` on the second), while the
             // legacy model has a single `hammer` flag that means "origin" (as GP3-5 store
-            // it). Ignoring the destination keeps both formats identical and lets the ASCII
-            // dump print one `h` per pair.
+            // it). Keeping only the origin keeps both formats identical and lets the ASCII
+            // dump print one `h` per pair. An origin whose destination the file does not
+            // mark is remembered once all notes are read (`keep_unmarked_ends`).
             "HopoOrigin" if prop.enable.is_some() => {
                 s_note.effect.hammer = true;
             }
-            "HopoDestination" => {}
+            "HopoDestination" => s_note.hopo_destination = prop.enable.is_some(),
             // GuitarScore additions.
             "LeftHandTapped" => s_note.effect.left_hand_tapped = true,
             "ShowStringNumber" => s_note.effect.show_string_number = true,
@@ -174,13 +180,16 @@ pub(super) fn convert_note(
 
     // Bend
     if let (Some(orig), Some(dest)) = (bend_origin, bend_dest) {
-        s_note.effect.bend = build_note_bend(
-            orig,
-            bend_middle,
-            dest,
-            bend_middle_offset,
-            bend_dest_offset,
-        );
+        written_bend = Some(WrittenBend {
+            origin: orig,
+            middle: bend_middle,
+            destination: dest,
+            origin_offset: bend_origin_offset,
+            middle_offset_1: bend_middle_offset_1,
+            middle_offset_2: bend_middle_offset_2,
+            destination_offset: bend_dest_offset,
+        });
+        s_note.effect.bend = written_bend.and_then(build_note_bend);
     }
     // GuitarScore addition: a `Bended` marker with no movement has no shape the model can
     // play or draw, but the file's marker is kept (a zero bend) so saving writes it back.
@@ -202,7 +211,10 @@ pub(super) fn convert_note(
         && let (Some(origin), Some(destination)) = (bend_origin, bend_dest)
         && matches_stamp(stamp, origin, bend_middle, destination)
     {
-        s_note.effect.bend = Some(bend);
+        s_note.effect.bend = Some(BendEffect {
+            written: written_bend,
+            ..bend
+        });
     }
 
     // Guitar Pro's property order puts HarmonicFret before HarmonicType.

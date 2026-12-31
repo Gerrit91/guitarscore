@@ -50,6 +50,7 @@ fn to_gp_entry(entry: &SoundEntry) -> gscore_gp::SoundEntry {
         path: entry.path.clone(),
         role: entry.role.clone(),
         program: entry.program.map(i32::from),
+        renamed_from: None,
     }
 }
 
@@ -199,7 +200,7 @@ impl Song {
         let name = sound_name(name)?;
         self.edit_sounds(at, |track| {
             let name = free_sound_name(track, Some(sound), &name);
-            entry_mut(track, at, sound)?.name = name;
+            entry_mut(track, at, sound)?.rename(name);
             Ok(())
         })
     }

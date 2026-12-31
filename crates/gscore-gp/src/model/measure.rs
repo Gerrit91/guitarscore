@@ -122,7 +122,7 @@ pub struct SoundSwitch {
     pub sound: usize,
     /// The sound as written to a GP7 file (its RSE path), so a save can keep the switch
     /// even when the app did not copy it from an existing `Sound` automation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub value: Option<String>,
 }
 

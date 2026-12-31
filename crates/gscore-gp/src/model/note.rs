@@ -21,6 +21,15 @@ pub struct Note {
     /// own marker is kept too, so a tie GuitarScore cannot pair up (another voice, a grace
     /// note) still gets its origin written.
     pub tie_origin: bool,
+    /// GuitarScore addition: the next note is tied to this one, but the file does not mark
+    /// this one as the tie's origin (see [`UnmarkedEnd`]).
+    #[serde(default)]
+    pub tie_unmarked: Option<UnmarkedEnd>,
+    /// GuitarScore addition: whether the file marks this note as where a hammer-on or
+    /// pull-off lands (`HopoDestination`). Only used while a file is read: the model keeps
+    /// the exceptions ([`NoteEffect::hammer_unmarked`]).
+    #[serde(skip)]
+    pub hopo_destination: bool,
     /// GuitarScore addition: this note was made by tying, to hold a note through the rests
     /// between it and the beat the user tied to (or to create the tied note itself at an
     /// empty beat). Untying removes such notes again, so the rests come back exactly as
@@ -84,7 +93,40 @@ pub struct KeptPitch {
     pub transposed: SpelledPitch,
 }
 
+/// GuitarScore addition: a tie, hammer-on or pull-off from one note to the next of which the
+/// file marks one end only. A save marks both ends, except where the file did not and the
+/// two notes are still the ones it had: this holds what they were read as, so a link the
+/// user changes or makes is marked in full.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnmarkedEnd {
+    /// The fret of the note the link starts from.
+    pub fret: i16,
+    /// The fret of the note it goes to.
+    pub next: i16,
+}
+
+impl UnmarkedEnd {
+    pub(crate) fn between(from: &Note, to: &Note) -> Self {
+        UnmarkedEnd {
+            fret: from.value,
+            next: to.value,
+        }
+    }
+}
+
 impl Note {
+    /// Whether the tie from this note to `next` is still the one the file left without its
+    /// origin mark. A tie the user made (it has a chain) is not.
+    pub(crate) fn leaves_tie_unmarked(&self, next: &Note) -> bool {
+        next.tie_chain == 0 && self.tie_unmarked == Some(UnmarkedEnd::between(self, next))
+    }
+
+    /// Whether the hammer-on or pull-off from this note to `next` is still the one the file
+    /// left without its destination mark.
+    pub(crate) fn leaves_hammer_unmarked(&self, next: &Note) -> bool {
+        self.effect.hammer_unmarked == Some(UnmarkedEnd::between(self, next))
+    }
+
     /// Whether it is written with the other kind of accidental than a bar in `key` takes.
     /// Not where the bar had another key when the note's spelling was read or chosen.
     pub fn swaps_accidental(&self, key: i8) -> bool {
@@ -106,6 +148,8 @@ impl Default for Note {
             duration: None,
             tuplet: None,
             tie_origin: false,
+            tie_unmarked: None,
+            hopo_destination: false,
             tie_filled: false,
             tie_chain: 0,
             x_properties: Vec::new(),
@@ -123,6 +167,10 @@ pub struct NoteEffect {
     pub ghost_note: bool,
     pub grace: Option<GraceEffect>,
     pub hammer: bool,
+    /// GuitarScore addition: the file marks no note this hammer-on or pull-off goes to (see
+    /// [`UnmarkedEnd`]). Setting or clearing the hammer-on forgets it.
+    #[serde(default)]
+    pub hammer_unmarked: Option<UnmarkedEnd>,
     pub harmonic: Option<HarmonicEffect>,
     pub heavy_accentuated_note: bool,
     pub left_hand_finger: Fingering,
@@ -153,6 +201,7 @@ impl Default for NoteEffect {
             ghost_note: false,
             grace: None,
             hammer: false,
+            hammer_unmarked: None,
             harmonic: None,
             heavy_accentuated_note: false,
             left_hand_finger: Fingering::Open,

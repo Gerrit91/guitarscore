@@ -7,6 +7,7 @@ use crate::io::gpif::{
     Beat as GpifBeat, BeatPropertiesWrapper, BeatProperty, EnableTag, Note, NoteProperties,
     Property, Whammy,
 };
+use crate::model::WrittenBend;
 
 pub(super) fn note_with(property: &str) -> Note {
     Note {
@@ -270,7 +271,9 @@ fn whammy_bar_is_imported() {
             origin_value: 0.0,
             middle_value: None,
             destination_value: -300.0,
-            middle_offset: None,
+            origin_offset: None,
+            middle_offset_1: None,
+            middle_offset_2: None,
             destination_offset: None,
         }),
         wah: None,
@@ -294,19 +297,149 @@ fn whammy_bar_is_imported() {
     assert_eq!(tremolo.points.last().map(|point| point.value), Some(-12));
 }
 
+/// A shape as a file has it: its three values and four offsets.
+fn shape(origin: f64, middle: f64, destination: f64, offsets: Option<[f64; 4]>) -> WrittenBend {
+    let offset = |index: usize| offsets.map(|offsets| offsets[index]);
+    WrittenBend {
+        origin,
+        middle: Some(middle),
+        destination,
+        origin_offset: offset(0),
+        middle_offset_1: offset(1),
+        middle_offset_2: offset(2),
+        destination_offset: offset(3),
+    }
+}
+
+/// Guitar Pro leaves the unused middle of a quick bend at 50 percent, past the bend's end.
+/// Read as a point, it made the bend reach its height at half the note.
+#[test]
+fn a_bend_over_before_its_middle_goes_straight_to_its_end() {
+    let points = |offsets: [f64; 4], middle: f64, destination: f64| -> Vec<(u8, i8)> {
+        let bend = super::build_note_bend(shape(0.0, middle, destination, Some(offsets)))
+            .expect("it moves");
+        bend.points.iter().map(|p| (p.position, p.value)).collect()
+    };
+    assert_eq!(
+        points([0.0, 50.0, 50.0, 25.0], 50.0, 100.0),
+        [(0, 0), (3, 4)]
+    );
+    // It starts after the middle.
+    assert_eq!(
+        points([75.0, 50.0, 50.0, 100.0], 50.0, 100.0),
+        [(9, 0), (12, 4)]
+    );
+    // A middle above both ends is a peak, and stays.
+    assert_eq!(
+        points([0.0, 50.0, 50.0, 25.0], 100.0, 0.0),
+        [(0, 0), (6, 4), (6, 0)]
+    );
+}
+
+/// A bend the file gives no middle is saved without one.
+#[test]
+fn a_bend_without_a_middle_is_saved_without_one() {
+    use crate::io::Song;
+    let file = WrittenBend {
+        origin: 0.0,
+        middle: None,
+        destination: 100.0,
+        origin_offset: Some(0.0),
+        middle_offset_1: None,
+        middle_offset_2: None,
+        destination_offset: Some(25.0),
+    };
+    let mut song = Song::default();
+    song.read_gp(include_bytes!(
+        "../../../../../testdata/basic/note_lengths.gp"
+    ))
+    .expect("read");
+    let beat = &mut song.tracks[0].measures[0].voices[0].beats[0];
+    beat.notes[0].effect.bend = super::build_note_bend(file);
+    beat.effect.tremolo_bar = super::build_whammy_effect(file);
+    let mut reread = Song::default();
+    reread
+        .read_gp(&song.write_gp().expect("write"))
+        .expect("reread");
+    let beat = &reread.tracks[0].measures[0].voices[0].beats[0];
+    let bend = beat.notes[0].effect.bend.as_ref().expect("the bend");
+    let whammy = beat.effect.tremolo_bar.as_ref().expect("the whammy");
+    assert_eq!((bend.written, whammy.written), (Some(file), Some(file)));
+}
+
+/// A bend held at its top used to be released at once: only the first of the middle's two
+/// offsets was read, and the origin's was not. Its numbers were also rounded to the model's
+/// twelfths and quarter tones, so a song only opened and saved had other bends.
+#[test]
+fn a_held_bend_keeps_its_hold_and_the_files_own_numbers() {
+    use crate::io::Song;
+    let points = |bend: &crate::model::BendEffect| -> Vec<(u8, i8)> {
+        bend.points.iter().map(|p| (p.position, p.value)).collect()
+    };
+    // Starts late, held from 56 to 79 percent, a middle that is no whole quarter tone.
+    let file = shape(0.0, 112.5, 0.0, Some([28.0, 56.0, 79.0, 99.0]));
+    let bend = super::build_note_bend(file).expect("it moves");
+    assert_eq!(points(&bend), [(3, 0), (7, 5), (9, 5), (12, 0)]);
+    let dip = super::build_whammy_effect(shape(0.0, -90.0, 0.0, Some([5.0, 30.0, 60.0, 90.0])))
+        .expect("it moves");
+    assert_eq!(points(&dip), [(1, 0), (4, -4), (7, -4), (11, 0)]);
+
+    let mut song = Song::default();
+    song.read_gp(include_bytes!(
+        "../../../../../testdata/basic/note_lengths.gp"
+    ))
+    .expect("read");
+    let beat = &mut song.tracks[0].measures[0].voices[0].beats[0];
+    beat.notes[0].effect.bend = Some(bend);
+    beat.effect.tremolo_bar = Some(dip);
+    let mut reread = Song::default();
+    reread
+        .read_gp(&song.write_gp().expect("write"))
+        .expect("reread");
+    let beat = &mut reread.tracks[0].measures[0].voices[0].beats[0];
+    let bend = beat.notes[0].effect.bend.as_mut().expect("the bend");
+    assert_eq!(points(bend), [(3, 0), (7, 5), (9, 5), (12, 0)]);
+    assert_eq!(bend.written, Some(file), "the file's own numbers");
+    let dip = beat.effect.tremolo_bar.as_ref().expect("the dip");
+    assert_eq!(points(dip), [(1, 0), (4, -4), (7, -4), (11, 0)]);
+    assert_eq!(
+        dip.written,
+        Some(shape(0.0, -90.0, 0.0, Some([5.0, 30.0, 60.0, 90.0])))
+    );
+
+    // An edited bend is written from its points, hold included.
+    bend.points[3].value = 2;
+    let mut edited = Song::default();
+    edited
+        .read_gp(&reread.write_gp().expect("write"))
+        .expect("reread");
+    let bend = edited.tracks[0].measures[0].voices[0].beats[0].notes[0]
+        .effect
+        .bend
+        .clone()
+        .expect("the bend");
+    assert_eq!(points(&bend), [(3, 0), (7, 5), (9, 5), (12, 2)]);
+    let written = bend.written.expect("read from the file");
+    assert_eq!((written.middle, written.destination), (Some(125.0), 50.0));
+    assert_eq!(
+        (written.middle_offset_1, written.middle_offset_2),
+        (Some(58.333333), Some(75.0))
+    );
+}
+
 /// A bend that goes up and is released again (origin = destination = 0) used to be read
 /// as no bend at all, because the reader ignored the middle value.
 #[test]
 fn bend_and_release_survives_reading_and_writing() {
     use crate::io::Song;
     use crate::model::BendType;
-    let bend = super::build_note_bend(0.0, Some(50.0), 0.0, Some(50.0), Some(100.0))
+    let bend = super::build_note_bend(shape(0.0, 50.0, 0.0, Some([0.0, 50.0, 50.0, 100.0])))
         .expect("a bend-and-release moves");
     assert_eq!(bend.kind, BendType::BendRelease);
     let values: Vec<i8> = bend.points.iter().map(|p| p.value).collect();
     assert_eq!(values, [0, 2, 0]);
     assert_eq!(
-        super::build_note_bend(0.0, Some(25.0), 50.0, None, None).map(|b| b.kind),
+        super::build_note_bend(shape(0.0, 25.0, 50.0, None)).map(|b| b.kind),
         Some(BendType::Bend)
     );
 
@@ -348,11 +481,11 @@ fn bend_and_release_survives_reading_and_writing() {
 #[test]
 fn whammy_dip_survives_writing() {
     use crate::io::Song;
-    let dip = super::build_whammy_effect(0.0, Some(-100.0), 0.0, Some(50.0), Some(100.0))
+    let dip = super::build_whammy_effect(shape(0.0, -100.0, 0.0, Some([0.0, 50.0, 50.0, 100.0])))
         .expect("a dip moves");
     let values: Vec<i8> = dip.points.iter().map(|p| p.value).collect();
     assert_eq!(values, [0, -4, 0]);
-    assert!(super::build_whammy_effect(0.0, Some(0.0), 0.0, None, None).is_none());
+    assert!(super::build_whammy_effect(shape(0.0, 0.0, 0.0, None)).is_none());
 
     let mut song = Song {
         tracks: vec![crate::model::Track::default()],
