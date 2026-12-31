@@ -933,3 +933,37 @@ fn the_multivoice_mode_is_kept() {
         assert_eq!(reread.multi_voice, on);
     }
 }
+
+/// GPIF's `<Accent>` is a bit mask: 1 staccato, 4 heavy accent, 8 accent. An accent was
+/// written as 2, which no Guitar Pro file uses: only our own reader still saw it, so the
+/// round trip looked right while other readers lost the accent.
+#[test]
+fn accents_are_written_with_guitar_pros_bits() {
+    let mut song = Song::default();
+    song.read_gp(include_bytes!(
+        "../../../../../testdata/basic/note_lengths.gp"
+    ))
+    .expect("read");
+    for (staccato, accent, heavy, written) in [
+        (false, true, false, "<Accent>8</Accent>"),
+        (true, true, false, "<Accent>9</Accent>"),
+        (true, false, false, "<Accent>1</Accent>"),
+        (false, false, true, "<Accent>4</Accent>"),
+    ] {
+        let effect = &mut song.tracks[0].measures[0].voices[0].beats[0].notes[0].effect;
+        effect.staccato = staccato;
+        effect.accentuated_note = accent;
+        effect.heavy_accentuated_note = heavy;
+
+        let xml = song.write_gpif_xml().expect("written");
+        assert!(xml.contains(written), "missing {written}");
+
+        let bytes = song.write_gp().expect("written");
+        let mut reread = Song::default();
+        reread.read_gp(&bytes).expect("read back");
+        let effect = &reread.tracks[0].measures[0].voices[0].beats[0].notes[0].effect;
+        assert_eq!(effect.staccato, staccato);
+        assert_eq!(effect.accentuated_note, accent);
+        assert_eq!(effect.heavy_accentuated_note, heavy);
+    }
+}

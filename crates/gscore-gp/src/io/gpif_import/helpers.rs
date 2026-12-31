@@ -223,27 +223,19 @@ pub(super) fn build_bend_effect(origin: f64, destination: f64) -> BendEffect {
     bend
 }
 
-/// GuitarScore addition: the three points of a GPIF bend or whammy shape (values in
-/// hundredths of a semitone, offsets in percent of the note), in quarter tones and
-/// positions 0-12. The middle is kept as stored, so a bend-and-release or a whammy dip
-/// (origin = destination) survives; it used to be averaged away. `None` for a shape that
-/// does not move from 0.
-pub(super) fn shape_points(
-    origin: f64,
-    middle: Option<f64>,
-    destination: f64,
-    middle_offset: Option<f64>,
-    destination_offset: Option<f64>,
-) -> Option<Vec<BendPoint>> {
-    let middle = middle.unwrap_or((origin + destination) / 2.0);
-    if origin == 0.0 && middle == 0.0 && destination == 0.0 {
+/// GuitarScore addition: the points of a GPIF bend or whammy shape, in quarter tones and
+/// positions 0-12: the origin, the middle (two points while it is held), the destination.
+/// The middle is kept as stored, so a bend-and-release or a whammy dip (origin =
+/// destination) survives; it used to be averaged away. So is its second offset, without
+/// which a held bend was released at once. `None` for a shape that does not move from 0.
+pub(crate) fn shape_points(shape: &WrittenBend) -> Option<Vec<BendPoint>> {
+    let middle = middle_value(shape);
+    if shape.origin == 0.0 && middle == 0.0 && shape.destination == 0.0 {
         return None;
     }
     let value = |hundredths: f64| round_f64_to_i8(hundredths / f64::from(GP_BEND_SEMITONE));
-    let position = |percent: Option<f64>, default: f64| {
-        let position = percent.unwrap_or(default).clamp(0.0, 100.0)
-            * f64::from(BEND_EFFECT_MAX_POSITION)
-            / 100.0;
+    let position = |percent: f64| {
+        let position = percent.clamp(0.0, 100.0) * f64::from(BEND_EFFECT_MAX_POSITION) / 100.0;
         u8::try_from(round_f64_to_i32(position)).unwrap_or(BEND_EFFECT_MAX_POSITION)
     };
     let point = |position, value| BendPoint {
@@ -251,31 +243,50 @@ pub(super) fn shape_points(
         value,
         vibrato: false,
     };
-    Some(vec![
-        point(0, value(origin)),
-        point(position(middle_offset, 50.0), value(middle)),
-        point(position(destination_offset, 100.0), value(destination)),
-    ])
+    let reached = shape.middle_offset_1.unwrap_or(50.0);
+    let left = shape.middle_offset_2.unwrap_or(reached);
+    // GuitarScore fix: a bend that is over early (or starts late) leaves its middle, on the
+    // straight way between its ends, at the place it has in a new bend. Outside the bend it
+    // says nothing; read as a point, it made a quick bend reach its height far too late.
+    let starts = shape.origin_offset.unwrap_or(0.0);
+    let ends = shape.destination_offset.unwrap_or(100.0);
+    let on_the_way = (shape.origin.min(shape.destination)..=shape.origin.max(shape.destination))
+        .contains(&middle);
+    if on_the_way && starts <= ends && (reached > ends || starts > reached) {
+        return Some(vec![
+            point(position(starts), value(shape.origin)),
+            point(position(ends), value(shape.destination)),
+        ]);
+    }
+    let (reached, left) = (position(reached), position(left));
+    let origin = position(shape.origin_offset.unwrap_or(0.0)).min(reached);
+    let mut points = vec![
+        point(origin, value(shape.origin)),
+        point(reached, value(middle)),
+    ];
+    if left > reached {
+        points.push(point(left, value(middle)));
+    }
+    points.push(point(
+        position(shape.destination_offset.unwrap_or(100.0)).max(left),
+        value(shape.destination),
+    ));
+    Some(points)
+}
+
+/// The middle value of a shape: half way when the file has none.
+fn middle_value(shape: &WrittenBend) -> f64 {
+    shape
+        .middle
+        .unwrap_or((shape.origin + shape.destination) / 2.0)
 }
 
 /// GuitarScore addition: a whammy-bar effect from its GPIF shape (see [`shape_points`]).
-pub(crate) fn build_whammy_effect(
-    origin: f64,
-    middle: Option<f64>,
-    destination: f64,
-    middle_offset: Option<f64>,
-    destination_offset: Option<f64>,
-) -> Option<BendEffect> {
-    let points = shape_points(
-        origin,
-        middle,
-        destination,
-        middle_offset,
-        destination_offset,
-    )?;
-    let kind = if destination == origin {
+pub(crate) fn build_whammy_effect(shape: WrittenBend) -> Option<BendEffect> {
+    let points = shape_points(&shape)?;
+    let kind = if shape.destination == shape.origin {
         BendType::Dip
-    } else if destination < origin {
+    } else if shape.destination < shape.origin {
         BendType::Dive
     } else {
         BendType::ReleaseUp
@@ -283,6 +294,7 @@ pub(crate) fn build_whammy_effect(
     Some(BendEffect {
         kind,
         points,
+        written: Some(shape),
         ..BendEffect::default()
     })
 }
@@ -290,21 +302,14 @@ pub(crate) fn build_whammy_effect(
 /// GuitarScore addition: a note bend from its GPIF shape (see [`shape_points`]). The kind
 /// follows the shape: up (destination higher), release (lower), bend-and-release (back to
 /// the origin through a higher middle), prebend (held above 0).
-pub(crate) fn build_note_bend(
-    origin: f64,
-    middle: Option<f64>,
-    destination: f64,
-    middle_offset: Option<f64>,
-    destination_offset: Option<f64>,
-) -> Option<BendEffect> {
-    let points = shape_points(
+pub(crate) fn build_note_bend(shape: WrittenBend) -> Option<BendEffect> {
+    let points = shape_points(&shape)?;
+    let WrittenBend {
         origin,
-        middle,
         destination,
-        middle_offset,
-        destination_offset,
-    )?;
-    let middle = middle.unwrap_or((origin + destination) / 2.0);
+        ..
+    } = shape;
+    let middle = middle_value(&shape);
     let kind = if destination > origin {
         BendType::Bend
     } else if destination < origin {
@@ -321,6 +326,7 @@ pub(crate) fn build_note_bend(
         kind,
         value: round_f64_to_i16(highest / f64::from(GP_BEND_SEMITONE) * 2.0),
         points,
+        written: Some(shape),
         ..BendEffect::default()
     })
 }

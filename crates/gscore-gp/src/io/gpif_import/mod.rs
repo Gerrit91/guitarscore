@@ -160,7 +160,7 @@ pub(crate) use beats::{convert_trills, flip_note_strings, tremolo_text};
 use helpers::*;
 pub(crate) use helpers::{
     CHORUS_PROPERTY, REVERB_PROPERTY, SLASH_PROPERTY, SYMBOL_PROPERTY, build_note_bend,
-    build_whammy_effect, extract_symbol,
+    build_whammy_effect, extract_symbol, shape_points,
 };
 pub(crate) use notes::finger_name;
 use notes::{convert_note, slap_of};

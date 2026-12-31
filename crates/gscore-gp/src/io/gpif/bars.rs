@@ -333,8 +333,13 @@ pub(crate) struct Whammy {
     pub destination_value: f64,
     /// GuitarScore addition: where the middle and the destination are reached, in percent
     /// of the beat.
+    #[serde(rename = "@originOffset", default)]
+    pub origin_offset: Option<f64>,
     #[serde(rename = "@middleOffset1", default)]
-    pub middle_offset: Option<f64>,
+    pub middle_offset_1: Option<f64>,
+    /// Until where the middle is held.
+    #[serde(rename = "@middleOffset2", default)]
+    pub middle_offset_2: Option<f64>,
     #[serde(rename = "@destinationOffset", default)]
     pub destination_offset: Option<f64>,
 }
