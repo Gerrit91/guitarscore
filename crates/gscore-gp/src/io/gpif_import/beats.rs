@@ -309,6 +309,8 @@ pub(super) fn convert_beat(
         .is_none_or(|ids| ids.trim().is_empty())
     {
         s_beat.kept.rest_dynamic.clone_from(&g_beat.dynamic);
+        // GuitarScore fix: no note to say it (see `Beat::is_grace_on_beat`).
+        s_beat.kept.grace_on_beat = grace_on_beat;
     }
     if s_beat.effect.tremolo_bar.is_none()
         && let (Some(origin), Some(destination)) = (whammy_origin, whammy_destination)

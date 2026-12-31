@@ -828,47 +828,138 @@ fn the_staff_block_round_trips_through_gpif() {
     assert_eq!(reread.tracks[0].fret_count, 24);
 }
 
-/// A grace beat carrying Guitar Pro's `<Variation>` is not folded into the next note, so
-/// the variation survives.
-#[test]
-fn a_grace_beat_with_a_variation_is_not_folded() {
-    use crate::model::{Duration, GpifBeatKept};
+/// A song whose first beat has a plain 32nd grace beat on fret 3 before it, one that
+/// reading folds into it.
+fn song_with_a_grace_beat() -> Song {
+    use crate::model::{Beat, Duration, Note, NoteType};
     let mut song = Song::default();
     song.read_gp(include_bytes!(
         "../../../../../testdata/basic/note_lengths.gp"
     ))
     .expect("read");
-    let voice = &mut song.tracks[0].measures[0].voices[0];
-    let main = voice.beats[0].clone();
-    let mut grace = crate::model::Beat {
+    let beats = &mut song.tracks[0].measures[0].voices[0].beats;
+    let notes = beats[0].notes.iter().map(|note| Note {
+        kind: NoteType::Normal,
+        value: 3,
+        ..note.clone()
+    });
+    let grace = Beat {
         grace: true,
         duration: Duration {
             value: 32,
             ..Duration::default()
         },
-        ..crate::model::Beat::default()
+        notes: notes.collect(),
+        ..Beat::default()
     };
-    grace.kept = GpifBeatKept {
-        variation: Some("2".to_owned()),
-        ..GpifBeatKept::default()
-    };
-    grace.notes = main
-        .notes
-        .iter()
-        .map(|note| crate::model::Note {
-            kind: crate::model::NoteType::Normal,
-            value: 3,
-            ..note.clone()
-        })
-        .collect();
-    voice.beats.insert(0, grace);
+    beats.insert(0, grace);
+    song
+}
 
-    let bytes = song.write_gp().expect("written");
+fn first_beats(song: &Song) -> &[crate::model::Beat] {
+    &song.tracks[0].measures[0].voices[0].beats
+}
+
+fn saved_as_gp(song: &Song) -> Song {
     let mut reread = Song::default();
+    let bytes = song.write_gp().expect("written");
     reread.read_gp(&bytes).expect("read back");
-    let beats = &reread.tracks[0].measures[0].voices[0].beats;
+    reread
+}
+
+/// A grace beat carrying Guitar Pro's `<Variation>` is not folded into the next note, so
+/// the variation survives.
+#[test]
+fn a_grace_beat_with_a_variation_is_not_folded() {
+    let mut song = song_with_a_grace_beat();
+    first_beat(&mut song).kept.variation = Some("2".to_owned());
+    let reread = saved_as_gp(&song);
+    let beats = first_beats(&reread);
     assert!(beats[0].grace, "the grace beat stays a beat");
     assert_eq!(beats[0].kept.variation.as_deref(), Some("2"));
+}
+
+/// What else a grace beat carries keeps it a beat: a lyric syllable (they were lost on
+/// opening a file), a chord diagram, an octave sign of its own, a moved column.
+#[test]
+fn a_grace_beat_with_a_syllable_or_a_diagram_is_not_folded() {
+    use crate::model::{Beat, ChordDiagram, Octave};
+    let edits: [fn(&mut Beat); 4] = [
+        |beat| beat.lyrics = vec![String::new(), "oh".to_owned()],
+        |beat| {
+            beat.chord_diagram = Some(ChordDiagram {
+                name: "Am".to_owned(),
+                ..ChordDiagram::default()
+            });
+        },
+        |beat| beat.octave = Octave::Ottava,
+        |beat| beat.spacing = Some(1.5),
+    ];
+    for (index, edit) in edits.iter().enumerate() {
+        let mut song = song_with_a_grace_beat();
+        edit(first_beat(&mut song));
+        let reread = saved_as_gp(&song);
+        let (before, after) = (&first_beats(&song)[0], &first_beats(&reread)[0]);
+        assert!(after.grace, "case {index}: the grace beat stays a beat");
+        assert!(!after.kept.own_grace, "case {index}: without our own mark");
+        assert_eq!(after.lyrics, before.lyrics, "case {index}");
+        let name = |beat: &Beat| beat.chord_diagram.as_ref().map(|chord| chord.name.clone());
+        assert_eq!(name(after), name(before), "case {index}");
+        assert_eq!(after.octave, before.octave, "case {index}");
+        assert_eq!(after.spacing, before.spacing, "case {index}");
+        assert_eq!(first_beats(&saved_as_gp(&reread)), first_beats(&reread));
+    }
+}
+
+/// A grace note under its main note's octave sign folds, and is written under it again.
+#[test]
+fn a_folded_grace_note_keeps_the_octave_sign() {
+    use crate::model::Octave;
+    let mut song = song_with_a_grace_beat();
+    for beat in &mut song.tracks[0].measures[0].voices[0].beats[..2] {
+        beat.octave = Octave::Ottava;
+    }
+    song.fold_grace_beats();
+    assert!(!first_beats(&song)[0].grace, "it folds");
+    let written = song.with_grace_beats().expect("a grace beat to write");
+    assert!(first_beats(&written)[0].grace);
+    assert_eq!(first_beats(&written)[0].octave, Octave::Ottava);
+}
+
+/// A grace beat without notes has no note to say that it is played on the beat; it was
+/// written as one before the beat.
+#[test]
+fn an_empty_grace_beat_stays_on_the_beat() {
+    use crate::model::BeatStatus;
+    for on_beat in [true, false] {
+        let mut song = song_with_a_grace_beat();
+        let grace = first_beat(&mut song);
+        grace.notes.clear();
+        grace.status = BeatStatus::Rest;
+        grace.kept.grace_on_beat = on_beat;
+        let reread = saved_as_gp(&song);
+        let beat = &first_beats(&reread)[0];
+        assert!(beat.grace && beat.notes.is_empty());
+        assert_eq!(beat.is_grace_on_beat(), on_beat);
+    }
+}
+
+/// GP3-5 have no grace beats: the grace note stays, attached to its main note, although the
+/// beat's syllable (or other kept data) has no place there.
+#[test]
+fn a_gp5_save_keeps_the_grace_note_of_a_beat_with_a_syllable() {
+    let mut song = song_with_a_grace_beat();
+    let grace = first_beat(&mut song);
+    grace.lyrics = vec!["oh".to_owned()];
+    grace.kept.variation = Some("2".to_owned());
+    let bytes = song.write((5, 1, 0), None).expect("written");
+    let mut reread = Song::default();
+    reread.read_gp5(&bytes).expect("read back");
+    let main = &first_beats(&reread)[0];
+    assert!(!main.grace);
+    let attached = main.notes[0].effect.grace.as_ref();
+    assert_eq!(attached.map(|grace| grace.fret), Some(3));
+    assert_eq!(first_beats(&reread).len(), first_beats(&song).len() - 1);
 }
 
 /// The fingers Guitar Pro 7 wrote on a diagram are read, and are still there when a new

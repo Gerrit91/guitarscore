@@ -346,6 +346,7 @@ fn hold(part: &mut Part, staff: usize, held: &Held) {
                         effect.let_ring |= held.hold == Hold::LetRing;
                     }
                 }
+                Hold::Octave(octave) => beat.octave = octave.clone(),
                 // Grace beats are part of the beat after them.
                 _ if event.grace => {}
                 Hold::Barre(fret, half) => {
@@ -353,7 +354,6 @@ fn hold(part: &mut Part, staff: usize, held: &Held) {
                     beat.kept.barre_string = Some(i32::from(*half));
                 }
                 Hold::Hairpin(kind) => beat.kept.hairpin = Some((*kind).to_owned()),
-                Hold::Octave(octave) => beat.octave = octave.clone(),
             }
         }
     }

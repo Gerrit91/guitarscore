@@ -412,7 +412,11 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     plays and draws as none (`NoteView::bend`), a fermata's `<Length>` is kept (the model's
     fermata list is now `(type, offset, length)`), a tempo automation at a bar's very end is
     kept (`MeasureHeader::end_tempos`), and a grace beat carrying kept data is no longer
-    folded into the next note (`fold_grace_beats`), so its `<Variation>` survives. Tests in
+    folded into the next note (`fold_grace_beats`), so its `<Variation>` survives. Since
+    2026-12-31 the same holds for a lyric syllable, a chord diagram, an octave sign that
+    differs from the main note's and a moved column (all were lost on opening). GP3-5
+    attach the grace note whatever else its beat carries (it was left out with the beat). A
+    grace beat without notes keeps `OnBeat` in `GpifBeatKept::grace_on_beat`. Tests in
     `gpif_export/repeat_tests.rs`.
 54. Save fidelity across alphaTab's test files (`src/io/gpif/{mod,bars}.rs`,
     `src/io/gpif_import/{mod,beats,notes,helpers,staves,tempo}.rs`,

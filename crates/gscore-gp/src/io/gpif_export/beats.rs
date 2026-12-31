@@ -61,13 +61,8 @@ pub(super) fn build_beat_xml(
 
     // Grace notes marker
     if is_grace_beat {
-        let on_beat = beat
-            .notes
-            .first()
-            .and_then(|n| n.effect.grace.as_ref())
-            .map(|g| g.is_on_beat)
-            .unwrap_or(false);
-        if on_beat {
+        // GuitarScore fix: a grace beat without notes was always written `BeforeBeat`.
+        if beat.is_grace_on_beat() {
             bxml.push_str("<GraceNotes>OnBeat</GraceNotes>");
         } else {
             bxml.push_str("<GraceNotes>BeforeBeat</GraceNotes>");

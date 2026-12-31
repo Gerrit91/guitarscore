@@ -20,13 +20,20 @@ pub const GRACE_VALUES: [u16; 3] = [64, 32, 16];
 /// Folds every grace beat of `beats` that can be folded into the beat after it; returns how
 /// many were folded. A grace beat folds when each of its notes is a plain (or dead) note,
 /// at most with a hammer-on or slide into the main note, on a string where the next beat
-/// has a note without a grace note yet, and its value is a 64th, 32nd or 16th.
+/// has a note without a grace note yet, its value is a 64th, 32nd or 16th, and the beat
+/// itself carries nothing more (a text, a lyric syllable, a chord diagram, an effect).
 pub fn fold_grace_beats(beats: &mut Vec<Beat>) -> usize {
+    fold_where(beats, can_fold)
+}
+
+/// Folds every grace beat that `folds` allows (given it and the beat after it) into the
+/// beat after it; returns how many were folded.
+fn fold_where(beats: &mut Vec<Beat>, folds: impl Fn(&Beat, &Beat) -> bool) -> usize {
     let mut folded = 0_usize;
     let mut index = 0;
     while index < beats.len() {
         let foldable = match (beats.get(index), beats.get(index.saturating_add(1))) {
-            (Some(grace), Some(main)) => can_fold(grace, main),
+            (Some(grace), Some(main)) => folds(grace, main),
             _ => false,
         };
         if !foldable {
@@ -36,11 +43,12 @@ pub fn fold_grace_beats(beats: &mut Vec<Beat>) -> usize {
         let grace = beats.remove(index);
         if let Some(main) = beats.get_mut(index) {
             let value = grace.duration.value;
+            let on_beat = grace.is_grace_on_beat();
             for note in &grace.notes {
                 let Some(target) = main.notes.iter_mut().find(|n| n.string == note.string) else {
                     continue;
                 };
-                target.effect.grace = Some(attached(note, value));
+                target.effect.grace = Some(attached(note, value, on_beat));
             }
         }
         folded = folded.saturating_add(1);
@@ -49,18 +57,33 @@ pub fn fold_grace_beats(beats: &mut Vec<Beat>) -> usize {
 }
 
 /// Whether `grace` can fold into `main` without losing anything.
+///
+/// Only what a GP6/GP7 file has a place for counts: a difference that is not written would
+/// be gone on reading, and the beat would fold then ([`Song::with_grace_beats`]).
 fn can_fold(grace: &Beat, main: &Beat) -> bool {
-    let plain_beat = grace.grace
-        && grace.status == BeatStatus::Normal
-        && !grace.notes.is_empty()
+    can_attach(grace, main)
         && grace.text.is_empty()
         && grace.effect.is_default()
         && grace.effect.chord.is_none()
-        && plain_value(&grace.duration)
+        // GuitarScore fix: a syllable, a chord diagram, an octave sign of its own and a
+        // moved column were lost with the beat.
+        && grace.lyrics.iter().all(String::is_empty)
+        && grace.chord_diagram.is_none()
+        && grace.octave == main.octave
+        && grace.spacing.is_none()
         // GuitarScore addition: a grace beat carrying something the attached form has no
         // place for (a variation, a hairpin, layout properties) stays a beat of its own.
         && grace.kept.is_plain_for_grace()
-        && grace.x_properties.is_empty();
+        && grace.x_properties.is_empty()
+}
+
+/// Whether the notes of `grace` can be attached to those of `main`; what else the beat
+/// carries (see [`can_fold`]) is not looked at.
+fn can_attach(grace: &Beat, main: &Beat) -> bool {
+    let plain_beat = grace.grace
+        && grace.status == BeatStatus::Normal
+        && !grace.notes.is_empty()
+        && plain_value(&grace.duration);
     let main_ok = !main.grace && main.status == BeatStatus::Normal;
     if !plain_beat || !main_ok {
         return false;
@@ -110,14 +133,13 @@ fn plain_effects(effect: &NoteEffect) -> bool {
 }
 
 /// The attached grace note for a grace beat's `note` of written `value`.
-fn attached(note: &Note, value: u16) -> GraceEffect {
-    let previous = note.effect.grace.as_ref();
+fn attached(note: &Note, value: u16, is_on_beat: bool) -> GraceEffect {
     GraceEffect {
         fret: i8::try_from(note.value).unwrap_or(0),
         velocity: note.velocity,
         duration: u8::try_from(value).unwrap_or(32),
         is_dead: note.kind == NoteType::Dead,
-        is_on_beat: previous.is_some_and(|grace| grace.is_on_beat),
+        is_on_beat,
         transition: if note.effect.hammer {
             GraceEffectTransition::Hammer
         } else if !note.effect.slides.is_empty() {
@@ -161,6 +183,9 @@ pub fn unfold_grace_notes(beats: &[Beat]) -> Vec<Beat> {
                     },
                     status: BeatStatus::Normal,
                     grace: true,
+                    // GuitarScore fix: under the octave sign of its main note, as it was
+                    // before it was folded.
+                    octave: beat.octave.clone(),
                     ..Beat::default()
                 });
             }
@@ -269,27 +294,21 @@ impl Song {
 
     /// For writing GP3-5, which have no grace beats: a copy with the grace beats folded
     /// into their main notes, and those that cannot be folded left out (they would make
-    /// their measure too long), or `None` when there is no grace beat.
+    /// their measure too long), or `None` when there is no grace beat. The notes matter
+    /// most here: they are attached even when the beat carries something that goes with it
+    /// (a lyric syllable, a text).
     pub fn with_attached_graces(&self) -> Option<Song> {
         if !self.has_grace_beats() {
             return None;
         }
         let mut song = self.clone();
-        for track in &mut song.tracks {
-            let voices = track
-                .all_measures_mut()
-                .flat_map(|measure| &mut measure.voices);
-            for beat in voices.flat_map(|voice| &mut voice.beats) {
-                beat.kept.own_grace = false;
-            }
-        }
-        song.fold_grace_beats();
         for voice in song
             .tracks
             .iter_mut()
             .flat_map(Track::all_measures_mut)
             .flat_map(|measure| measure.voices.iter_mut())
         {
+            let _ = fold_where(&mut voice.beats, can_attach);
             voice.beats.retain(|beat| !beat.grace);
         }
         Some(song)

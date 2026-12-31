@@ -419,11 +419,10 @@ pub(crate) fn beat_content(beat: &BeatView<'_>) -> BeatContent {
     // The notes of a grace beat read from a file repeat what the beat says; only when it
     // is played is told there alone.
     let grace = beat.is_grace().then(|| {
-        let on_beat = notes.first().and_then(|note| note.grace);
         for note in &mut notes {
             note.grace = None;
         }
-        on_beat.is_some_and(|grace| grace.on_beat)
+        beat.inner.is_grace_on_beat()
     });
     BeatContent {
         kind: beat.kind(),
