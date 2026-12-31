@@ -186,15 +186,15 @@ pub struct SoundEntry {
     #[serde(default)]
     pub path: String,
     /// Guitar Pro's `<Role>`, when the file has one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub role: Option<String>,
     /// Its General MIDI program, when the file names one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub program: Option<i32>,
     /// The name it had before it was renamed, which is what the kept `<Sounds>` element
     /// ([`Track::gpif_sounds`]) still calls it: a save finds its `<Sound>` by it. `None`
     /// for a sound that was not renamed. Set by [`SoundEntry::rename`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub renamed_from: Option<String>,
 }
 

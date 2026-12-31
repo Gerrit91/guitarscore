@@ -648,3 +648,15 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     both frets, and the save leaves that end unmarked while the frets are the same and the
     user has not made the tie or hammer-on anew. A file with no far end marked anywhere (an
     early GuitarScore's) is still completed. Tests in `ties.rs`.
+72. Accents, bends, tempos and sounds of a `.gp` save (2026-12-31).
+    `src/io/gpif_export/notes.rs`: a normal accent is bit 8 (it was 2, which Guitar Pro does
+    not know). `src/io/gpif_import/helpers.rs`, `src/io/gpif_export/helpers.rs`,
+    `src/model/effects.rs`: a bend or whammy shape has all its four offsets, a middle that is
+    outside the bend is not a point of it, and the file's own numbers are written back while
+    the points are the ones they give (`BendEffect::written`). `src/model/tempo_mark.rs`: a
+    tempo that is whole when written with two decimals has no mark, so 90.0001 can be saved.
+    `src/model/track.rs`, `src/io/gpif_export/mod.rs`: a renamed sound keeps its own `<Sound>`
+    (`SoundEntry::renamed_from`). `src/model/{track,measure,chord}.rs`: no field is left out
+    when empty, because share links read them by position. Tests in
+    `gpif_import/effect_tests.rs`, `gpif_export/repeat_tests.rs`, `tempo_mark.rs` and
+    `gscore-io/src/share.rs`.

@@ -527,6 +527,34 @@ mod tests {
         assert!(missing.is_empty(), "append to KNOWN_KEYS: {missing:#?}");
     }
 
+    /// What only some of a track's sounds have comes back on those sounds. Fields left out
+    /// when empty made such a link impossible to open: the format reads them by position.
+    #[test]
+    fn what_only_one_sound_has_comes_back_on_it() {
+        let bytes = include_bytes!("../../../testdata/basic/advanced_ornaments.gp");
+        let song = import_guitar_pro_from_bytes(bytes).unwrap().song;
+        let mut gp = interop::as_gp(&song).clone();
+        let sound = |name: &str| gscore_gp::SoundEntry {
+            name: name.to_owned(),
+            ..Default::default()
+        };
+        let mut renamed = sound("Lead");
+        renamed.rename("Solo".to_owned());
+        renamed.role = Some("User".to_owned());
+        renamed.program = Some(30);
+        gp.tracks[0].sound_entries = vec![sound("Clean"), renamed, sound("Crunch")];
+        let link = share_bytes(&interop::from_gp(gp.clone()).unwrap()).unwrap();
+        let back = import_shared_bytes(&link).unwrap().song;
+        let sounds = &interop::as_gp(&back).tracks[0].sound_entries;
+        let names: Vec<_> = sounds.iter().map(|sound| sound.name.as_str()).collect();
+        assert_eq!(names, ["Clean", "Solo", "Crunch"]);
+        assert_eq!(sounds[1].role.as_deref(), Some("User"));
+        assert_eq!(sounds[1].program, Some(30));
+        // The others got the track's own program, not the one of the sound beside them.
+        assert_ne!(sounds[0].program, Some(30));
+        assert_ne!(sounds[2].program, Some(30));
+    }
+
     /// The tie and hammer-on ends a file leaves unmarked, which few notes have, come back on
     /// their own notes.
     #[test]

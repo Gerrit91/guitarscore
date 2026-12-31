@@ -539,4 +539,6 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "NoteEffect.hammer_unmarked?",
     "UnmarkedEnd.fret",
     "UnmarkedEnd.next",
+    "SoundEntry.renamed_from?",
+    "SoundEntry.renamed_from",
 ];
