@@ -54,8 +54,8 @@ To type frets again, click the tablature.
 
 ## Step entry
 
-`Shift+N` turns step entry on and off; `Escape` ends it too. While it is on, a note from the keyboard
-or MIDI moves the cursor on to the next beat:
+`Shift+N`, or its tile at the top of the edit palette, turns step entry on and off; `Escape` ends it
+too. While it is on, a note from the keyboard or MIDI moves the cursor on to the next beat:
 
 | Key | Does |
 |---|---|

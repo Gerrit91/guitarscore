@@ -37,6 +37,8 @@ gscore-cli gui testdata/basic/note_lengths.gp # start the built app from the com
 cargo xtask web                                # the browser build in dist/web (docs/web.md)
 cargo xtask web --smoke                        # also check it in headless Chromium
 cargo xtask web --soundfont PATH               # ship another .sf2; --no-soundfont for silence
+cargo xtask pictures                           # take the pictures of the README and manual again
+cargo xtask pictures palette sync-strip        # only these; --check only says which are outdated
 cargo xtask tones list                         # the saved modelled-guitar tones and their programs
 cargo xtask tones import --preset NAME --program N  # fill program N's built-in tone (its name is fixed)
 cargo xtask tones programs                     # the programs, their built-in tones and where those came from

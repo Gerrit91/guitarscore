@@ -7530,13 +7530,37 @@ fn the_design_mode_sets_where_the_tab_has_its_stems() {
     assert!(harness.query_all_by_label(above).next().is_some());
 }
 
-/// The palette's tile for the bars per line opens the layout of what the score shows.
+/// The palette's first section: the modes of the whole score, one at a time, and the layouts.
 #[test]
-fn the_bars_per_line_tile_opens_the_views_and_layouts() {
+fn the_palette_starts_with_the_modes_of_the_score() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
-    harness.get_by_label("Bars per line…").scroll_to_me();
-    harness.run();
-    harness.get_by_label("Bars per line…").click();
+    let modes = |harness: &Harness<'static, GuitarScoreApp>| {
+        let editor = harness.state().document().unwrap().editor();
+        (editor.step_entry(), harness.state().view().design_mode)
+    };
+    for (label, on) in [
+        ("Step entry", (true, false)),
+        ("Design mode", (false, true)),
+        ("Step entry", (true, false)),
+        ("Step entry", (false, false)),
+    ] {
+        harness.get_by_label(label).click();
+        harness.run();
+        assert_eq!(modes(&harness), on, "{label}");
+    }
+    let first = harness.get_by_label("Step entry").rect().bottom();
+    let clef = harness.get_by_label_contains("Clef").rect().top();
+    assert!(
+        first < clef,
+        "above the first section that enters something"
+    );
+}
+
+/// The palette's tile for the layouts opens the layout of what the score shows.
+#[test]
+fn the_layouts_tile_opens_the_views_and_layouts() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    harness.get_by_label("Views and layouts").click();
     harness.run();
     harness.get_by_label("Whole song: bars per line");
 }

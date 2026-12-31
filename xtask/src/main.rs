@@ -10,6 +10,7 @@ mod cmd;
 mod gtk;
 mod layers;
 mod mac_app;
+mod pictures;
 mod release_key;
 mod runner;
 mod sounds;
@@ -125,6 +126,18 @@ enum Task {
     Web {
         #[command(flatten)]
         options: web::Options,
+    },
+    /// Take the pictures of the README and the manual again
+    ///
+    /// Opens made-up songs in the app, offscreen, and writes the pictures in docs/media that
+    /// look different from before (the pictures example of gscore-app).
+    Pictures {
+        /// Only these, such as `palette` (default: all)
+        #[arg(value_name = "NAME")]
+        names: Vec<String>,
+        /// Write nothing; fail if a picture is outdated
+        #[arg(long)]
+        check: bool,
     },
     /// Audit saves of GP7 files in testdata, reference recordings and the private corpus
     ///
@@ -243,6 +256,7 @@ fn run(cli: Cli) -> TaskResult {
             sounds::install(&root, &names, from.as_deref())
         }
         Task::Web { options } => web::run(&root, options),
+        Task::Pictures { names, check } => pictures::run(&root, &names, check),
         Task::Corpus { paths } => corpus(&root, &paths),
         Task::ReleaseKey { out } => release_key::release_key(&out),
         Task::Sign { file } => release_key::sign(&root, &file),
