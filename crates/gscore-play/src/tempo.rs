@@ -44,28 +44,27 @@ pub fn micros_per_quarter(bpm: u32) -> u32 {
 
 impl TempoMap {
     /// The tempo while `measures` of `song` are played, with every change written in them,
-    /// whichever track it is on. A bar without one goes on in the tempo before it.
+    /// whichever track it is on. A bar without one goes on in the tempo before it, also after
+    /// a repeat or a jump; the volume and pan follow the same rule (see [`Line::held`]).
     pub(crate) fn of_song(song: &Song, measures: &[MeasureSpan]) -> Self {
         let bars = crate::timeline::written_bars(song);
         let points = song.tempo_points().into_iter().map(|point| {
             let tick = point.tick.max(0).unsigned_abs();
             (tick, f64::from(point.tempo), point.gradual)
         });
-        let mut points: Vec<_> = points.collect();
-        // The first bar has the song's tempo, also when a repeat or a jump comes back to it.
-        if points.first().is_none_or(|&(tick, ..)| tick > 0) {
-            points.insert(0, (0, f64::from(song.tempo()), false));
-        }
-        let line = Line::new(f64::from(song.tempo()), points);
+        let line = Line::new(f64::from(song.tempo()), points.collect());
+        let held = line.held(measures, &bars);
         let mut tempo = TempoMap::new(song.tempo());
-        for span in measures {
+        for (span, held) in measures.iter().zip(held) {
             let Some(&(bar, length)) = bars.get(span.measure.get()) else {
                 continue;
             };
             let feel = song.feel(span.measure).unwrap_or_default();
-            for tick in line.ticks_between(bar, bar.saturating_add(length)) {
+            let changes = line.ticks_between(bar, bar.saturating_add(length));
+            for tick in std::iter::once(bar).chain(changes) {
                 let played = span.swung(tick.saturating_sub(bar), feel).min(span.end);
-                let bpm = line.at(tick).round().clamp(1.0, 65_535.0) as u32;
+                let bpm = line.played_at(held, bar, tick).round();
+                let bpm = bpm.clamp(1.0, 65_535.0) as u32;
                 tempo.set(played, bpm);
             }
         }

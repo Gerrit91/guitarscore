@@ -13652,3 +13652,11 @@ means when the tab is edited later.
   longer gets the volume of a solo in the first one. The mixer's sliders show the same.
 - `test_voice_edits.rs` plays its songs side by side and shortens what it finds: 15,494 moves and
   swaps with `SEEDS=36` are clean. "Fill bars with rests" was fixed on 2026-12-29 already.
+
+## 2026-12-31 — Tempo, volume and pan after a repeat follow one rule
+
+- The latest change played holds until the next one: a repeat brings no earlier value back
+  (maintainer's decision). The tempo did so already; the volume and pan, which went back to what the
+  bar began with the first time, now do too, with the same code (`Line::held`). A track's sound
+  stays the exception: a repeated riff has its own again after a solo in the first ending.
+- Grace notes take their length from the tempo that is playing, not from the one written at the bar.
