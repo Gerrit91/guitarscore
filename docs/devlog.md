@@ -13637,3 +13637,18 @@ means when the tab is edited later.
 - Diff and merge show their pages with it, too. Previews of single bars keep the plain spacing.
 - The Page layout tab has parts of its own: paper and margins, score, header and footer, and what
   is the same for every song (spacing and font).
+
+## 2026-12-31 — Faults from longer random tests; volume and pan after a repeat
+
+- Moving notes to another voice in a pickup bar filled the other voice up to the time signature, so
+  the pickup grew and everything after it started later. It is filled as far as the bar lasts.
+- Swapping voices struck tied notes again when the voice was not used in the bar before them.
+- A hammer-on or pull-off reaches the next beat only. Playback also joined it past notes on other
+  strings and played the later note softly, without a pick. In 305 `.gp` files Guitar Pro marks an
+  end for 1 of 362 such notes, and for 99 % of those with their note in the next beat.
+- Lyrics keep clear of an accent, a tie or a slur under the notes and of the marks above the tab
+  ("PH", taps, trills): the room above the tab was fixed.
+- Volume and pan follow the sound's rule after a repeat or a jump (`Line::held`): a second ending no
+  longer gets the volume of a solo in the first one. The mixer's sliders show the same.
+- `test_voice_edits.rs` plays its songs side by side and shortens what it finds: 15,494 moves and
+  swaps with `SEEDS=36` are clean. "Fill bars with rests" was fixed on 2026-12-29 already.

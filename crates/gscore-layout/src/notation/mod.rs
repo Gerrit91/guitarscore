@@ -37,8 +37,8 @@ pub(crate) use draw::{
     paren_room, prefix_width, string_number_spots, tab_prefix_width, y_of,
 };
 pub(crate) use marks::{
-    ACCENT_BELOW_STAFF, BEND_LINE_REACH, BarlineEnd, HAMMER_LETTER_REACH, HAMMER_REACH, draw_arrow,
-    draw_barline_link, draw_bend_over_barline, ornaments_reach,
+    ACCENT_BELOW_STAFF, BEND_LINE_REACH, BarlineEnd, HAMMER_LETTER_REACH, HAMMER_REACH,
+    HAMMER_SLUR_REACH, draw_arrow, draw_barline_link, draw_bend_over_barline, ornaments_reach,
 };
 pub(crate) use pitch::{Alter, Clef};
 pub(crate) use rhythm::{draw_tab_rhythm, rhythm_depth};

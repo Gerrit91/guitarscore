@@ -309,7 +309,9 @@ pub(crate) fn collect(
             // Voices are independent: a tie in one must not extend a note of another on the
             // same string.
             let mut on_string: HashMap<(usize, u8), usize> = HashMap::new();
-            // The (voice, string) pairs whose last note hammers on or pulls off to the next.
+            // The (voice, string) pairs whose note in the beat before hammers on or pulls off to
+            // the next. Beyond a rest or a beat on other strings the note is picked, as in
+            // Guitar Pro.
             let mut hammering: HashSet<(usize, u8)> = HashSet::new();
             for span in measures {
                 // A bar-repetition mark plays the bar it repeats.
@@ -388,6 +390,10 @@ pub(crate) fn collect(
                         );
                         notes.extend(grace_notes);
                         let first_note = notes.len();
+                        let reached: HashSet<u8> = hammering
+                            .extract_if(|(voice, _)| *voice == voice_index)
+                            .map(|(_, string)| string)
+                            .collect();
                         for note in beat.notes() {
                             // A dead slapped beat is written as a cross instead of its notes.
                             if beat.is_dead_slapped() {
@@ -395,7 +401,7 @@ pub(crate) fn collect(
                             }
                             let kind = note.kind();
                             let string = note.string().map(|s| s.get()).unwrap_or(0);
-                            let hammered = hammering.remove(&(voice_index, string));
+                            let hammered = reached.contains(&string);
                             if note.is_hammer() {
                                 hammering.insert((voice_index, string));
                             }
