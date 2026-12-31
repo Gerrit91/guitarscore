@@ -13743,3 +13743,10 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
   modes look like buttons.
 - The number of strings and the octave have a frame with their steps in it (`icons::step_field`).
 - The click volume and the note spacing have the grid's slider (`mixer::volume_slider`).
+
+## 2026-12-31 — Faster tests
+
+- Test builds optimize the libraries (`opt-level = 2`) and, lightly, the crates below the app
+  (`Cargo.toml`, `profile.dev`). The checks for overflow and the debug assertions stay on.
+- Tests that open Audio I/O or picture a scrolled list wait until the app rests
+  (`common::settle`): a fixed number of steps was too few on a fast or a busy machine.

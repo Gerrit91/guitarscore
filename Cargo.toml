@@ -44,8 +44,32 @@ panic = "unwind"
 debug = "line-tables-only"
 
 # Dependencies without debug info at all.
+# The libraries are optimized: they are built once, and the tests draw, unpack and read with
+# them all the time (the app's tests ran four times as long without, 2026-12-31).
 [profile.dev.package."*"]
 debug = false
+opt-level = 2
+
+# So are, lightly, the crates below the app that read, lay out and change songs. The app stays
+# as it is: it is what is compiled most often. The checks for overflow and `debug_assert!` stay
+# on in all of them.
+[profile.dev.package.gscore-gp]
+opt-level = 1
+
+[profile.dev.package.gscore-model]
+opt-level = 1
+
+[profile.dev.package.gscore-io]
+opt-level = 1
+
+[profile.dev.package.gscore-layout]
+opt-level = 1
+
+[profile.dev.package.gscore-edit]
+opt-level = 1
+
+[profile.dev.package.gscore-play]
+opt-level = 1
 
 # The audio code is optimized in debug builds too: unoptimized, the modelled strings and
 # convolution take several times the time an audio buffer plays for, and playback
