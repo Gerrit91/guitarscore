@@ -42,6 +42,10 @@ the check and the write remains possible.
 Actions with options use their existing dialogs. Inline bar counts, stroke
 patterns and translated aliases from GP8 are still missing.
 
+**Instrument symbols (2026-12-31).** For a track without a stored symbol, the app uses
+the sound and string count. Those cannot distinguish a six-string baritone guitar
+from a clean guitar with the same program. New Track saves the chosen symbol in GP7.
+
 ## Sound and playback
 
 **Browser drum kits (2026-12-29).** A damaged kit falls back to the SoundFont

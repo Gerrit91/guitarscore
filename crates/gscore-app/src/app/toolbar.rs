@@ -17,7 +17,7 @@ use crate::state::MeasureSelection;
 
 /// The transposition's value field: the step pair and the tuning fork beside it stand as
 /// high, so the three boxes line up.
-const TRANSPOSE_FIELD: egui::Vec2 = vec2(30.0, 26.0);
+const TRANSPOSE_FIELD: egui::Vec2 = vec2(30.0, icons::BUTTON.y);
 
 /// Below this room the player leaves out "go to start" and "go to end" (Home and End, and
 /// the menus, still do it), so the rest fits a phone held upright.
@@ -331,6 +331,10 @@ impl GuitarScoreApp {
             let mut typed = ui
                 .data(|data| data.get_temp::<i32>(pending_id))
                 .unwrap_or(shown);
+            // DragValue also respects the theme's minimum height and text padding.
+            // Keep enough width for a signed two-digit value without growing the group.
+            ui.spacing_mut().interact_size = TRANSPOSE_FIELD;
+            ui.spacing_mut().button_padding = vec2(2.0, 2.0);
             let field = ui.add_sized(
                 TRANSPOSE_FIELD,
                 egui::DragValue::new(&mut typed)

@@ -657,8 +657,6 @@ impl GuitarScoreApp {
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     let mut chosen = None;
                     egui::Popup::menu(&icon_response).show(|ui| {
-                        ui.set_min_width(230.0);
-                        ui.set_max_width(230.0);
                         chosen = symbol_grid(ui, Some(snapshot.instrument), egui::vec2(32.0, 30.0));
                         if chosen.is_some() {
                             ui.close();
@@ -783,35 +781,70 @@ pub(super) fn symbol_grid(
     current: Option<InstrumentSymbol>,
     cell: egui::Vec2,
 ) -> Option<InstrumentSymbol> {
+    let gap = egui::vec2(2.0, 3.0);
+    ui.set_width(8.0 * (cell.x + gap.x) + 12.0);
+    // The picker opens with the track's own symbol in sight.
+    let frame = ui.ctx().cumulative_frame_nr();
+    let seen_id = ui.scope_id().with("symbol_grid_seen");
+    let seen = ui.data_mut(|data| data.get_temp::<(u64, u64)>(seen_id));
+    // The first frame only measures the popup, so the second one scrolls as well.
+    let opened = match seen {
+        Some((opened, last)) if last + 1 >= frame => opened,
+        _ => frame,
+    };
+    ui.data_mut(|data| data.insert_temp(seen_id, (opened, frame)));
+    let opening = frame <= opened + 1;
     let mut chosen = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(2.0, 3.0);
-        for candidate in InstrumentSymbol::ALL {
-            let (rect, response) = ui.allocate_exact_size(cell, egui::Sense::click());
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(
-                    egui::Role::Button,
-                    true,
-                    Some(candidate) == current,
-                    candidate.name(),
-                )
+    egui::ScrollArea::vertical()
+        .max_height(9.0 * (cell.y + gap.y))
+        .show(ui, |ui| {
+            let groups = super::instruments::GROUPS.iter().map(|group| {
+                let symbols = group.instruments.iter().map(|own| own.symbol);
+                (group.name, symbols.collect::<Vec<_>>())
             });
-            let tokens = style::tokens(ui);
-            let on = Some(candidate) == current;
-            if on {
-                ui.painter().rect_filled(rect, 4.0, tokens.accent);
-            } else if response.hovered() {
-                ui.painter().rect_filled(rect, 4.0, tokens.control_hover);
+            let general = super::instruments::GENERAL_SYMBOLS.to_vec();
+            for (name, symbols) in groups.chain([("General", general)]) {
+                let tokens = style::tokens(ui);
+                ui.label(RichText::new(name).small().color(tokens.text_weak));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = gap;
+                    for candidate in symbols {
+                        let on = Some(candidate) == current;
+                        let response = symbol_cell(ui, candidate, on, cell);
+                        if on && opening {
+                            response.scroll_to_me(Some(egui::Align::Center));
+                        }
+                        if response.clicked() {
+                            chosen = Some(candidate);
+                        }
+                    }
+                });
+                ui.add_space(4.0);
             }
-            let ink = if on { tokens.on_accent } else { tokens.text };
-            let picture = egui::Rect::from_center_size(rect.center(), egui::vec2(24.0, 22.0));
-            instrument::paint(ui.painter(), picture, candidate, ink);
-            if response.on_hover_text(candidate.name()).clicked() {
-                chosen = Some(candidate);
-            }
-        }
-    });
+        });
     chosen
+}
+
+/// One symbol of the picker, with its name as the tooltip.
+fn symbol_cell(
+    ui: &mut egui::Ui,
+    symbol: InstrumentSymbol,
+    on: bool,
+    cell: egui::Vec2,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(cell, egui::Sense::click());
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, symbol.name()));
+    let tokens = style::tokens(ui);
+    if on {
+        ui.painter().rect_filled(rect, 4.0, tokens.accent);
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, 4.0, tokens.control_hover);
+    }
+    let ink = if on { tokens.on_accent } else { tokens.text };
+    let picture = egui::Rect::from_center_size(rect.center(), egui::vec2(24.0, 22.0));
+    instrument::paint(ui.painter(), picture, symbol, ink);
+    response.on_hover_text(symbol.name())
 }
 
 /// The instrument: what kind of track it is, and whether it is a drum kit.
@@ -1531,5 +1564,25 @@ impl GuitarScoreApp {
                 CardAction::OpenAutomation => self.open_sound_automation(track),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The picker is longer than its window, so it opens where the track's symbol is.
+    #[test]
+    fn the_symbol_picker_opens_at_the_tracks_own_symbol() {
+        use egui_kittest::kittest::Queryable as _;
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(320.0, 400.0))
+            .build_ui(|ui| {
+                let _ = symbol_grid(ui, Some(InstrumentSymbol::Gunshot), egui::vec2(32.0, 30.0));
+            });
+        harness.run();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(320.0, 330.0));
+        assert!(screen.contains_rect(harness.get_by_label("Gunshot").rect()));
+        assert!(!screen.contains_rect(harness.get_by_label("Jazz guitar").rect()));
     }
 }

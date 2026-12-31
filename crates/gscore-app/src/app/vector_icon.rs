@@ -16,6 +16,10 @@ pub(crate) enum Part {
     Fill(&'static [&'static str]),
     /// A stroke along a path, this wide (in box units), with round ends.
     Line(&'static str, f32),
+    /// A stroke that takes away what was drawn before it.
+    Gap(&'static str, f32),
+    /// Another icon's parts, scaled and then moved: `(parts, scale, (x, y))`.
+    Placed(&'static [Part], f32, (f32, f32)),
 }
 
 /// How many samples a pixel takes across and down (16 per pixel, smooth edges).
@@ -65,30 +69,8 @@ pub(crate) fn paint(
 pub(crate) fn rasterize(parts: &[Part], pixels: usize) -> ColorImage {
     let samples = pixels * SUPERSAMPLE;
     let scale = samples as f32 / 100.0;
-    // Every shape as closed polygons in sample coordinates, filled by the even-odd rule:
-    // a fill with its holes is one shape; each piece of a line is a shape of its own, so
-    // pieces that overlap where they meet do not cancel out.
-    let mut shapes: Vec<Vec<Vec<(f32, f32)>>> = Vec::new();
-    for part in parts {
-        match part {
-            Part::Fill(paths) => shapes.push(
-                paths
-                    .iter()
-                    .flat_map(|path| polygons(path))
-                    .map(|polygon| scaled(polygon, scale))
-                    .collect(),
-            ),
-            Part::Line(path, width) => {
-                for points in polygons(path) {
-                    for pair in points.windows(2) {
-                        if let [a, b] = pair {
-                            shapes.push(vec![scaled(capsule(*a, *b, width / 2.0), scale)]);
-                        }
-                    }
-                }
-            }
-        }
-    }
+    let mut shapes = Vec::new();
+    add_shapes(parts, scale, (0.0, 0.0), &mut shapes);
     let mut coverage = vec![0_u16; pixels * pixels];
     let mut inside = vec![false; samples];
     let mut crossings = Vec::new();
@@ -97,7 +79,7 @@ pub(crate) fn rasterize(parts: &[Part], pixels: usize) -> ColorImage {
         inside.fill(false);
         for shape in &shapes {
             crossings.clear();
-            for polygon in shape {
+            for polygon in &shape.polygons {
                 for (index, &(x0, y0)) in polygon.iter().enumerate() {
                     let Some(&(x1, y1)) = polygon.get((index + 1) % polygon.len()) else {
                         continue;
@@ -116,7 +98,7 @@ pub(crate) fn rasterize(parts: &[Part], pixels: usize) -> ColorImage {
                     continue;
                 }
                 for sample in inside.iter_mut().take(last as usize + 1).skip(first) {
-                    *sample = true;
+                    *sample = shape.draws;
                 }
             }
         }
@@ -138,11 +120,53 @@ pub(crate) fn rasterize(parts: &[Part], pixels: usize) -> ColorImage {
     ColorImage::new([pixels, pixels], pixels_rgba)
 }
 
-fn scaled(polygon: Vec<(f32, f32)>, scale: f32) -> Vec<(f32, f32)> {
-    polygon
-        .into_iter()
-        .map(|(x, y)| (x * scale, y * scale))
-        .collect()
+/// Closed polygons in sample coordinates, filled together by the even-odd rule.
+struct Shape {
+    polygons: Vec<Vec<(f32, f32)>>,
+    /// Whether it draws, or takes away what is below it.
+    draws: bool,
+}
+
+/// Adds every shape of `parts`, scaled and moved. A fill with its holes is one shape; each
+/// piece of a line is a shape of its own, so pieces that overlap where they meet do not
+/// cancel out.
+fn add_shapes(parts: &[Part], scale: f32, offset: (f32, f32), shapes: &mut Vec<Shape>) {
+    let place = |polygon: Vec<(f32, f32)>| -> Vec<(f32, f32)> {
+        polygon
+            .into_iter()
+            .map(|(x, y)| (x * scale + offset.0, y * scale + offset.1))
+            .collect()
+    };
+    for part in parts {
+        match part {
+            Part::Fill(paths) => shapes.push(Shape {
+                polygons: paths
+                    .iter()
+                    .flat_map(|path| polygons(path))
+                    .map(place)
+                    .collect(),
+                draws: true,
+            }),
+            Part::Line(path, width) | Part::Gap(path, width) => {
+                for points in polygons(path) {
+                    for pair in points.windows(2) {
+                        if let [a, b] = pair {
+                            shapes.push(Shape {
+                                polygons: vec![place(capsule(*a, *b, width / 2.0))],
+                                draws: matches!(part, Part::Line(..)),
+                            });
+                        }
+                    }
+                }
+            }
+            Part::Placed(parts, own, (x, y)) => add_shapes(
+                parts,
+                scale * own,
+                (offset.0 + x * scale, offset.1 + y * scale),
+                shapes,
+            ),
+        }
+    }
 }
 
 /// A round-ended stroke from `a` to `b`, `radius` thick on each side, as a polygon.
@@ -263,6 +287,36 @@ mod tests {
             alpha(&image, 5, 1) < 255,
             "the line's round end is not square"
         );
+    }
+
+    #[test]
+    fn a_placed_icon_is_scaled_and_moved() {
+        const SQUARE: &[Part] = &[Part::Fill(&["M 0 0 L 100 0 L 100 100 L 0 100 Z"])];
+        const HALF: &[Part] = &[Part::Placed(SQUARE, 0.5, (40.0, 20.0))];
+        let image = rasterize(HALF, 10);
+        for (x, y, covered) in [
+            (4, 2, 255),
+            (8, 6, 255),
+            (3, 4, 0),
+            (9, 4, 0),
+            (6, 1, 0),
+            (6, 7, 0),
+        ] {
+            assert_eq!(alpha(&image, x, y), covered, "{x}, {y}");
+        }
+    }
+
+    #[test]
+    fn a_gap_takes_away_what_is_below_it_alone() {
+        const CROSSED: &[Part] = &[
+            Part::Fill(&["M 0 0 L 100 0 L 100 100 L 0 100 Z"]),
+            Part::Gap("M 50 0 L 50 100", 40.0),
+            Part::Line("M 0 50 L 100 50", 20.0),
+        ];
+        let image = rasterize(CROSSED, 10);
+        assert_eq!(alpha(&image, 1, 1), 255, "beside the gap");
+        assert_eq!(alpha(&image, 5, 1), 0, "in the gap");
+        assert_eq!(alpha(&image, 5, 5), 255, "drawn after the gap");
     }
 
     #[test]
