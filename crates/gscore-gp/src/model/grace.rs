@@ -106,6 +106,8 @@ fn can_attach(grace: &Beat, main: &Beat) -> bool {
             && on_beat(note) == first_on_beat
             && matches!(note.kind, NoteType::Normal | NoteType::Dead)
             && (0..=i16::from(i8::MAX)).contains(&note.value)
+            // An attached grace note has no place for a tie end the file left unmarked.
+            && note.tie_unmarked.is_none()
             && plain_effects(&note.effect)
     })
 }

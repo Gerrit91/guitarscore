@@ -91,6 +91,43 @@ fn hammer_on_toggles() {
     );
 }
 
+/// A tie and a hammer-on whose far ends the file left unmarked are marked at both ends once
+/// the user takes them off and makes them again; undoing that brings the file's marks back.
+#[test]
+fn a_tie_and_a_hammer_on_made_again_are_marked_at_both_ends() {
+    let end = |fret, next| Some(gscore_gp::UnmarkedEnd { fret, next });
+    let mut gp = one_measure(vec![beat(4, &[(1, 7)]), beat(4, &[(1, 7)])]);
+    let beats = &mut gp.tracks[0].measures[0].voices[0].beats;
+    beats[0].notes[0].tie_unmarked = end(7, 7);
+    beats[0].notes[0].effect.hammer = true;
+    beats[0].notes[0].effect.hammer_unmarked = end(7, 7);
+    beats[1].notes[0].kind = gscore_gp::NoteType::Tie;
+    let mut song = from_gp(gp).unwrap();
+    let marks = |song: &Song| {
+        let xml = song.inner().write_gpif().unwrap();
+        (
+            xml.contains("<Tie origin=\"true\""),
+            xml.contains("HopoDestination"),
+        )
+    };
+    assert_eq!(marks(&song), (false, false), "as the file has them");
+
+    let changes = [
+        song.set_note_tie(at(1), string(1), false).unwrap(),
+        song.set_note_tie(at(1), string(1), true).unwrap(),
+        song.set_note_effect(at(0), string(1), NoteEffect::Hammer(false))
+            .unwrap(),
+        song.set_note_effect(at(0), string(1), NoteEffect::Hammer(true))
+            .unwrap(),
+    ];
+    assert_eq!(marks(&song), (true, true));
+
+    for change in changes.iter().rev() {
+        song.revert(change).unwrap();
+    }
+    assert_eq!(marks(&song), (false, false));
+}
+
 #[test]
 fn bend_shape_is_written_read_back_and_removed() {
     let shape = BendShape::new(BendKind::Up, vec![point(0, 0), point(6, 4), point(12, 3)]).unwrap();

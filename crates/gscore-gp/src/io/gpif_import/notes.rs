@@ -161,12 +161,13 @@ pub(super) fn convert_note(
             // GuitarScore fix: GPIF marks both ends of a hammer-on/pull-off
             // (`HopoOrigin` on the first note, `HopoDestination` on the second), while the
             // legacy model has a single `hammer` flag that means "origin" (as GP3-5 store
-            // it). Ignoring the destination keeps both formats identical and lets the ASCII
-            // dump print one `h` per pair.
+            // it). Keeping only the origin keeps both formats identical and lets the ASCII
+            // dump print one `h` per pair. An origin whose destination the file does not
+            // mark is remembered once all notes are read (`keep_unmarked_ends`).
             "HopoOrigin" if prop.enable.is_some() => {
                 s_note.effect.hammer = true;
             }
-            "HopoDestination" => {}
+            "HopoDestination" => s_note.hopo_destination = prop.enable.is_some(),
             // GuitarScore additions.
             "LeftHandTapped" => s_note.effect.left_hand_tapped = true,
             "ShowStringNumber" => s_note.effect.show_string_number = true,

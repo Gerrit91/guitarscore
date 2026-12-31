@@ -527,6 +527,44 @@ mod tests {
         assert!(missing.is_empty(), "append to KNOWN_KEYS: {missing:#?}");
     }
 
+    /// The tie and hammer-on ends a file leaves unmarked, which few notes have, come back on
+    /// their own notes.
+    #[test]
+    fn unmarked_ends_come_back_on_their_notes() {
+        let bytes = include_bytes!("../../../testdata/basic/advanced_ornaments.gp");
+        let song = import_guitar_pro_from_bytes(bytes).unwrap().song;
+        let mut gp = interop::as_gp(&song).clone();
+        let mut notes: Vec<_> = gp.tracks[0]
+            .measures
+            .iter_mut()
+            .flat_map(|measure| &mut measure.voices)
+            .flat_map(|voice| &mut voice.beats)
+            .flat_map(|beat| &mut beat.notes)
+            .collect();
+        // The last tie loses its origin mark, and the last hammer-on its destination's.
+        let tie = notes.iter().rposition(|note| note.tie_origin).unwrap();
+        let fret = notes[tie].value;
+        notes[tie].tie_origin = false;
+        notes[tie].tie_unmarked = Some(gscore_gp::UnmarkedEnd { fret, next: fret });
+        let hammer = notes.iter().rposition(|note| note.effect.hammer).unwrap();
+        let next = notes[hammer + 1].value;
+        let fret = notes[hammer].value;
+        notes[hammer].effect.hammer_unmarked = Some(gscore_gp::UnmarkedEnd { fret, next });
+        let ends = |gp: &gscore_gp::Song| -> Vec<_> {
+            gp.tracks[0]
+                .measures
+                .iter()
+                .flat_map(|measure| &measure.voices)
+                .flat_map(|voice| &voice.beats)
+                .flat_map(|beat| &beat.notes)
+                .map(|note| (note.tie_unmarked, note.effect.hammer_unmarked))
+                .collect()
+        };
+        let link = share_bytes(&interop::from_gp(gp.clone()).unwrap()).unwrap();
+        let back = import_shared_bytes(&link).unwrap().song;
+        assert_eq!(ends(interop::as_gp(&back)), ends(&gp));
+    }
+
     /// A format 2 payload around `body`, as [`share_bytes`] compresses it.
     fn with_body(body: &[u8]) -> Vec<u8> {
         let params = brotli::enc::BrotliEncoderParams {

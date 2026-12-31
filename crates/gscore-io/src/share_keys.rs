@@ -535,4 +535,8 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "PageSetup.first_indent",
     "PageSetup.line_space",
     "GpifBeatKept.grace_on_beat",
+    "Note.tie_unmarked?",
+    "NoteEffect.hammer_unmarked?",
+    "UnmarkedEnd.fret",
+    "UnmarkedEnd.next",
 ];

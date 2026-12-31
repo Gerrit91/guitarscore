@@ -892,6 +892,7 @@ impl SongGpifOps for Song {
         keep_read_against(&mut self.tracks, &self.measure_headers);
         flip_note_strings(&mut self.tracks);
         spread_shared_strings(&mut self.tracks);
+        crate::io::gpif_export::keep_unmarked_ends(&mut self.tracks);
         convert_trills(&mut self.tracks, false);
         // GuitarScore addition: tempo changes inside a bar go on their beats.
         let mid_bar: Vec<tempo::MidTempo> = gpif

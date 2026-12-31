@@ -23,9 +23,9 @@ pub(super) fn build_beat_xml(
     chord_id: Option<i32>,
     next_note_id: &mut i32,
     prev_velocity: &mut i16,
-    // For a string: whether a tie starts from its note, and whether a hammer-on or
-    // pull-off lands on it.
-    links: impl Fn(i8) -> (bool, bool),
+    // For a note (its index in the beat): whether a tie that is marked starts from it, and
+    // whether a hammer-on or pull-off that is marked lands on it.
+    links: impl Fn(usize) -> (bool, bool),
 ) -> GpResult<BeatExport> {
     let mut note_xmls: Vec<String> = Vec::new();
     let mut note_ids: Vec<i32> = Vec::new();
@@ -43,14 +43,14 @@ pub(super) fn build_beat_xml(
 
     // Build note XMLs
     if beat.status == BeatStatus::Normal {
-        for note in &beat.notes {
+        for (index, note) in beat.notes.iter().enumerate() {
             let note_id = next_id(next_note_id)?;
             note_ids.push(note_id);
             note_xmls.push(build_note_xml(
                 note,
                 instrument,
                 note_id,
-                links(note.string),
+                links(index),
                 beat.effect.slap_effect == SlapEffect::Tapping,
                 read_velocity,
             ));

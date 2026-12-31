@@ -371,7 +371,7 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     and struck every tied note anew without them (heard in the M22 reference tabs, notes
     tied across bar lines). The model keeps only the destination, so the writer finds the
     origins per staff and voice: the last note on the tied note's string, also across bar
-    lines; a rest ends it, grace beats are passed over. Tests in the module.
+    lines; a rest ends it, grace beats are passed over. Tests in the module. (Its reach: see 71.)
 52. The save audit's remaining verbatim data (`src/io/gpif/{mod,bars}.rs`,
     `src/io/gpif_import/{mod,helpers}.rs`, `src/io/gpif_export/{mod,helpers}.rs`,
     `src/model/{song,track,measure}.rs`, `src/io/gpx/mod.rs`, 2026-11-24): a save still
@@ -637,3 +637,14 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     a change of instrument the later notes and keys are rewritten for the first one, so
     that every note sounds as it should, and a notice says so. Regression tests
     are in `gscore-io/tests/test_musicxml_import.rs`.
+71. Tie and hammer-on marks the file does not have (`src/io/gpif_export/ties.rs`,
+    `src/io/gpif_import/{mod,notes}.rs`, `src/model/{note,grace}.rs`, 2026-12-31): a save
+    added `<Tie origin="true">` and `HopoDestination` to notes that had none. The writer
+    looked back to the last note on the string over any number of beats; Guitar Pro links a
+    note to the voice's next beat only. In 406 `.gp` files (about 63 600 tied notes and
+    15 400 hammer-ons) no link goes further; a grace note of the tied note's own fret is the
+    tie's origin itself. Where the file marks one end only of a link to the next beat,
+    `Note::tie_unmarked` or `NoteEffect::hammer_unmarked` (`UnmarkedEnd`) remembers it with
+    both frets, and the save leaves that end unmarked while the frets are the same and the
+    user has not made the tie or hammer-on anew. A file with no far end marked anywhere (an
+    early GuitarScore's) is still completed. Tests in `ties.rs`.

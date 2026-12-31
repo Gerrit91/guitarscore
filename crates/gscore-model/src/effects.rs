@@ -497,7 +497,11 @@ impl NoteEffect {
     /// Applies this effect to `note`, leaving the note's other effects untouched.
     pub(crate) fn apply(&self, note: &mut gscore_gp::Note) -> Result<(), ModelError> {
         match self {
-            NoteEffect::Hammer(on) => note.effect.hammer = *on,
+            NoteEffect::Hammer(on) => {
+                note.effect.hammer = *on;
+                // One the user sets is saved with both its ends marked.
+                note.effect.hammer_unmarked = None;
+            }
             NoteEffect::Bend(shape) => {
                 note.effect.bend = match shape {
                     Some(shape) => Some(bend_to_gp(shape)?),
