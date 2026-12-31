@@ -21,8 +21,8 @@ impl Song {
     /// Gives the track the open strings `strings`, the lowest first, and the capo `capo`. Its
     /// notes keep their pitch and get new strings and frets.
     ///
-    /// It fails for a drum kit, and when more notes sound together than there are strings. Of a
-    /// grand staff the upper staff changes.
+    /// It fails for a drum kit, and when more notes sound together than there are strings. A
+    /// lower staff with the same strings changes too; one with its own, as a keyboard's, not.
     pub fn set_track_tuning(
         &mut self,
         at: TrackIndex,
@@ -50,7 +50,9 @@ impl Song {
             ));
         }
         let mut changed = self.clone();
-        changed.restring(at, &new, capo)?;
+        for staff in self.staves_tuned_alike(at) {
+            changed.restring(at, staff, &new, capo)?;
+        }
         let track = changed.inner().tracks.get(at.get()).cloned();
         let track = track.ok_or_else(|| ModelError::Invalid(format!("{at}: no such track")))?;
         self.keep_sync_points(|song| {
@@ -67,32 +69,49 @@ impl Song {
         })
     }
 
-    fn restring(&mut self, at: TrackIndex, new: &[(i8, i8)], capo: u8) -> Result<(), ModelError> {
-        let track = self.inner().tracks.get(at.get());
-        let track = track.ok_or_else(|| ModelError::Invalid(format!("{at}: no such track")))?;
-        let old = track.strings.clone();
+    fn restring(
+        &mut self,
+        at: TrackIndex,
+        staff: StaffIndex,
+        new: &[(i8, i8)],
+        capo: u8,
+    ) -> Result<(), ModelError> {
+        let track = self.track(at).and_then(|track| track.on_staff(staff));
+        let track = track.ok_or_else(|| ModelError::Invalid(format!("{at}: no such staff")))?;
+        let (old, old_capo) = (
+            track.staff_data().strings.to_vec(),
+            track.staff_data().offset,
+        );
         let sounding = |strings: &[(i8, i8)], capo: i32| -> Vec<(i8, i8)> {
             let capo = i8::try_from(capo).unwrap_or(0);
             let strings = strings.iter();
             let strings = strings.map(|(number, pitch)| (*number, pitch.saturating_add(capo)));
             strings.collect()
         };
-        let before = sounding(&old, track.offset);
+        let before = sounding(&old, old_capo);
         // The strings that go stay until every note has left them.
         let more = |number: i8| !new.iter().any(|(own, _)| *own == number);
         let mut strings = new.to_vec();
         strings.extend(old.iter().filter(|(number, _)| more(*number)));
         let now = sounding(&strings, capo.into());
 
-        let places = self.first_staff_notes(at);
+        let places = self.staff_notes(at, staff);
         self.sound_as_written(&places)?;
         self.edit_notes(&places, |note| refret(note, &before, &now))?;
         let _ = self.edit_track_settings(|inner| {
             let track = track_mut(inner, at)?;
-            track.strings.clone_from(&strings);
-            track.offset = capo.into();
-            track.has_tuning = true;
-            track.tuning_label = None;
+            let lower = staff.get().checked_sub(1);
+            if let Some(lower) = lower.and_then(|lower| track.staves.get_mut(lower)) {
+                lower.strings.clone_from(&strings);
+                lower.offset = capo.into();
+                lower.has_tuning = true;
+                lower.tuning_label = None;
+            } else {
+                track.strings.clone_from(&strings);
+                track.offset = capo.into();
+                track.has_tuning = true;
+                track.tuning_label = None;
+            }
             if crate::instrument::classify(track) != InstrumentKind::Strings {
                 track.instrument_type = None;
                 track.instrument_name = None;
@@ -115,9 +134,14 @@ impl Song {
         let afresh = true;
         let found = self.search(&places, &Wish { area, afresh });
         let _ = self.replace_notes(found.into_beats())?;
-        self.clear_strings(at, new, &now)?;
+        self.clear_strings(at, staff, new, &now)?;
         let _ = self.edit_track_settings(|inner| {
-            track_mut(inner, at)?.strings = new.to_vec();
+            let track = track_mut(inner, at)?;
+            let lower = staff.get().checked_sub(1);
+            match lower.and_then(|lower| track.staves.get_mut(lower)) {
+                Some(lower) => lower.strings = new.to_vec(),
+                None => track.strings = new.to_vec(),
+            }
             Ok(Change {
                 kind: ChangeKind::TrackCapo { at, previous: 0 },
             })
@@ -125,15 +149,16 @@ impl Song {
         Ok(())
     }
 
-    /// Every note of the track's first staff.
-    fn first_staff_notes(&self, at: TrackIndex) -> Vec<Place> {
+    /// Every note of one of the track's staves.
+    fn staff_notes(&self, at: TrackIndex, staff: StaffIndex) -> Vec<Place> {
         let mut places = Vec::new();
-        for measure in self.track(at).iter().flat_map(|track| track.measures()) {
+        let track = self.track(at).and_then(|track| track.on_staff(staff));
+        for measure in track.iter().flat_map(|track| track.measures()) {
             for voice in measure.voices() {
                 for beat in voice.beats() {
                     let place = BeatPosition {
                         track: at,
-                        staff: StaffIndex::new(0),
+                        staff,
                         measure: measure.index(),
                         voice: voice.index(),
                         beat: beat.index(),
@@ -168,7 +193,9 @@ impl Song {
     /// heard as.
     fn sound_as_written(&mut self, places: &[Place]) -> Result<(), ModelError> {
         for (at, string) in places {
-            let (Some(track), Some(beat)) = (self.track(at.track), self.beat(*at)) else {
+            let track = self.track(at.track);
+            let track = track.and_then(|track| track.on_staff(at.staff));
+            let (Some(track), Some(beat)) = (track, self.beat(*at)) else {
                 continue;
             };
             let mut notes = beat.notes();
@@ -201,12 +228,13 @@ impl Song {
     fn clear_strings(
         &mut self,
         at: TrackIndex,
+        staff: StaffIndex,
         new: &[(i8, i8)],
         sounding: &[(i8, i8)],
     ) -> Result<(), ModelError> {
         let gone = |string: &StringNumber| usize::from(string.get()) > new.len();
         loop {
-            let places = self.first_staff_notes(at);
+            let places = self.staff_notes(at, staff);
             let Some(first) = places.iter().find(|(_, string)| gone(string)) else {
                 return Ok(());
             };
@@ -317,6 +345,86 @@ mod tests {
         assert!(differences(&before, &song).is_empty());
     }
 
+    /// The lower staff of a guitar on a grand staff has the guitar's strings, whichever way
+    /// they are changed.
+    #[test]
+    fn a_grand_staffs_lower_strings_follow_the_upper_ones() {
+        type Edit = fn(&mut Song) -> Result<Change, ModelError>;
+        let at = TrackIndex::new(0);
+        let high = [TestNote::new(1, 5)];
+        let low = [TestNote::new(5, 3)];
+        let mut before = testing::song_with_notes(&[(4, &high), (4, &low)]).unwrap();
+        let _ = before.set_grand_staff(at, true).unwrap();
+        let edits: [Edit; 6] = [
+            |song| {
+                let string = StringNumber::new(6).unwrap();
+                song.set_track_string_pitch(TrackIndex::new(0), string, Pitch::new(38).unwrap())
+            },
+            |song| song.set_track_capo(TrackIndex::new(0), 2),
+            |song| song.set_track_strings(TrackIndex::new(0), 7),
+            |song| song.set_track_strings(TrackIndex::new(0), 5),
+            |song| song.set_track_tuning_name(TrackIndex::new(0), "Mine"),
+            |song| tuned(song, &BASS, 0),
+        ];
+        let written = |song: &Song| {
+            let track = song.track(at).unwrap();
+            let lower = track.on_staff(StaffIndex::new(1)).unwrap();
+            let bar = lower.measure(MeasureIndex::new(0)).unwrap();
+            let beats: Vec<_> = bar
+                .voices()
+                .flat_map(|voice| voice.beats().collect::<Vec<_>>())
+                .collect();
+            let notes = beats
+                .iter()
+                .flat_map(|beat| beat.notes().collect::<Vec<_>>());
+            notes
+                .map(|note| lower.written_pitch(&note).unwrap().get())
+                .collect::<Vec<_>>()
+        };
+        for (number, edit) in edits.into_iter().enumerate() {
+            let mut song = before.clone();
+            let change = edit(&mut song).unwrap();
+            let track = &song.inner().tracks[0];
+            let lower = &track.staves[0];
+            assert_eq!(lower.strings, track.strings, "edit {number}");
+            assert_eq!(lower.offset, track.offset, "edit {number}");
+            assert_eq!(lower.tuning_label, track.tuning_label, "edit {number}");
+            assert!(!differences(&before, &song).is_empty(), "edit {number}");
+            if number == 5 {
+                assert_eq!(
+                    written(&song),
+                    written(&before),
+                    "the notes keep their pitch"
+                );
+            }
+            song.revert(&change).unwrap();
+            assert!(differences(&before, &song).is_empty(), "undo {number}");
+        }
+        // A string the lower staff plays on cannot go.
+        assert!(before.clone().set_track_strings(at, 4).is_err());
+    }
+
+    /// A keyboard's lower staff has strings of its own.
+    #[test]
+    fn a_lower_staff_with_other_strings_keeps_them() {
+        let at = TrackIndex::new(0);
+        let note = [TestNote::new(1, 5)];
+        let mut song = testing::song_with_notes(&[(4, &note)]).unwrap();
+        let _ = song.set_grand_staff(at, true).unwrap();
+        let own = vec![(1, 43), (2, 38), (3, 33), (4, 28), (5, 23)];
+        let _ = song.edit_track_settings(|inner| {
+            inner.tracks[0].staves[0].strings.clone_from(&own);
+            Ok(())
+        });
+        let _ = tuned(&mut song, &[38, 45, 50, 55, 59, 64], 0).unwrap();
+        assert_eq!(song.inner().tracks[0].staves[0].strings, own);
+        let string = StringNumber::new(1).unwrap();
+        let _ = song
+            .set_track_string_pitch(at, string, Pitch::new(62).unwrap())
+            .unwrap();
+        assert_eq!(song.inner().tracks[0].staves[0].strings, own);
+    }
+
     #[test]
     fn a_note_below_the_strings_has_a_negative_fret() {
         let low = [TestNote::new(6, 0)];
@@ -344,7 +452,7 @@ mod tests {
         let mut song = testing::song_with_notes(&beats).unwrap();
         let first = song.track(TrackIndex::new(0)).unwrap();
         assert_eq!(first.string_count(), 6);
-        let at = song.first_staff_notes(TrackIndex::new(0))[0];
+        let at = song.staff_notes(TrackIndex::new(0), StaffIndex::new(0))[0];
         let slide = NoteEffect::Slide(SlideKind::LegatoSlideTo, true);
         let _ = song.set_note_effect(at.0, at.1, slide).unwrap();
         let _ = tuned(&mut song, &BASS, 0).unwrap();

@@ -151,6 +151,16 @@ fn cursor_scroll(
     Some((line, Some(Align::TOP)))
 }
 
+/// How much lower the practice view's page starts so that the track's `chip`, floating over
+/// its top, covers none of the header's `texts` (the title, the artist).
+fn room_under_chip(chip: Rect, texts: impl Iterator<Item = Rect>) -> f32 {
+    const GAP: f32 = 8.0;
+    texts
+        .filter(|text| chip.expand(GAP).intersects(*text))
+        .map(|text| chip.bottom() + GAP - text.top())
+        .fold(0.0, f32::max)
+}
+
 /// Where the view scrolls so `line`, all staves of the line the cursor is on, is the first in
 /// it. Where `visible` is too low for all of them, the part `needed` (the cursor's column, or
 /// crowded notes) is in it anyway. The song's first line stays under the title of the page,
@@ -315,6 +325,7 @@ impl GuitarScoreApp {
         let view = ui.available_rect_before_wrap();
         let covered = view.bottom() - self.above_score_views(view).bottom();
         let page_key = self.page_scroll.take();
+        let chip = self.practice.chip;
         if self.tabs.get(self.active).is_none() {
             self.empty_workspace(ui);
             return;
@@ -693,9 +704,21 @@ impl GuitarScoreApp {
                     | ScoreView::ScreenHorizontal => Arrangement::new(&layout, 1),
                 };
                 let page = canvas::page_size(&layout, &arrangement, zoom);
+                let page_left = view.left() + (available - page.x).max(2.0 * page_margin) / 2.0;
+                let above = chip.filter(|_| practice).map_or(0.0, |chip| {
+                    let texts = layout.header_texts.iter().map(|text| {
+                        let place = arrangement.rect(text.rect);
+                        Rect::from_min_size(
+                            egui::pos2(page_left, view.top() + page_margin)
+                                + Vec2::new(place.origin.x, place.origin.y) * scale,
+                            Vec2::new(place.width, place.height) * scale,
+                        )
+                    });
+                    room_under_chip(chip, texts)
+                });
                 let size = egui::vec2(
                     (page.x + 2.0 * page_margin).max(available),
-                    page.y + 2.0 * page_margin + covered,
+                    page.y + 2.0 * page_margin + above + covered,
                 );
                 // In the practice view the page takes every drag: a mouse's (or a finger's held
                 // still first) selects bars, a finger's swipe scrolls the score (below).
@@ -713,7 +736,10 @@ impl GuitarScoreApp {
                         zoom_gesture *= delta;
                     }
                 }
-                let origin = egui::pos2(rect.center().x - page.x / 2.0, rect.top() + page_margin);
+                let origin = egui::pos2(
+                    rect.center().x - page.x / 2.0,
+                    rect.top() + page_margin + above,
+                );
                 // The screen views are paper from edge to edge: no pages, no canvas around them.
                 let surface = if score_view.on_pages() {
                     canvas::Surface::Pages
@@ -2190,10 +2216,27 @@ mod tests {
     use gscore_layout::{BeatPlace, MeasurePlace, Places, SystemPlace};
 
     use super::{
-        cursor_scroll, editing_measure, line_to_top, page_scroll, screen_turn,
+        cursor_scroll, editing_measure, line_to_top, page_scroll, room_under_chip, screen_turn,
         shift_click_selection, shown_selection,
     };
     use egui::Rect;
+
+    #[test]
+    fn the_page_starts_lower_only_where_the_chip_covers_its_header() {
+        let rect = |left: f32, top: f32, right: f32, bottom: f32| {
+            Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, bottom))
+        };
+        let chip = rect(208.0, 12.0, 378.0, 56.0);
+        let artist = rect(150.0, 76.0, 240.0, 90.0);
+        // A phone: the title reaches under the chip and comes to lie below it.
+        let title = rect(115.0, 36.0, 270.0, 66.0);
+        let room = room_under_chip(chip, [title, artist].into_iter());
+        assert!(title.top() + room >= chip.bottom());
+        // A short title, and one on a tablet, end before the chip.
+        let short = rect(100.0, 36.0, 190.0, 66.0);
+        assert!(room_under_chip(chip, [short, artist].into_iter()) <= 0.0);
+        assert!(room_under_chip(chip, std::iter::empty()) <= 0.0);
+    }
 
     #[test]
     fn a_line_is_shown_with_all_its_staves_or_at_least_what_is_needed() {

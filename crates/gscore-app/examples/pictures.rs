@@ -34,7 +34,7 @@ use gscore_app::{GuitarScoreApp, PracticeChoice, VideoPlayer, VideoStatus};
 use gscore_edit::{Command, Editor, parse_line};
 use gscore_model::{MeasureIndex, TrackIndex};
 use gscore_session::{FileFormat, SaveOptions};
-use image::RgbImage;
+use image::RgbaImage;
 
 /// How long opening a file may take.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(60);
@@ -56,13 +56,13 @@ type App = Harness<'static, GuitarScoreApp>;
 /// One picture: its file under `docs/media` and how it is taken.
 struct Picture {
     file: &'static str,
-    take: fn(&Songs) -> RgbImage,
+    take: fn(&Songs) -> RgbaImage,
     /// The part that is different every time (a clock), left out of the comparison: shares
     /// of the width.
     clock: Option<(f32, f32)>,
 }
 
-const fn picture(file: &'static str, take: fn(&Songs) -> RgbImage) -> Picture {
+const fn picture(file: &'static str, take: fn(&Songs) -> RgbaImage) -> Picture {
     Picture {
         file,
         take,
@@ -183,9 +183,9 @@ impl Picture {
 
     /// Writes `image` if it looks different from the file (not when only asked to `check`).
     /// Whether it does.
-    fn keep(&self, image: &RgbImage, check: bool) -> bool {
+    fn keep(&self, image: &RgbaImage, check: bool) -> bool {
         let path = root().join("docs/media").join(self.file);
-        let same = image::open(&path).is_ok_and(|old| self.same(&old.to_rgb8(), image));
+        let same = image::open(&path).is_ok_and(|old| self.same(&old.to_rgba8(), image));
         if !same && !check {
             let file = std::fs::File::create(&path)
                 .unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
@@ -194,6 +194,10 @@ impl Picture {
                 image::codecs::png::CompressionType::Best,
                 image::codecs::png::FilterType::Adaptive,
             );
+            // Only a picture with see-through corners needs them stored.
+            let image = image::DynamicImage::ImageRgba8(image.clone());
+            let clear = image.as_rgba8().unwrap().pixels().any(|p| p.0[3] < 255);
+            let image = if clear { image } else { image.to_rgb8().into() };
             image
                 .write_with_encoder(encoder)
                 .unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
@@ -203,7 +207,7 @@ impl Picture {
 
     /// Whether two pictures look alike. Another graphics card rounds edges differently, so a
     /// few pixels a little off count as the same.
-    fn same(&self, old: &RgbImage, new: &RgbImage) -> bool {
+    fn same(&self, old: &RgbaImage, new: &RgbaImage) -> bool {
         if old.dimensions() != new.dimensions() {
             return false;
         }
@@ -216,7 +220,7 @@ impl Picture {
                 let timed = clock
                     .as_ref()
                     .is_some_and(|part| part.contains(&(*x as f32)));
-                !timed && (0..3).any(|i| old.0[i].abs_diff(new.0[i]) > 40)
+                !timed && (0..4).any(|i| old.0[i].abs_diff(new.0[i]) > 40)
             })
             .count();
         differ < 12
@@ -553,15 +557,19 @@ fn command(app: &mut App, line: &str) {
 // Cutting pictures out.
 
 /// The whole window.
-fn whole(app: &mut App) -> RgbImage {
-    let image = app
+fn whole(app: &mut App) -> RgbaImage {
+    let mut image = app
         .render()
         .unwrap_or_else(|e| panic!("cannot render: {e}"));
-    image::DynamicImage::ImageRgba8(image).to_rgb8()
+    // The renderer leaves a little transparency at some edges; the app has none.
+    for pixel in image.pixels_mut() {
+        pixel.0[3] = 255;
+    }
+    image
 }
 
 /// The part `rect` of the window, in points.
-fn cut(app: &mut App, rect: Rect) -> RgbImage {
+fn cut(app: &mut App, rect: Rect) -> RgbaImage {
     let scale = app.ctx.pixels_per_point();
     let image = whole(app);
     let rect = rect.intersect(Rect::from_min_size(
@@ -585,7 +593,7 @@ fn window_rect(app: &App) -> Rect {
 }
 
 /// The topmost window, without the empty room some leave at their end.
-fn window(app: &mut App) -> RgbImage {
+fn window(app: &mut App) -> RgbaImage {
     let rect = window_rect(app);
     let image = cut(app, rect);
     // Inside the window's outline, and beside the corner that resizes it.
@@ -644,7 +652,7 @@ fn open_lists(app: &App) -> Rect {
 
 /// Clicks `label`, which opens a list, and takes every list that is open. `above` more
 /// points show the control it belongs to.
-fn opened_list(app: &mut App, label: &str, above: f32) -> RgbImage {
+fn opened_list(app: &mut App, label: &str, above: f32) -> RgbaImage {
     app.get_by_label_contains(label).click();
     app.run_steps(20);
     let mut rect = open_lists(app);
@@ -687,17 +695,83 @@ fn mark(painter: &egui::Painter, at: Pos2, number: usize, radius: f32) {
 // ---------------------------------------------------------------------------------------
 // The pictures.
 
-fn practice(drawer: bool) -> RgbImage {
-    let mut app = band(390.0, 844.0, 2.0);
+fn practice(drawer: bool) -> RgbaImage {
+    // The desktop's title bar is above the phone's part of the window.
+    let mut app = band(390.0, 810.0, 2.0);
     app.state_mut().set_practice_view(PracticeChoice::On);
     app.run_steps(20);
     if drawer {
         click(&mut app, "More controls");
+        app.remove_cursor();
+        app.run_steps(20);
     }
-    whole(&mut app)
+    let bar = panel_rect(&app, "practice_title_bar");
+    let screen = Rect::from_min_max(bar.left_bottom(), app.ctx.content_rect().max);
+    phone(&cut(&mut app, screen))
 }
 
-fn overview() -> RgbImage {
+/// `screen` (at two pixels per point) as a phone shows it: with a phone's strips above and
+/// below, round corners, and a frame around it. Outside it is see-through.
+fn phone(screen: &RgbaImage) -> RgbaImage {
+    /// The strips above and below the app, and the frame.
+    const ABOVE: u32 = 96;
+    const BELOW: u32 = 44;
+    const FRAME: u32 = 22;
+    const EDGE: f32 = 3.0;
+    /// The screen's corners.
+    const ROUND: f32 = 92.0;
+    let body = image::Rgba([22, 23, 26, 255]);
+    let edge = image::Rgba([92, 96, 104, 255]);
+    // The strips are colored as the app's own bar at the bottom.
+    let bar = *screen.get_pixel(4, screen.height() - 4);
+    let light = image::Rgba([226, 228, 232, 255]);
+    let (wide, high) = (screen.width(), screen.height() + ABOVE + BELOW);
+    let mut picture = RgbaImage::new(wide + 2 * FRAME, high + 2 * FRAME);
+    let mut shown = RgbaImage::from_pixel(wide, high, bar);
+    image::imageops::replace(&mut shown, screen, 0, i64::from(ABOVE));
+    let all = Rect::from_min_size(
+        Pos2::ZERO,
+        vec2(picture.width() as f32, picture.height() as f32),
+    );
+    let glass = all.shrink(FRAME as f32);
+    let middle = all.center().x;
+    let camera = Rect::from_center_size(pos2(middle, glass.top() + 48.0), vec2(196.0, 50.0));
+    let home = Rect::from_center_size(pos2(middle, glass.bottom() - 20.0), vec2(260.0, 9.0));
+    for (x, y, pixel) in picture.enumerate_pixels_mut() {
+        let at = pos2(x as f32 + 0.5, y as f32 + 0.5);
+        let mut color = image::Rgba([edge.0[0], edge.0[1], edge.0[2], 0]);
+        let outer = ROUND + FRAME as f32;
+        blend(&mut color, edge, inside(all, outer, at));
+        blend(&mut color, body, inside(all.shrink(EDGE), outer - EDGE, at));
+        if glass.contains(at) {
+            let own = *shown.get_pixel(x - FRAME, y - FRAME);
+            blend(&mut color, own, inside(glass, ROUND, at));
+        }
+        blend(&mut color, body, inside(camera, 25.0, at));
+        blend(&mut color, light, inside(home, 4.5, at));
+        *pixel = color;
+    }
+    picture
+}
+
+/// How much of the pixel at `at` is in `rect` with round corners: 0 to 1.
+fn inside(rect: Rect, round: f32, at: Pos2) -> f32 {
+    let core = rect.shrink(round);
+    let nearest = pos2(
+        at.x.clamp(core.left(), core.right()),
+        at.y.clamp(core.top(), core.bottom()),
+    );
+    (round - at.distance(nearest) + 0.5).clamp(0.0, 1.0)
+}
+
+/// Lays `over` on `under`, as much of it as `share` says.
+fn blend(under: &mut image::Rgba<u8>, over: image::Rgba<u8>, share: f32) {
+    for (own, new) in under.0.iter_mut().zip(over.0) {
+        *own = (f32::from(*own) * (1.0 - share) + f32::from(new) * share).round() as u8;
+    }
+}
+
+fn overview() -> RgbaImage {
     let mut app = band(1440.0, 900.0, 1.5);
     let palette = panel_rect(&app, "edit_palette");
     let track = panel_rect(&app, "track_panel");
@@ -719,7 +793,7 @@ fn overview() -> RgbImage {
     whole(&mut app)
 }
 
-fn palette() -> RgbImage {
+fn palette() -> RgbaImage {
     // High enough for every section.
     let mut app = band(1440.0, 1800.0, 1.5);
     let panel = panel_rect(&app, "edit_palette");
@@ -733,7 +807,7 @@ fn palette() -> RgbImage {
     cut(&mut app, panel.with_max_y(last + 12.0))
 }
 
-fn score() -> RgbImage {
+fn score() -> RgbaImage {
     let mut app = band(1440.0, 900.0, 1.5);
     // The first line of the page, between the title and the next line.
     cut(
@@ -742,13 +816,13 @@ fn score() -> RgbImage {
     )
 }
 
-fn tracks() -> RgbImage {
+fn tracks() -> RgbaImage {
     let mut app = band(1440.0, 900.0, 1.5);
     let grid = grid_rect(&app);
     cut(&mut app, grid.with_max_x(grid.left() + 740.0))
 }
 
-fn mixer() -> RgbImage {
+fn mixer() -> RgbaImage {
     let mut app = band(1440.0, 900.0, 1.5);
     app.state_mut().view_mut().grid_mixer = true;
     app.run_steps(20);
@@ -756,7 +830,7 @@ fn mixer() -> RgbImage {
     cut(&mut app, mixer)
 }
 
-fn stems(songs: &Songs) -> RgbImage {
+fn stems(songs: &Songs) -> RgbaImage {
     let mut app = open(&songs.train, 1100.0, 800.0, 2.0);
     let names = ["Rhythm guitar", "Lead guitar", "Bass", "Drums"];
     let editor = app.state_mut().document_mut().unwrap().editor_mut();
@@ -792,7 +866,7 @@ fn stems(songs: &Songs) -> RgbImage {
     window(&mut app)
 }
 
-fn shortcuts(songs: &Songs) -> RgbImage {
+fn shortcuts(songs: &Songs) -> RgbaImage {
     let mut app = open(&songs.train, 1000.0, 700.0, 2.0);
     menu(&mut app, "File", "Settings…");
     click(&mut app, "Editor");
@@ -814,7 +888,7 @@ fn shortcuts(songs: &Songs) -> RgbImage {
     window(&mut app)
 }
 
-fn history(songs: &Songs) -> RgbImage {
+fn history(songs: &Songs) -> RgbaImage {
     let mut app = open(&songs.train, 1000.0, 700.0, 2.0);
     // The history has times to the second: a little pause makes them differ.
     let pause = || std::thread::sleep(Duration::from_millis(1100));
@@ -847,7 +921,7 @@ fn history(songs: &Songs) -> RgbImage {
     window(&mut app)
 }
 
-fn design_mode(songs: &Songs) -> RgbImage {
+fn design_mode(songs: &Songs) -> RgbaImage {
     let mut app = open(&songs.riff, 1400.0, 860.0, 2.0);
     app.state_mut().view_mut().design_mode = true;
     app.run_steps(30);
@@ -881,7 +955,7 @@ const LINES: [&str; 2] = [
     "set_section_line_rules for=track1 measure=9 bars=2 start=line",
 ];
 
-fn layout_manager(songs: &Songs) -> RgbImage {
+fn layout_manager(songs: &Songs) -> RgbaImage {
     let mut app = open(&songs.train, 1400.0, 860.0, 1.5);
     app.state_mut().open_score_views();
     app.run_steps(30);
@@ -892,7 +966,7 @@ fn layout_manager(songs: &Songs) -> RgbImage {
     window(&mut app)
 }
 
-fn layout_page(songs: &Songs) -> RgbImage {
+fn layout_page(songs: &Songs) -> RgbaImage {
     use gscore_layout::{Fonts, LayoutOptions, MusicFontChoice, PdfFonts, Theme};
     let mut editor = Editor::new(gscore_session::open(&songs.train).unwrap().song);
     // The page starts with the music.
@@ -918,7 +992,7 @@ fn layout_page(songs: &Songs) -> RgbImage {
         &PdfFonts::with_music(music),
     )
     .unwrap();
-    let page = image::load_from_memory(&png).unwrap().to_rgb8();
+    let page = image::load_from_memory(&png).unwrap().to_rgba8();
     // The music without the paper around it, in a thin frame.
     let (mut left, mut top, mut right, mut bottom) = (page.width(), page.height(), 0, 0);
     let music_end = page.height() * 93 / 100;
@@ -931,12 +1005,13 @@ fn layout_page(songs: &Songs) -> RgbImage {
     let margin = 22;
     let (width, height) = (right - left + 2 * margin, bottom - top + 2 * margin);
     let part = image::imageops::crop_imm(&page, left - margin, top - margin, width, height);
-    let mut framed = RgbImage::from_pixel(width + 4, height + 4, image::Rgb([190; 3]));
+    let mut framed =
+        RgbaImage::from_pixel(width + 4, height + 4, image::Rgba([190, 190, 190, 255]));
     image::imageops::replace(&mut framed, &part.to_image(), 2, 2);
     framed
 }
 
-fn compare(songs: &Songs) -> RgbImage {
+fn compare(songs: &Songs) -> RgbaImage {
     let (before, after) = (songs.base.clone(), songs.mine.clone());
     let mut app = start((1200.0, 640.0), 1.5, move |ctx| {
         let mut app = GuitarScoreApp::new(ctx, None);
@@ -947,7 +1022,7 @@ fn compare(songs: &Songs) -> RgbImage {
     whole(&mut app)
 }
 
-fn merge(songs: &Songs) -> RgbImage {
+fn merge(songs: &Songs) -> RgbaImage {
     let files = [&songs.base, &songs.mine, &songs.theirs].map(Clone::clone);
     let merged = songs.folder.join("song.gp");
     let mut app = start((1200.0, 700.0), 1.5, move |ctx| {
@@ -1039,7 +1114,7 @@ fn video(painter: &egui::Painter, rect: Rect) {
     );
 }
 
-fn sync_strip(songs: &Songs) -> RgbImage {
+fn sync_strip(songs: &Songs) -> RgbaImage {
     let mut app = synced(songs, 1080.0, 860.0);
     // The strip a little higher.
     let edge = rect_of(&app, "Resize the sync strip").center();
@@ -1087,7 +1162,7 @@ fn sync_strip(songs: &Songs) -> RgbImage {
     cut(&mut app, above.union(strip).union(grid))
 }
 
-fn sync_video(songs: &Songs) -> RgbImage {
+fn sync_video(songs: &Songs) -> RgbaImage {
     let mut app = synced(songs, 1080.0, 860.0);
     let editor = app.state_mut().document_mut().unwrap().editor_mut();
     let mut cursor = editor.cursor();

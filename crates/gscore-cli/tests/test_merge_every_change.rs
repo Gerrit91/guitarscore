@@ -556,6 +556,27 @@ fn two_changes_that_merge_by_themselves_are_both_there() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Both sides retune a guitar on a grand staff: that is one question, and both staves take the
+/// answer.
+#[test]
+fn a_grand_staffs_tuning_is_one_question() {
+    let base = after(&song("staff.gp"), "set_grand_staff track=1 on=true").unwrap();
+    let tuned = |pitch: &str| {
+        let line = format!("set_track_string_pitch track=1 string=6 pitch={pitch}");
+        after(&base, &line).unwrap()
+    };
+    let (mine, theirs) = (tuned("D2"), tuned("C2"));
+    for (choice, side) in [(Choice::Mine, &mine), (Choice::Theirs, &theirs)] {
+        let choices = MergeChoices {
+            score: &[choice; 20],
+            sound: &[],
+        };
+        let merged = merge_all(&base, &mine, &theirs, choices);
+        assert_eq!(asked(&merged).len(), 1, "{:?}", asked(&merged));
+        assert_eq!(unlike(side, &merged.song), None);
+    }
+}
+
 /// One side puts a track on a grand staff, the other adds a bar: the bar's lower staff goes on in
 /// the bass clef, also as the first bar.
 #[test]

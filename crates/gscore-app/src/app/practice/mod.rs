@@ -118,6 +118,8 @@ pub(super) struct PracticeState {
     /// Where the song's video may play this frame; `None` outside the practice view or
     /// without a song.
     pub(super) video_room: Option<VideoRoom>,
+    /// Where the shown track's chip floats over the page.
+    pub(super) chip: Option<Rect>,
     /// The video was minimized while only its sound was heard, so the score took over:
     /// showing it again brings its sound back.
     pub(super) video_sound_kept: bool,
@@ -351,7 +353,10 @@ impl GuitarScoreApp {
         self.practice.cover = Some((cover, hidden));
         // The chip would cover a sheet's close button: it waits while one is shown.
         if has_song && !self.practice_sheet_shown() {
-            taken.push(self.practice_chip_floating(&ctx, top));
+            let chip = self.practice_chip_floating(&ctx, top);
+            // Kept while a sheet hides it, so that the page does not move.
+            self.practice.chip = Some(chip);
+            taken.push(chip);
         }
         self.practice.video_room = has_song.then(|| VideoRoom {
             screen: Rect::from_min_max(egui::pos2(screen.left(), top), screen.max),
