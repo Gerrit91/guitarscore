@@ -43,6 +43,8 @@
   with a recording or a video to play along.
 - **Layout and printing.** Bars per line by section, views for any combination of tracks,
   signs that can be moved by hand, and printing with a preview.
+- **Version control.** Compares two versions of a song and merges them, bar by bar, in the
+  app or on the command line. [Works with Git and Subversion](docs/manual/version-control.md).
 - **Reliability.** A recovery journal restores unsaved work after a crash. Before a file is
   saved, GuitarScore checks that nothing would be lost.
 - **Private by design.** No account and no cloud. Songs stay on your device.
