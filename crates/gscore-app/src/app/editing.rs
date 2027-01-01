@@ -2220,6 +2220,15 @@ fn interface_zoom_step(key: egui::Key, physical: Option<egui::Key>) -> Option<In
     }
 }
 
+/// An entered note waiting to be heard until no second digit can change it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DeferredAudition {
+    /// One note, typed outside step entry.
+    Note(BeatPosition, gscore_model::StringNumber),
+    /// A beat entered in step entry (its chord).
+    Beat(BeatPosition),
+}
+
 #[cfg(test)]
 mod interface_zoom_tests {
     use super::{InterfaceZoom, copies_text, interface_zoom_step};
@@ -2275,13 +2284,4 @@ mod interface_zoom_tests {
         );
         assert_eq!(interface_zoom_step(K::A, Some(K::A)), None);
     }
-}
-
-/// An entered note waiting to be heard until no second digit can change it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum DeferredAudition {
-    /// One note, typed outside step entry.
-    Note(BeatPosition, gscore_model::StringNumber),
-    /// A beat entered in step entry (its chord).
-    Beat(BeatPosition),
 }

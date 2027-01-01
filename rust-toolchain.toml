@@ -1,7 +1,7 @@
 # Pinned toolchain. rustup installs it (with the components and targets below)
 # automatically; a system Rust (e.g. a distro package) ignores this file. Always the latest
-# stable (2026-11-29), the same in .github/workflows (docs/development.md).
+# stable (2027-01-01), the same in .github/workflows (docs/development.md).
 [toolchain]
-channel = "1.100.1"
+channel = "1.101.0"
 components = ["rustfmt", "clippy"]
 targets = ["wasm32-unknown-unknown"]

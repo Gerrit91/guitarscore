@@ -85,13 +85,35 @@ pub(super) fn tile_button(
     response
 }
 
-/// One choice of [`segments`]: its sign and word, whether it is chosen and, when it cannot
-/// be, why.
-pub(super) struct Segment {
-    pub(super) icon: Icon,
-    pub(super) label: &'static str,
-    pub(super) on: bool,
-    pub(super) why_not: Option<&'static str>,
+/// One choice of [`segments`]: its sign, if it has one, and word, its name for screen readers,
+/// its tooltip, whether it is chosen and, when it cannot be, why.
+pub(in crate::app) struct Segment {
+    pub(in crate::app) icon: Option<Icon>,
+    pub(in crate::app) label: &'static str,
+    pub(in crate::app) name: &'static str,
+    pub(in crate::app) tip: &'static str,
+    pub(in crate::app) on: bool,
+    pub(in crate::app) why_not: Option<&'static str>,
+}
+
+impl Segment {
+    pub(in crate::app) fn new(label: &'static str, on: bool) -> Self {
+        Segment {
+            icon: None,
+            label,
+            name: label,
+            tip: "",
+            on,
+            why_not: None,
+        }
+    }
+}
+
+/// [`segments`] as a row of its own, across the page.
+pub(in crate::app) fn segment_row(ui: &mut egui::Ui, choices: &[Segment]) -> Option<usize> {
+    let size = vec2(ui.available_width(), TARGET);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    segments(ui, rect, choices)
 }
 
 /// Choices side by side in one tile, the chosen one filled (what is heard). Returns the one
@@ -108,7 +130,7 @@ pub(super) fn segments(ui: &mut egui::Ui, rect: Rect, choices: &[Segment]) -> Op
     for (at, choice) in choices.iter().enumerate() {
         let left = inner.left() + width * at as f32;
         let part = Rect::from_min_size(Pos2::new(left, inner.top()), vec2(width, inner.height()));
-        let id = ui.scope_id().with(("practice_segment", choice.label));
+        let id = ui.scope_id().with(("practice_segment", choice.name));
         let enabled = choice.why_not.is_none();
         let sense = if enabled {
             Sense::click()
@@ -117,11 +139,12 @@ pub(super) fn segments(ui: &mut egui::Ui, rect: Rect, choices: &[Segment]) -> Op
         };
         let response = ui.interact(part, id, sense);
         response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, choice.on, choice.label)
+            egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, choice.on, choice.name)
         });
         let response = match choice.why_not {
             Some(why) => response.on_hover_text(why),
-            None => response,
+            None if choice.tip.is_empty() => response,
+            None => response.on_hover_text(choice.tip),
         };
         let fill = if choice.on {
             Some(tokens.accent)
@@ -144,14 +167,17 @@ pub(super) fn segments(ui: &mut egui::Ui, rect: Rect, choices: &[Segment]) -> Op
         let text = ui
             .painter()
             .layout_no_wrap(choice.label.to_owned(), font, ink);
-        let used = SIGN + 7.0 + text.size().x;
+        let sign_room = choice.icon.map_or(0.0, |_| SIGN + 7.0);
+        let used = sign_room + text.size().x;
         let start = part.center().x - used / 2.0;
         let sign = Rect::from_center_size(
             Pos2::new(start + SIGN / 2.0, part.center().y),
             vec2(SIGN, SIGN),
         );
-        icons::paint(ui.painter(), sign, ink, choice.icon);
-        let corner = Pos2::new(start + SIGN + 7.0, part.center().y - text.size().y / 2.0);
+        if let Some(icon) = choice.icon {
+            icons::paint(ui.painter(), sign, ink, icon);
+        }
+        let corner = Pos2::new(start + sign_room, part.center().y - text.size().y / 2.0);
         ui.painter().galley(corner, text, ink);
         if response.clicked() {
             tapped = Some(at);

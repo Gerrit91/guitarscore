@@ -3,6 +3,7 @@
 
 use egui::{Align2, Color32, FontFamily, FontId, Pos2, Rect, RichText, Sense, Stroke, vec2};
 
+use super::rows::line;
 use super::tiles::ROUND;
 use super::{SPEED_STEP, TARGET};
 use crate::app::GuitarScoreApp;
@@ -75,6 +76,7 @@ pub(super) fn trainer_settings(ui: &mut egui::Ui, trainer: &mut SpeedTrainer, pa
         &mut trainer.enabled,
         "Raise the speed while a loop plays",
     );
+    line(ui);
     ui.add_enabled_ui(trainer.enabled, |ui| {
         stepper_row(ui, "Passes per step", &trainer.every.to_string(), |up| {
             trainer.every = if up {
@@ -83,6 +85,7 @@ pub(super) fn trainer_settings(ui: &mut egui::Ui, trainer: &mut SpeedTrainer, pa
                 trainer.every.saturating_sub(1).max(1)
             };
         });
+        line(ui);
         stepper_row(ui, "Step", &format!("+{} %", trainer.step), |up| {
             trainer.step = if up {
                 trainer.step.saturating_add(1).min(20)
@@ -90,6 +93,7 @@ pub(super) fn trainer_settings(ui: &mut egui::Ui, trainer: &mut SpeedTrainer, pa
                 trainer.step.saturating_sub(1).max(1)
             };
         });
+        line(ui);
         stepper_row(
             ui,
             "Up to",
@@ -100,6 +104,8 @@ pub(super) fn trainer_settings(ui: &mut egui::Ui, trainer: &mut SpeedTrainer, pa
                 trainer.target = trainer.target.clamp(SPEED_RANGE.0, SPEED_RANGE.1);
             },
         );
+        line(ui);
+        ui.add_space(6.0);
         ui.label(
             RichText::new(format!(
                 "Starts at the speed beside the trainer. A pass is one round of the loop. \
@@ -148,7 +154,7 @@ pub(super) fn stepper_row(ui: &mut egui::Ui, label: &str, value: &str, mut step:
 
 /// A row as tall as a finger: `label` on the left, an on/off switch on the right. A tap
 /// anywhere on the row flips it (a checkbox's small box is hard to hit on a phone).
-pub(super) fn switch_row(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
+pub(in crate::app) fn switch_row(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
     let (row, response) = ui.allocate_exact_size(
         vec2(ui.available_width().max(200.0), TARGET),
         Sense::click(),

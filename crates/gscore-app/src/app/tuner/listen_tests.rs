@@ -102,7 +102,15 @@ fn snapshot(name: &str, reading: Option<Reading>) {
     let mut harness = egui_kittest::Harness::builder()
         .with_size(vec2(396.0, 174.0))
         .wgpu()
-        .build_ui(|ui| display(ui, &mut readout, Some((40, 0.0)), InputState::Open));
+        .build_ui(|ui| {
+            display(
+                ui,
+                &mut readout,
+                Some((40, 0.0)),
+                InputState::Open,
+                style::tokens(ui).control,
+            )
+        });
     harness.run();
     harness.snapshot(name);
 }
@@ -147,6 +155,7 @@ fn tuner_meter_waiting_for_a_lost_input() {
                 &mut readout::Readout::default(),
                 Some((40, 0.0)),
                 InputState::Lost,
+                style::tokens(ui).control,
             )
         });
     harness.run();

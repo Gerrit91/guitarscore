@@ -141,6 +141,51 @@ fn file_name(path: &std::path::Path) -> String {
     )
 }
 
+/// A card around a page's own controls, `inset` from its left and right edge. The buttons in
+/// it are a finger's height, and stand out from the card.
+pub(super) fn panel<R>(ui: &mut egui::Ui, inset: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let tokens = style::tokens(ui);
+    egui::Frame::new()
+        .fill(tokens.control)
+        .corner_radius(ROUND)
+        .inner_margin(egui::Margin::symmetric(inset as i8, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().interact_size.y = 34.0;
+            ui.spacing_mut().button_padding = vec2(10.0, 6.0);
+            let widgets = &mut ui.visuals_mut().widgets;
+            for (look, fill) in [
+                (&mut widgets.inactive, tokens.control_hover),
+                (&mut widgets.hovered, tokens.control_active),
+                (&mut widgets.active, tokens.control_active),
+                (&mut widgets.open, tokens.control_active),
+            ] {
+                look.weak_bg_fill = fill;
+                // A slider's rail and handle.
+                look.bg_fill = fill;
+                look.corner_radius = CornerRadius::same(10);
+            }
+            add(ui)
+        })
+        .inner
+}
+
+/// A thin line between two rows of a [`panel`].
+pub(super) fn line(ui: &mut egui::Ui) {
+    let ink = style::tokens(ui).text_weak.gamma_multiply(0.35);
+    let pixel = ui.ctx().pixels_per_point().recip();
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), pixel), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, ink);
+}
+
+/// What the controls under it are for, small and weak, over a card.
+pub(super) fn caption(ui: &mut egui::Ui, text: &str) {
+    ui.horizontal(|ui| {
+        ui.add_space(INSET);
+        ui.label(egui::RichText::new(text).size(13.0).weak());
+    });
+}
+
 /// `rows`, each `high`, in one card, a thin line between them. Returns the one tapped.
 pub(super) fn card(ui: &mut egui::Ui, high: f32, rows: &[Row]) -> Option<usize> {
     let tokens = style::tokens(ui);

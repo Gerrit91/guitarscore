@@ -253,6 +253,32 @@ fn the_songs_tile_shows_the_start_over_the_song_and_back_returns() {
     assert!(harness.query_by_label("Play").is_some());
 }
 
+/// The start begins at its top each time, where the way back to the open song is, however far
+/// down the songs were scrolled when one of them was chosen.
+#[test]
+fn the_songs_start_at_their_top_each_time() {
+    let mut harness = practice(egui::vec2(390.0, 420.0));
+    tap_row(&mut harness, "Songs");
+    let back = |harness: &Harness<'static, GuitarScoreApp>| {
+        let row = harness.get_by_label_contains("Back to multi_staff");
+        row.rect().top()
+    };
+    let top = back(&harness);
+    assert!(top > 0.0, "{top}");
+    let last = harness.get_by_label("Full interface (editing)");
+    last.scroll_to_me();
+    harness.run_steps(8);
+    let down = back(&harness);
+    assert!(down < top - 40.0, "scrolled down: {down} from {top}");
+    harness.get_by_label("multi_staff.gp").click();
+    harness.run_steps(4);
+    assert!(harness.query_by_label("Recent songs").is_none());
+    harness.get_by_label("More controls").click();
+    harness.run_steps(4);
+    tap_row(&mut harness, "Songs");
+    assert_eq!(back(&harness), top);
+}
+
 #[test]
 fn the_speed_tile_changes_the_playback_speed() {
     let mut harness = practice(egui::vec2(1180.0, 820.0));
@@ -820,3 +846,67 @@ fn the_practice_view_has_its_own_note_spacing() {
     harness.run_steps(6);
     assert_eq!(first_line(&harness), chosen);
 }
+
+/// Every page behind the drawer's rows fits a phone, upright and sideways: it makes the drawer
+/// no wider (the player stays where it is), and its way back is on the screen.
+#[test]
+fn the_drawers_pages_fit_a_phone() {
+    for size in [egui::vec2(390.0, 760.0), egui::vec2(844.0, 390.0)] {
+        for (row, name) in PAGES {
+            let mut harness = practice(size);
+            let place = |harness: &Harness<'static, GuitarScoreApp>, label: &str| {
+                harness.get_by_label(label).rect()
+            };
+            let (play, drawer) = (place(&harness, "Play"), place(&harness, "Fewer controls"));
+            tap_row(&mut harness, row);
+            harness.run_steps(6);
+            harness.remove_cursor();
+            harness.run_steps(2);
+            if let Ok(folder) = std::env::var("GSCORE_SAVE_PRACTICE_PAGES") {
+                let file = format!("{folder}/{name}_{}.png", size.x);
+                harness.render().unwrap().save(file).unwrap();
+            }
+            // (The Tuner's page has a Play of its own only while it plays a tone.)
+            assert_eq!(place(&harness, "Play"), play, "{row} at {size:?}");
+            assert_eq!(place(&harness, "Fewer controls"), drawer, "{row}");
+            let back = place(&harness, "Back");
+            assert!(back.top() >= 40.0, "{row} at {size:?}: {back:?}");
+        }
+    }
+}
+
+#[test]
+fn a_phones_sound_page_has_its_sources_and_tones() {
+    let mut harness = practice(egui::vec2(390.0, 760.0));
+    tap_row(&mut harness, "Sound");
+    harness.run_steps(4);
+    harness.snapshot("practice_sound_phone");
+    harness.get_by_label("MIDI synth").click();
+    harness.run_steps(6);
+    assert!(
+        harness.query_by_label("Warm Jazz").is_none(),
+        "the General MIDI programs instead of the tones"
+    );
+}
+
+#[test]
+fn a_phones_settings_page_chooses_the_click() {
+    let mut harness = practice(egui::vec2(390.0, 760.0));
+    tap_row(&mut harness, "Settings");
+    harness.run_steps(4);
+    harness.get_by_label("Cowbell").click();
+    harness.run_steps(4);
+    assert_eq!(harness.state().settings().click_sound, "cowbell");
+    harness.snapshot("practice_settings_phone");
+}
+
+const PAGES: [(&str, &str); 8] = [
+    ("Sections", "practice_page_sections"),
+    ("Tuner", "practice_page_tuner"),
+    ("Transpose", "practice_page_transpose"),
+    ("Sound", "practice_page_sound"),
+    ("Staves", "practice_page_staves"),
+    ("Settings", "practice_page_settings"),
+    ("Size and spacing", "practice_page_size"),
+    ("Mixer", "practice_page_mixer"),
+];

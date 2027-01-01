@@ -9,7 +9,7 @@ use gscore_model::{
 
 fn at(track: usize, measure: usize, voice: usize, beat: usize) -> BeatPosition {
     BeatPosition {
-        staff: gscore_model::StaffIndex::new(0),
+        staff: StaffIndex::new(0),
         track: TrackIndex::new(track),
         measure: MeasureIndex::new(measure),
         voice: VoiceIndex::new(voice),
@@ -641,7 +641,7 @@ fn ids_may_be_repeated_in_scripts_with_their_own_errors() {
 #[test]
 fn every_command_writes_a_line_that_parses_back_to_it() {
     let at = |track, measure, voice, beat| BeatPosition {
-        staff: gscore_model::StaffIndex::new(0),
+        staff: StaffIndex::new(0),
         track: TrackIndex::new(track),
         measure: MeasureIndex::new(measure),
         voice: VoiceIndex::new(voice),
@@ -1266,7 +1266,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         (
             Selection::Beats {
                 track,
-                staff: gscore_model::StaffIndex::new(1),
+                staff: StaffIndex::new(1),
                 voice: VoiceIndex::new(1),
                 anchor: spot(3, 2),
                 focus: spot(2, 0),
@@ -1371,7 +1371,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
     ] {
         commands.push(Command::SetMeasureScale {
             track,
-            staff: gscore_model::StaffIndex::new(staff),
+            staff: StaffIndex::new(staff),
             measure: MeasureIndex::new(4),
             percent,
         });
@@ -1564,7 +1564,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
 fn typed(line: &str, selection: Option<Selection>) -> Result<String, ParseError> {
     let cursor = Cursor {
         track: TrackIndex::new(1),
-        staff: gscore_model::StaffIndex::new(0),
+        staff: StaffIndex::new(0),
         measure: MeasureIndex::new(4),
         voice: VoiceIndex::new(0),
         beat: BeatIndex::new(2),

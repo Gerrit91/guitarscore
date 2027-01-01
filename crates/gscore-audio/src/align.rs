@@ -1539,7 +1539,7 @@ fn refine(sequence: &Sequence, bars: &mut [(usize, i64)], curve: &[f32], fine_se
             let (index, time) = *other?;
             let span = score_at(index)? - score;
             (span.abs() > 1e-6)
-                .then(|| (time as f64 / 1e6 - here) / span)
+                .then_some((time as f64 / 1e6 - here) / span)
                 .filter(|rate| (0.4..=2.5).contains(rate))
         };
         let rate_before = rate_to(position.checked_sub(1).and_then(|p| original.get(p)));

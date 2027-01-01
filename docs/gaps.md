@@ -514,3 +514,11 @@ testing the built site in headless Chromium; what could only be judged by ear is
     its G-EQ) is still not read, so a track converted from GP5 sounds as its program rather
     than the original RSE preset. Found 2026-12-09 while comparing `tout.gp` with the
     original; narrowed 2026-12-13.
+35. **Effect changes within a GP3-5 song are not played** (backlog, 2027-01-01). A mix table
+    may change a track's reverb, chorus, phaser, tremolo or wah on a beat. The reader keeps
+    these changes and GP3-5 files get them back, but playback ignores them, and a `.gp` file
+    has no place for them (saving says so). About 5 % of a large set of old songs have one:
+    reverb 3.7 %, chorus 3.2 %, phaser 1.0 %, tremolo 0.8 %, wah 0.06 %. The plan, should it
+    be wanted: on import each becomes a sound change, as instrument changes do, the sound
+    having its own Sends (equal settings share one sound, their number capped); reverb and
+    chorus first, phaser and tremolo as blocks, no wah and no automation lanes of their own.

@@ -569,13 +569,13 @@ pub(super) enum SoundSource {
     Samples,
 }
 
-/// The sound source switch the track panel and the Sound chain window share (MIDI synth,
-/// PM synthesis - for a drum track the recorded kits -, a hardware synthesizer or a
-/// plugin). Returns the source clicked.
-pub(super) fn source_switch(
-    ui: &mut egui::Ui,
-    player: &super::track_engine::TrackPlayer,
-) -> Option<SoundSource> {
+/// One source of [`source_switch`]: its short name, its full one, its tooltip (when it cannot
+/// be chosen, why) and whether it can.
+type SourceItem = (&'static str, &'static str, &'static str, bool);
+
+/// The sources `player` has (MIDI synth, PM synthesis - for a drum track the recorded kits -, a
+/// hardware synthesizer or a plugin) and which one plays.
+fn sources(player: &super::track_engine::TrackPlayer) -> (Vec<SourceItem>, usize) {
     use gscore_play::TrackEngine;
     const MIDI_TIP: &str = "The internal synth plays the track with the SoundFont (General MIDI)";
     const PM_TIP: &str =
@@ -621,13 +621,51 @@ pub(super) fn source_switch(
         #[cfg(target_arch = "wasm32")]
         TrackEngine::MidiOut | TrackEngine::Plugin => 0,
     };
+    (items, chosen)
+}
+
+/// The sound source switch the track panel and the Sound chain window share. Returns the
+/// source clicked.
+pub(super) fn source_switch(
+    ui: &mut egui::Ui,
+    player: &super::track_engine::TrackPlayer,
+) -> Option<SoundSource> {
+    let (items, chosen) = sources(player);
     // "Samples" is longer than "PM", and the track panel's row has an icon after the switch.
     let clicked = if player.drums {
         super::tiles::segments_with_tips_tight(ui, &items, chosen)
     } else {
         super::tiles::segments_with_tips_enabled(ui, &items, chosen)
     }?;
-    Some(match clicked {
+    Some(source_at(player, clicked))
+}
+
+/// [`source_switch`] in the practice view's look.
+pub(super) fn practice_source_switch(
+    ui: &mut egui::Ui,
+    player: &super::track_engine::TrackPlayer,
+) -> Option<SoundSource> {
+    let (items, chosen) = sources(player);
+    let choices: Vec<_> = items
+        .iter()
+        .enumerate()
+        .map(
+            |(at, &(label, name, tip, possible))| super::practice::Segment {
+                name,
+                tip,
+                why_not: (!possible).then_some(tip),
+                ..super::practice::Segment::new(label, at == chosen)
+            },
+        )
+        .collect();
+    let clicked = super::practice::segment_row(ui, &choices)?;
+    Some(source_at(player, clicked))
+}
+
+/// The source at `place` of [`sources`].
+fn source_at(player: &super::track_engine::TrackPlayer, place: usize) -> SoundSource {
+    use gscore_play::TrackEngine;
+    match place {
         0 => SoundSource::Engine(TrackEngine::SoundFont),
         1 if player.drums => SoundSource::Samples,
         // The track's own kind of string, or the one its preset stands for.
@@ -639,7 +677,7 @@ pub(super) fn source_switch(
         }),
         2 => SoundSource::Engine(TrackEngine::MidiOut),
         _ => SoundSource::Engine(TrackEngine::Plugin),
-    })
+    }
 }
 
 /// The General MIDI programs (or, for a drum track, the percussion bank's kits), grouped by

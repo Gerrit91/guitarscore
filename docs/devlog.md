@@ -13815,3 +13815,19 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
 - Play, the bar buttons, the drawer's button and the track's chip have the tiles' round corners.
 - The practice view has a note spacing of its own (`practice_note_spacing`), as it has a zoom:
   until one is chosen, Dense on a phone (two bars a line instead of one), Normal on larger screens.
+
+## 2027-01-01 — The practice drawer's pages in cards
+
+- Every page behind the drawer's rows has the drawer's look: its controls in cards, choices (the
+  sound's source, Listen or Play a tone, the click's sound) as one segmented tile, buttons a
+  finger's height, and what leads on ("Sound chain of …", "All settings…") as a row with an arrow.
+- A page the screen is too low for (a phone held sideways) scrolls, so its way back stays visible.
+- Songs shows the start from its top each time: it came back scrolled to where the last song was
+  chosen, with the way back to the open song out of sight.
+
+## 2027-01-01 — CI green again, Rust 1.101.0
+
+- Clippy warnings in code no change of the day had touched failed CI (`-D warnings`): only the
+  changed crate had been linted before the merge. The whole workspace is linted before a merge now.
+- Rust is pinned to 1.101.0, the latest stable, here and in the workflows.
+- A settings test clicked a list while the search for audio devices could still move it.

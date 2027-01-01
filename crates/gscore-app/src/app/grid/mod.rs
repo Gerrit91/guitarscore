@@ -1173,7 +1173,7 @@ impl GridView<'_> {
                 lanes += height;
             }
         }
-        (y >= 0.0).then(|| ((y - lanes) / ROW_HEIGHT) as usize)
+        (y >= 0.0).then_some(((y - lanes) / ROW_HEIGHT) as usize)
     }
 
     /// The selection as drawn: none while playing.

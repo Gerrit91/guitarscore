@@ -65,10 +65,11 @@ impl GuitarScoreApp {
         let cursor = tab.document.editor().cursor().measure.get();
         let track = tab.track;
         let mut chosen = None;
-        egui::ScrollArea::vertical()
+        let list = egui::ScrollArea::vertical()
             .max_height(VISIBLE_ROWS * TARGET)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
+            .auto_shrink([false, true]);
+        super::rows::panel(ui, 6.0, |ui| {
+            list.show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for section in &sections {
                     let here = (section.start..=section.end).contains(&cursor);
@@ -77,6 +78,7 @@ impl GuitarScoreApp {
                     }
                 }
             });
+        });
         let Some((start, end)) = chosen else {
             return false;
         };
@@ -105,9 +107,9 @@ fn section_row(ui: &mut egui::Ui, section: &SongSection, here: bool) -> egui::Re
     let tokens = style::tokens(ui);
     let painter = ui.painter();
     if here {
-        painter.rect_filled(row.shrink2(vec2(0.0, 2.0)), 8.0, tokens.control);
+        painter.rect_filled(row.shrink2(vec2(0.0, 2.0)), 10.0, tokens.control_active);
     } else if response.hovered() || response.is_pointer_button_down_on() {
-        painter.rect_filled(row.shrink2(vec2(0.0, 2.0)), 8.0, tokens.control_hover);
+        painter.rect_filled(row.shrink2(vec2(0.0, 2.0)), 10.0, tokens.control_hover);
     }
     let swatch = Rect::from_center_size(
         Pos2::new(row.left() + 14.0, row.center().y),
