@@ -1776,7 +1776,7 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Turns the one-bar count-in on or off.
+    /// Turns the count-in on or off.
     pub fn set_count_in(&mut self, enabled: bool) {
         let Some(document) = self.tabs.get(self.active).map(|tab| &tab.document) else {
             return;

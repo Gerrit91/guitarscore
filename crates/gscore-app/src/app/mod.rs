@@ -121,6 +121,7 @@ mod command_palette;
 mod command_search;
 mod command_values;
 mod command_windows;
+mod count_in;
 mod layout_arranger;
 mod print_dialog;
 mod recent;
@@ -791,7 +792,7 @@ impl GuitarScoreApp {
             .store_master_chain(app.settings.master_chain.clone());
         app.playback
             .store_switches(app.settings.metronome, app.settings.count_in);
-        app.playback.set_count_in_bars(app.settings.count_in_bars);
+        app.playback.set_count_in_kind(app.settings.count_in_kind());
         app.playback.set_count_in_loops(app.settings.count_in_loops);
         let _ = app.playback.set_speed(app.settings.playback_speed);
         app.playback.set_trainer(crate::playback::SpeedTrainer {
@@ -915,7 +916,7 @@ impl GuitarScoreApp {
         settings.note_tools = self.note_tools.to_settings();
         settings.metronome = self.playback.metronome();
         settings.count_in = self.playback.count_in();
-        settings.count_in_bars = self.playback.count_in_bars();
+        settings.set_count_in_kind(self.playback.count_in_kind());
         settings.count_in_loops = self.playback.count_in_loops();
         settings.playback_speed = self.playback.speed();
         let trainer = self.playback.trainer();

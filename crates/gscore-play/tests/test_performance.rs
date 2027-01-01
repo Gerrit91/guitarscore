@@ -512,7 +512,13 @@ fn an_excerpt_and_a_lead_in_move_their_notes_with_their_events() {
     );
 
     let sequence = Sequence::new(&song, None).unwrap();
-    let clicks = count_in(&song, at(1), 1, Click::default()).unwrap();
+    let clicks = count_in(
+        &song,
+        at(1),
+        gscore_play::CountIn::default(),
+        Click::default(),
+    )
+    .unwrap();
     assert!(clicks.performance.notes.is_empty());
     let quarter = u64::from(PPQ);
     let led = lead_in(&sequence, &clicks, quarter);
@@ -815,7 +821,7 @@ fn a_count_in_after_a_sound_change_starts_with_the_new_sound() {
             measure: MeasureIndex::new(1),
             ..at(0)
         },
-        1,
+        gscore_play::CountIn::default(),
         Click::default(),
     )
     .unwrap();

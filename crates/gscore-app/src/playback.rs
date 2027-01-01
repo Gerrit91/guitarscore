@@ -49,8 +49,7 @@ mod preview;
 pub use preview::Heard;
 
 use gscore_play::{
-    Channel, Click, ClickSound, MAX_COUNT_IN_BARS, MidiEvent, PPQ, PlayState, Player, Sequence,
-    sound_events,
+    Channel, Click, ClickSound, CountIn, MidiEvent, PPQ, PlayState, Player, Sequence, sound_events,
 };
 
 /// How long an entered note sounds.
@@ -447,11 +446,11 @@ pub struct Playback {
     metronome_volume: f32,
     /// The built-in synthesizer's click sound.
     click_sound: ClickSound,
-    /// How many bars the count-in clicks (1 to [`MAX_COUNT_IN_BARS`]).
-    count_in_bars: u8,
+    /// What the count-in counts.
+    count_in_kind: CountIn,
     /// Whether a looped selection is counted in again each time it starts over.
     count_in_loops: bool,
-    /// Whether one bar of clicks is played before playback starts.
+    /// Whether clicks are played before playback starts.
     count_in: bool,
     /// Playback speed relative to the written tempo (1 is normal).
     speed: f32,
@@ -565,7 +564,7 @@ impl Default for Playback {
             chain_notices: Vec::new(),
             metronome_volume: 1.0,
             click_sound: ClickSound::default(),
-            count_in_bars: 1,
+            count_in_kind: CountIn::default(),
             count_in_loops: false,
             count_in: false,
             speed: 1.0,
@@ -912,15 +911,14 @@ impl Playback {
         self.click_sound = sound;
     }
 
-    /// How many bars the count-in clicks.
-    pub fn count_in_bars(&self) -> u8 {
-        self.count_in_bars
+    /// What the count-in counts.
+    pub fn count_in_kind(&self) -> CountIn {
+        self.count_in_kind
     }
 
-    /// Sets how many bars the count-in clicks (1 to [`MAX_COUNT_IN_BARS`]); the next
-    /// count-in uses it.
-    pub fn set_count_in_bars(&mut self, bars: u8) {
-        self.count_in_bars = bars.clamp(1, MAX_COUNT_IN_BARS);
+    /// Sets what the count-in counts; the next one uses it.
+    pub fn set_count_in_kind(&mut self, kind: CountIn) {
+        self.count_in_kind = kind;
     }
 
     /// Whether a looped selection is counted in again each time it starts over.
@@ -1026,7 +1024,7 @@ impl Playback {
         if self.state() == PlayState::Playing || self.count_in_pending() {
             return Ok(());
         }
-        let bar = gscore_play::count_in(song, first_beat(), 1, self.click())
+        let bar = gscore_play::count_in(song, first_beat(), CountIn::default(), self.click())
             .map_err(|e| e.to_string())?;
         self.connect()?;
         if self.is_loading() {
@@ -1035,7 +1033,7 @@ impl Playback {
         self.play_excerpt(Arc::new(bar))
     }
 
-    /// Whether one bar of clicks is played before playback starts.
+    /// Whether clicks are played before playback starts.
     pub fn count_in(&self) -> bool {
         self.count_in
     }
@@ -1768,17 +1766,14 @@ impl Playback {
         Ok(())
     }
 
-    /// Plays one bar of clicks, then the song from `from` (its start without), as one
+    /// Plays the count-in, then the song from `from` (its start without), as one
     /// sequence so the song follows the last click exactly.
     fn start_count_in(&mut self, song: &Song, from: Option<BeatPosition>) -> Result<(), String> {
         self.stopped = false;
         let at = from.unwrap_or_else(first_beat);
-        let signature = song
-            .track(TrackIndex::new(0))
-            .and_then(|track| track.measure(at.measure))
-            .and_then(|measure| measure.time_signature().ok())
-            .map_or_else(|| TimeSignature::new(4, 4).map_err(|e| e.to_string()), Ok)?;
-        let clicks = gscore_play::count_in(song, at, self.count_in_bars, self.click())
+        let count = self.count_in_kind;
+        let signature = count.signature(song, at).map_err(|e| e.to_string())?;
+        let clicks = gscore_play::count_in(song, at, count, self.click())
             .map(Arc::new)
             .map_err(|e| e.to_string())?;
         let sequence = match &self.sequence {
@@ -3625,7 +3620,10 @@ mod tests {
 
         // During a count-in its own button blinks, in every bar.
         let mut playback = new();
-        playback.set_count_in_bars(2);
+        playback.set_count_in_kind(CountIn {
+            length: gscore_play::CountInLength::Bars(2),
+            four_four: false,
+        });
         playback.set_count_in(&song, true).unwrap();
         playback.play_pause(&song, None).unwrap();
         for (beat, expected) in [(0, First), (1, Beat), (4, First), (5, Beat), (7, Beat)] {

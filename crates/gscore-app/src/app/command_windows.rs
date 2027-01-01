@@ -81,6 +81,7 @@ pub(super) enum Window {
     PanelSizes,
     Metronome,
     CountIn,
+    CountInFourFour,
     BlinkOnBeat,
     TransparentImages,
     Loop,
@@ -179,6 +180,7 @@ const WINDOWS: &[Window] = &[
     Window::PanelSizes,
     Window::Metronome,
     Window::CountIn,
+    Window::CountInFourFour,
     Window::BlinkOnBeat,
     Window::TransparentImages,
     Window::Loop,
@@ -317,6 +319,10 @@ impl Window {
             Window::PanelSizes => ("Reset panel sizes", "view layout"),
             Window::Metronome => ("Metronome on or off", "click toggle"),
             Window::CountIn => ("Count-in", "toggle on off lead in"),
+            Window::CountInFourFour => (
+                "Count-in always in 4/4",
+                "polyrhythm time signature lead in",
+            ),
             Window::BlinkOnBeat => ("Blink on the beat", "metronome icon flash pulse visual"),
             Window::TransparentImages => {
                 ("Transparent PNG images", "export background paper picture")
@@ -459,7 +465,7 @@ impl Window {
             Window::TrackGrid => Icon::PanelBottom,
             Window::TrackPanel => Icon::PanelRight,
             Window::Metronome => Icon::Metronome,
-            Window::CountIn => Icon::CountIn,
+            Window::CountIn | Window::CountInFourFour => Icon::CountIn,
             Window::BlinkOnBeat => Icon::Metronome,
             Window::Loop => Icon::Loop,
             Window::ReturnOnStop => Icon::ReturnOnStop,
@@ -516,6 +522,7 @@ impl Window {
             | Window::HideLanes => "Track",
             Window::Metronome
             | Window::CountIn
+            | Window::CountInFourFour
             | Window::BlinkOnBeat
             | Window::Loop
             | Window::ReturnOnStop
@@ -745,6 +752,7 @@ impl GuitarScoreApp {
             Window::Tool(tool) => Some(self.note_tools.is_open(tool)),
             Window::Metronome => Some(self.playback.metronome()),
             Window::CountIn => Some(self.playback.count_in()),
+            Window::CountInFourFour => Some(self.playback.count_in_kind().four_four),
             Window::BlinkOnBeat => Some(self.settings.blink_on_beat),
             Window::TransparentImages => Some(self.settings.transparent_images),
             Window::Loop => Some(self.playback.loop_selection()),
@@ -878,6 +886,7 @@ impl GuitarScoreApp {
             Window::PanelSizes => self.reset_panel_sizes(),
             Window::Metronome => self.set_metronome(!on),
             Window::CountIn => self.set_count_in(!on),
+            Window::CountInFourFour => self.set_count_in_four_four(!on),
             Window::BlinkOnBeat => {
                 self.settings.blink_on_beat = !on;
                 self.save_settings();

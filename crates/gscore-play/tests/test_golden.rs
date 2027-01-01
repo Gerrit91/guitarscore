@@ -216,7 +216,16 @@ fn metronome_and_count_in_play_as_their_golden_events() {
         voice: VoiceIndex::new(0),
         beat: BeatIndex::new(0),
     };
-    let clicks = count_in(&song, at, 2, click).unwrap();
+    let clicks = count_in(
+        &song,
+        at,
+        gscore_play::CountIn {
+            length: gscore_play::CountInLength::Bars(2),
+            four_four: false,
+        },
+        click,
+    )
+    .unwrap();
     out.push_str("## count-in\n");
     dump(&clicks, &mut out);
     let start = with_click.tick_of(&song, at).unwrap();

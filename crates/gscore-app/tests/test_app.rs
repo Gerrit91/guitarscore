@@ -4591,7 +4591,10 @@ fn the_metronome_tab_sets_the_click_and_the_count_in() {
     harness.run();
     harness.get_by_label("2 bars").click();
     harness.run();
-    assert_eq!(harness.state().playback().count_in_bars(), 2);
+    assert_eq!(
+        harness.state().playback().count_in_kind().length,
+        gscore_play::CountInLength::Bars(2)
+    );
     harness.get_by_label("Every time a loop starts").click();
     harness.run();
     assert!(harness.state().playback().count_in_loops());
@@ -6531,7 +6534,10 @@ fn the_arrow_beside_the_count_in_switch_sets_its_length_and_loops() {
     settle(&mut harness);
     harness.get_by_label("3 bars").click();
     settle(&mut harness);
-    assert_eq!(harness.state().playback().count_in_bars(), 3);
+    assert_eq!(
+        harness.state().playback().count_in_kind().length,
+        gscore_play::CountInLength::Bars(3)
+    );
     // The menu stays open for the next choice.
     harness.get_by_label("Every time a loop starts").click();
     settle(&mut harness);
@@ -8161,4 +8167,55 @@ fn the_note_spacing_is_a_slider_in_the_page_layout_settings() {
     harness.get_by_label("Close Settings").click();
     harness.run();
     assert_eq!(harness.state().settings().note_spacing, "extremely-dense");
+}
+
+/// Half a bar needs an even number of beats where the song would start: else it is greyed
+/// out, unless the count-in is always in 4/4.
+#[test]
+fn half_a_bar_is_counted_in_where_the_bar_has_a_half() {
+    use gscore_play::CountInLength::{Bars, Half};
+    let _gpu = common::lock_gpu();
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    let signature = |harness: &mut Harness<'static, GuitarScoreApp>, over: u8| {
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        let measure = editor.cursor().measure;
+        let command = gscore_edit::Command::SetTimeSignature {
+            measure,
+            numerator: over,
+            denominator: 4,
+        };
+        let _ = editor.execute_command_merged(command, false).unwrap();
+        settle(harness);
+    };
+    let kind =
+        |harness: &Harness<'static, GuitarScoreApp>| harness.state().playback().count_in_kind();
+    harness.get_by_label("Count-in options").click();
+    settle(&mut harness);
+    signature(&mut harness, 3);
+    harness.get_by_label("1/2 bar").click();
+    settle(&mut harness);
+    assert_eq!(kind(&harness).length, Bars(1), "greyed out in 3/4");
+    harness.get_by_label("1/2 bar").hover();
+    settle(&mut harness);
+    harness.snapshot("count_in_menu");
+    harness.get_by_label("Always in 4/4").click();
+    settle(&mut harness);
+    assert!(kind(&harness).four_four);
+    harness.get_by_label("1/2 bar").click();
+    settle(&mut harness);
+    assert_eq!(kind(&harness).length, Half);
+    harness.get_by_label("Always in 4/4").click();
+    signature(&mut harness, 2);
+    harness.get_by_label("2 bars").click();
+    settle(&mut harness);
+    harness.get_by_label("1/2 bar").click();
+    settle(&mut harness);
+    assert_eq!(
+        (kind(&harness).length, kind(&harness).four_four),
+        (Half, false)
+    );
+    // Kept for the next start.
+    let settings = harness.state().settings();
+    let harness = app_with_settings(settings);
+    assert_eq!(kind(&harness).length, Half);
 }

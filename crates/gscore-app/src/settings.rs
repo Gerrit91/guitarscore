@@ -558,6 +558,10 @@ pub struct Settings {
     pub count_in: bool,
     /// How many bars the count-in clicks (1 to 4).
     pub count_in_bars: u8,
+    /// The count-in clicks half a bar instead.
+    pub count_in_half: bool,
+    /// The count-in clicks quarter notes in 4/4, whatever the song's time signature is.
+    pub count_in_four_four: bool,
     /// Whether a looped selection is counted in again each time it starts over.
     pub count_in_loops: bool,
     /// Whether the metronome (during a count-in: the count-in) icon brightens on the beat.
@@ -744,6 +748,8 @@ impl Default for Settings {
             metronome: false,
             count_in: false,
             count_in_bars: 1,
+            count_in_half: false,
+            count_in_four_four: false,
             count_in_loops: false,
             blink_on_beat: true,
             transparent_images: false,
@@ -904,6 +910,25 @@ impl Settings {
         }
         self.count_in_bars = self.count_in_bars.clamp(1, gscore_play::MAX_COUNT_IN_BARS);
         self.recent_files.truncate(MAX_RECENT_FILES);
+    }
+
+    /// What the count-in counts.
+    pub fn count_in_kind(&self) -> gscore_play::CountIn {
+        gscore_play::CountIn {
+            length: if self.count_in_half {
+                gscore_play::CountInLength::Half
+            } else {
+                gscore_play::CountInLength::Bars(self.count_in_bars)
+            },
+            four_four: self.count_in_four_four,
+        }
+    }
+
+    /// Keeps what the count-in counts.
+    pub fn set_count_in_kind(&mut self, kind: gscore_play::CountIn) {
+        self.count_in_bars = kind.length.bars();
+        self.count_in_half = kind.length == gscore_play::CountInLength::Half;
+        self.count_in_four_four = kind.four_four;
     }
 
     /// Whether `path` is pinned to the top of the recent files.

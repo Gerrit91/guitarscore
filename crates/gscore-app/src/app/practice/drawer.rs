@@ -13,7 +13,10 @@
 use egui::{Align2, Pos2, Rect, Sense, Vec2, vec2};
 use gscore_model::TrackStaves;
 
+use gscore_play::CountIn;
+
 use crate::app::GuitarScoreApp;
+use crate::app::count_in::{FOUR_FOUR, FOUR_FOUR_TIP};
 use crate::app::icons::Icon;
 use crate::app::media_video::HeardSource;
 use crate::app::style;
@@ -22,7 +25,8 @@ use super::PracticeChoice;
 use super::TARGET;
 use super::rows::{End, INSET, Row, Symbol, caption, card, line, panel};
 use super::tiles::{
-    BADGE_ROOM, Segment, Tile, back_button, count_in_row, segment_row, segments, tile_button,
+    BADGE_ROOM, Segment, Tile, back_button, count_in_row, count_in_sign, segment_row, segments,
+    tile_button,
 };
 use super::widgets::{stepper_row, switch_row, trainer_settings};
 
@@ -398,8 +402,9 @@ impl GuitarScoreApp {
                 }
             }
             Item::CountIn => {
-                let (on, bars) = (self.playback.count_in(), self.playback.count_in_bars());
-                let look = Tile::switch(ui, on).badge(on.then(|| bars.to_string()));
+                let on = self.playback.count_in();
+                let length = self.playback.count_in_kind().length;
+                let look = Tile::switch(ui, on).badge(on.then(|| count_in_sign(length)));
                 if tile_button(ui, rect, Icon::CountIn, "Count-in", "Count-in", &look).clicked() {
                     self.practice.page = Some(item);
                 }
@@ -492,18 +497,26 @@ impl GuitarScoreApp {
                     }
                 }
                 Item::CountIn => {
-                    let (on, bars) = (self.playback.count_in(), self.playback.count_in_bars());
+                    let (on, kind) = (self.playback.count_in(), self.playback.count_in_kind());
+                    let (no_half, mut four_four) = (self.no_half_count_in(), kind.four_four);
                     let (mut switched, mut chosen) = (on, None);
                     panel(ui, INSET, |ui| {
                         switch_row(ui, &mut switched, "Count in before playing");
                         line(ui);
-                        ui.add_enabled_ui(switched, |ui| chosen = count_in_row(ui, bars));
+                        ui.add_enabled_ui(switched, |ui| {
+                            chosen = count_in_row(ui, kind.length, no_half.as_deref());
+                            line(ui);
+                            switch_row(ui, &mut four_four, FOUR_FOUR).on_hover_text(FOUR_FOUR_TIP);
+                        });
                     });
                     if switched != on {
                         self.set_count_in(switched);
                     }
-                    if let Some(bars) = chosen {
-                        self.playback.set_count_in_bars(bars);
+                    if let Some(length) = chosen {
+                        self.playback.set_count_in_kind(CountIn { length, ..kind });
+                    }
+                    if four_four != kind.four_four {
+                        self.set_count_in_four_four(four_four);
                     }
                 }
                 Item::Transpose => {

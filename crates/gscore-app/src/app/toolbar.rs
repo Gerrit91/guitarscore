@@ -683,14 +683,14 @@ impl GuitarScoreApp {
     }
 
     /// The slim arrow beside the count-in switch and the menu it opens: the count-in's
-    /// length and whether a loop is counted in again (the same as Settings › Metronome).
+    /// length, its time signature and whether a loop is counted in again (the same as Settings › Metronome).
     fn count_in_options(&mut self, ui: &mut egui::Ui) {
         let height = icons::BUTTON.y;
         let arrow = dropdown_arrow(ui, height);
         ui.ctx()
             .accesskit_node_builder(arrow.id, |node| node.set_label("Count-in options"));
         let arrow = arrow.on_hover_text("Count-in options");
-        let mut bars = self.playback.count_in_bars();
+        let mut four_four = self.playback.count_in_kind().four_four;
         let mut loops = self.playback.count_in_loops();
         let mut blink = self.settings.blink_on_beat;
         egui::Popup::menu(&arrow)
@@ -698,14 +698,10 @@ impl GuitarScoreApp {
             .show(|ui| {
                 ui.set_min_width(200.0);
                 ui.label(RichText::new("Count-in length").weak());
-                for choice in 1..=gscore_play::MAX_COUNT_IN_BARS {
-                    ui.radio_value(
-                        &mut bars,
-                        choice,
-                        super::settings_window::bars_label(choice),
-                    );
-                }
+                self.count_in_lengths(ui);
                 ui.separator();
+                ui.checkbox(&mut four_four, super::count_in::FOUR_FOUR)
+                    .on_hover_text(super::count_in::FOUR_FOUR_TIP);
                 ui.checkbox(&mut loops, "Every time a loop starts")
                     .on_hover_text("Count in again each time a loop starts over");
                 ui.checkbox(&mut blink, "Blink on the beat").on_hover_text(
@@ -713,8 +709,8 @@ impl GuitarScoreApp {
                      during a count-in the count-in's button does",
                 );
             });
-        if bars != self.playback.count_in_bars() {
-            self.playback.set_count_in_bars(bars);
+        if four_four != self.playback.count_in_kind().four_four {
+            self.set_count_in_four_four(four_four);
         }
         if loops != self.playback.count_in_loops() {
             self.playback.set_count_in_loops(loops);
