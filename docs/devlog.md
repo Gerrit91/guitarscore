@@ -13846,3 +13846,13 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
   over every track (`grid/carry.rs`): their old place is faded, and the section they would trade
   places with, or the line where they go in, is marked. Escape puts them back: before, it counted
   as letting them go there. Sections dragged in the Song tab's list look and behave the same.
+
+## 2027-01-01 — The browser check on a busy machine
+
+- CI's browser check failed once with "the tuner started no tone". The check before it changes the
+  page's pixel ratio for a moment; an app frame drawn then has its buttons elsewhere, and the click
+  that opens the tuner missed. Found by slowing the browser down (3 of 9 runs failed, none of 21
+  after the fix).
+- After each click or key the check waits until the page drew some frames, not only a fixed time,
+  and a click takes no time on the page's clock: pressed longer than 0.8 s, it is not a click.
+- A failure of the tuner check leaves a picture (`smoke-tuner-failed.png`).

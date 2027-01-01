@@ -399,7 +399,7 @@ pub(super) fn settings_page_preview_shows_ink(browser: &mut Browser) -> Result<S
           { key: k, code, ctrlKey: true, bubbles: true, cancelable: true })); \
         key('keydown', ',', 'Comma'); key('keyup', ',', 'Comma'); return 'sent'; })()";
     browser.eval(open)?;
-    std::thread::sleep(Duration::from_millis(700));
+    settle(browser, 700)?;
     // The Settings window is 780x580 in the smoke test's 1280x900 window; the "Page
     // layout" tab sits in its first row.
     click(browser, 358, 155)?;
@@ -424,7 +424,7 @@ pub(super) fn close_settings(browser: &mut Browser) -> Result<(), String> {
           { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })); \
         key('keydown'); key('keyup'); return 'sent'; })()";
     browser.eval(close)?;
-    std::thread::sleep(Duration::from_millis(300));
+    settle(browser, 300)?;
     Ok(())
 }
 
@@ -454,6 +454,8 @@ pub(super) fn an_emulated_pixel_ratio_sizes_the_canvas(
         box.remove(); \
         return real + ', ' + phone; })()";
     let sizes = browser.eval(script)?;
+    // A frame drawn meanwhile has everything in other places: the next click would miss.
+    settle(browser, 0)?;
     if sizes == "100x50, 300x150" {
         Ok(sizes)
     } else {
@@ -469,7 +471,7 @@ pub(super) fn tuner_plays_a_reference_tone(
     out: &Path,
 ) -> Result<String, String> {
     click(browser, 1180, 52)?;
-    std::thread::sleep(Duration::from_millis(700));
+    settle(browser, 700)?;
     browser.screenshot(&out.join("smoke-tuner-tone.png"))?;
     // The bottom row follows the Play a tone | Listen row, the reference offset and the
     // string controls.
@@ -488,11 +490,12 @@ pub(super) fn tuner_plays_a_reference_tone(
          setTimeout(poll, 100); }; poll(); })";
     let result = browser.eval(check)?;
     if !result.starts_with("ok") {
+        browser.screenshot(&out.join("smoke-tuner-failed.png"))?;
         return Err(result);
     }
     // Play is now Stop; the tone must stop. Then Close.
     click(browser, 679, button_y)?;
-    std::thread::sleep(Duration::from_millis(400));
+    settle(browser, 400)?;
     let stopped = "(() => { const probe = globalThis.smokeAudio; \
          const play = (probe?.oscillators ?? []).find((o) => o.started); \
          if (!play) return 'no tone was played'; \
@@ -502,7 +505,7 @@ pub(super) fn tuner_plays_a_reference_tone(
         return Err(result);
     }
     click(browser, 779, button_y)?;
-    std::thread::sleep(Duration::from_millis(300));
+    settle(browser, 300)?;
     Ok(result)
 }
 
@@ -556,7 +559,7 @@ pub(super) fn tuner_listens_to_a_microphone(
 ) -> Result<String, String> {
     browser.eval(REFUSING_MICROPHONE)?;
     click(browser, 1180, 52)?;
-    std::thread::sleep(Duration::from_millis(700));
+    settle(browser, 700)?;
     if browser.eval("globalThis.guitarscoreTunerProblem ? 'asked' : 'ok'")? != "ok" {
         return Err("the tuner asked for the microphone before Listen".to_owned());
     }
@@ -611,22 +614,22 @@ pub(super) fn tuner_listens_to_the_chosen_input(
           { key: k, code, ctrlKey: true, bubbles: true, cancelable: true })); \
         key('keydown', ',', 'Comma'); key('keyup', ',', 'Comma'); return 'sent'; })()";
     browser.eval(open)?;
-    std::thread::sleep(Duration::from_millis(700));
+    settle(browser, 700)?;
     click(browser, AUDIO_TAB.0, AUDIO_TAB.1)?;
-    std::thread::sleep(Duration::from_millis(400));
+    settle(browser, 400)?;
     click(browser, INPUT_PAGE.0, INPUT_PAGE.1)?;
-    std::thread::sleep(Duration::from_millis(800));
+    settle(browser, 800)?;
     browser.screenshot(&out.join("smoke-input-settings.png"))?;
     click(browser, DEVICE_BOX.0, DEVICE_BOX.1)?;
-    std::thread::sleep(Duration::from_millis(400));
+    settle(browser, 400)?;
     browser.screenshot(&out.join("smoke-input-devices.png"))?;
     click(browser, INTERFACE_ENTRY.0, INTERFACE_ENTRY.1)?;
-    std::thread::sleep(Duration::from_millis(400));
+    settle(browser, 400)?;
     click(browser, CHANNEL_BOX.0, CHANNEL_BOX.1)?;
-    std::thread::sleep(Duration::from_millis(400));
+    settle(browser, 400)?;
     browser.screenshot(&out.join("smoke-input-channels.png"))?;
     click(browser, CHANNEL_TWO.0, CHANNEL_TWO.1)?;
-    std::thread::sleep(Duration::from_millis(400));
+    settle(browser, 400)?;
     browser.screenshot(&out.join("smoke-input-chosen.png"))?;
     close_settings(browser)?;
     click(browser, 1180, 52)?;
@@ -703,15 +706,33 @@ const CHANNEL_TWO: (i32, i32) = (420, 410);
 const LISTEN: (i32, i32) = (568, 230);
 const RETRY: (i32, i32) = (750, 590);
 
+/// Waits `milliseconds`, and until the page has drawn some frames since: what a click or a key
+/// opens takes a few of them to be there, which on a busy machine last longer than any fixed
+/// time.
+fn settle(browser: &mut Browser, milliseconds: u64) -> Result<(), String> {
+    std::thread::sleep(Duration::from_millis(milliseconds));
+    let frames = "new Promise((resolve) => { let left = 8; \
+         const frame = () => { left -= 1; \
+         if (left > 0) requestAnimationFrame(frame); else resolve('ok'); }; \
+         requestAnimationFrame(frame); })";
+    browser.eval(frames).map(|_| ())
+}
+
 /// Dispatches a left click at the page point `(x, y)` on the editor's canvas.
+/// The page's clock stands still meanwhile: the app draws a frame between the press and the
+/// release, and on a busy machine that took longer than a click may (0.8 s), so the button
+/// was held, not clicked.
 fn click(browser: &mut Browser, x: i32, y: i32) -> Result<(), String> {
     let script = format!(
         "(() => {{ const canvas = document.getElementById('guitarscore'); \
            const options = {{ clientX: {x}, clientY: {y}, bubbles: true, cancelable: true, \
              pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, isPrimary: true }}; \
-           canvas.dispatchEvent(new PointerEvent('pointermove', options)); \
-           canvas.dispatchEvent(new PointerEvent('pointerdown', options)); \
-           canvas.dispatchEvent(new PointerEvent('pointerup', {{ ...options, buttons: 0 }})); \
+           const now = performance.now(); performance.now = () => now; \
+           try {{ \
+             canvas.dispatchEvent(new PointerEvent('pointermove', options)); \
+             canvas.dispatchEvent(new PointerEvent('pointerdown', options)); \
+             canvas.dispatchEvent(new PointerEvent('pointerup', {{ ...options, buttons: 0 }})); \
+           }} finally {{ delete performance.now; }} \
            return 'clicked'; }})()"
     );
     browser.eval(&script).map(|_| ())
