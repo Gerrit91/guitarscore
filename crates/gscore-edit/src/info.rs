@@ -717,6 +717,30 @@ pub(crate) const REMOVE_SOUND_SWITCH: CommandInfo = CommandInfo {
     params: &[TRACK, MEASURE, POSITION],
 };
 
+const MESSAGES: ParamInfo = ParamInfo {
+    name: "messages",
+    required: true,
+    default: None,
+    help: "What is sent: `PC 12` (program) and `CC 69=2` (controller and value), with commas \
+           between them",
+};
+
+pub(crate) const SET_MIDI_POINT: CommandInfo = CommandInfo {
+    id: "set_midi_point",
+    aliases: &[],
+    label: "Send MIDI messages",
+    help: "Sends messages to your MIDI device at a point in a bar; the track's sound stays.",
+    params: &[TRACK, MEASURE, POSITION, MESSAGES],
+};
+
+pub(crate) const REMOVE_MIDI_POINT: CommandInfo = CommandInfo {
+    id: "remove_midi_point",
+    aliases: &[],
+    label: "Remove MIDI messages",
+    help: "Removes the MIDI messages at a point in a bar.",
+    params: &[TRACK, MEASURE, POSITION],
+};
+
 const MIX_TARGET: ParamInfo = ParamInfo {
     name: "target",
     required: true,
@@ -2425,6 +2449,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     MOVE_TRACK_SOUND,
     SET_SOUND_SWITCH,
     REMOVE_SOUND_SWITCH,
+    SET_MIDI_POINT,
+    REMOVE_MIDI_POINT,
     SET_MIX_POINT,
     REMOVE_MIX_POINT,
     SET_PEDAL,

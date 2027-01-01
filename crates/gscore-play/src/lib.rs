@@ -29,6 +29,7 @@ mod build;
 mod channels;
 mod click;
 mod curve;
+mod device;
 mod dynamics;
 mod effects;
 mod event;
@@ -65,6 +66,10 @@ pub use build::OneVoice;
 pub use channels::ChannelAllocator;
 pub use click::{
     CLICK_SOUND_CONTROLLER, CLICK_TRACK, Click, ClickSound, MAX_COUNT_IN_BARS, count_in, lead_in,
+};
+pub use device::{
+    DEVICE_TRACK, DeviceState, SoundMessages, device_event, device_events, device_message,
+    sends_to_device,
 };
 pub use dynamics::{NEUTRAL_LEVEL, level_db};
 pub use event::{Channel, MidiEvent, controller};

@@ -121,7 +121,7 @@ pub use meters::{Level, Meters};
 #[cfg(not(target_arch = "wasm32"))]
 pub use midi_in::{MidiIn, midi_input_ports};
 #[cfg(not(target_arch = "wasm32"))]
-pub use midi_out::{MidiOutPlayer, midi_output_ports};
+pub use midi_out::{MidiOutPlayer, MidiSent, midi_output_ports};
 pub use sound_wire::{SoundMessage, decode_sound, encode_sound};
 pub use soundfont::{
     SOUNDFONT_ENV, SavedSoundFont, available_soundfonts, available_soundfonts_in, find_soundfont,

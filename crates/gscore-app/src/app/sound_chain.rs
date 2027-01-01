@@ -520,8 +520,8 @@ pub(super) fn midi_out_controls(
     });
     ui.label(
         RichText::new(
-            "Ports are listed in Settings › Audio I/O; Refresh ports there finds a device \
-             plugged in since.",
+            "A device plugged in just now is found with Refresh devices in Settings › Audio I/O \
+             › MIDI.",
         )
         .weak(),
     );

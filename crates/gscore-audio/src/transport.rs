@@ -36,6 +36,8 @@ pub(crate) enum Command {
     Live(gscore_play::LiveNote),
     /// Swaps in a rebuilt sequence where playback is (a mixer change), without stopping.
     Replace(Arc<Sequence>),
+    /// Sends one message to the player's device at once, as it is (only a MIDI output does).
+    Device(MidiEvent),
     /// Ends the backend (the transport itself ignores it).
     Quit,
     /// Changes how the modelled strings of one kind sound on tracks without a sound of
@@ -112,6 +114,10 @@ pub(crate) trait Sink {
     fn send(&mut self, event: MidiEvent);
     /// Plays one event of the sequence now (its track is known).
     fn send_timed(&mut self, event: &TimedEvent) {
+        self.send(event.event);
+    }
+    /// Takes one event of the setup in force where playback goes on.
+    fn set_up(&mut self, event: &TimedEvent) {
         self.send(event.event);
     }
     /// Ends every sounding note and stale pitch bend of `sequence`'s channels, keeping
@@ -399,7 +405,7 @@ impl Transport {
                         // The setup is the sequence's own: its channels are its tracks'.
                         out.follow(s.sequence());
                         for event in s.setup() {
-                            out.send(event.event);
+                            out.set_up(&event);
                         }
                     }
                     if self.state == PlayState::Playing {
@@ -425,6 +431,7 @@ impl Transport {
             }
             Command::Live(note) => out.send(live_event(note)),
             Command::Quit
+            | Command::Device(..)
             | Command::StringModel(..)
             | Command::TrackModel(..)
             | Command::Instrument(..)
@@ -480,7 +487,7 @@ impl Transport {
                 s.jump(start, reached);
                 self.began = start;
                 for event in s.setup().filter(|_| start > 0) {
-                    out.send(event.event);
+                    out.set_up(&event);
                 }
                 strike(s, Held::WRITTEN, out);
                 self.passes = self.passes.saturating_add(1);

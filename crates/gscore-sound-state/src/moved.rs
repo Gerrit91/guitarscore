@@ -353,7 +353,7 @@ pub(crate) fn clear_moved(song: &mut Song) {
 
 /// Where each bar of `old` is in `new`, by their checksums; `None` for one that is gone,
 /// changed, or could be several.
-fn same_bars(old: &[Option<u32>], new: &[Option<u32>]) -> Vec<Option<usize>> {
+pub(crate) fn same_bars(old: &[Option<u32>], new: &[Option<u32>]) -> Vec<Option<usize>> {
     let same = |a: usize, b: usize| {
         let (a, b) = (old.get(a).copied().flatten(), new.get(b).copied().flatten());
         a.is_some() && a == b

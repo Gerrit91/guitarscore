@@ -10,10 +10,10 @@ use gscore_model::{
 };
 
 use crate::info::{
-    ADD_TRACK_SOUND, DELETE_TRACK_SOUND, MOVE_TRACK_SOUND, REMOVE_MASTER_POINT, REMOVE_MIX_POINT,
-    REMOVE_SOUND_SWITCH, REMOVE_TEMPO_POINT, RENAME_TRACK_SOUND, SET_MASTER_POINT, SET_MIX_POINT,
-    SET_SOUND_SWITCH, SET_TEMPO_LABEL, SET_TEMPO_POINT, SET_TRACK_SOUND_PROGRAM,
-    SWITCH_MASTER_POINTS, SWITCH_MIX_POINTS,
+    ADD_TRACK_SOUND, DELETE_TRACK_SOUND, MOVE_TRACK_SOUND, REMOVE_MASTER_POINT, REMOVE_MIDI_POINT,
+    REMOVE_MIX_POINT, REMOVE_SOUND_SWITCH, REMOVE_TEMPO_POINT, RENAME_TRACK_SOUND,
+    SET_MASTER_POINT, SET_MIDI_POINT, SET_MIX_POINT, SET_SOUND_SWITCH, SET_TEMPO_LABEL,
+    SET_TEMPO_POINT, SET_TRACK_SOUND_PROGRAM, SWITCH_MASTER_POINTS, SWITCH_MIX_POINTS,
 };
 use crate::info::{
     BATCH, CLEAR_NOTE, CLEAR_SECTION, CommandInfo, DELETE_BEAT, DELETE_MEASURE, DELETE_SCORE_VIEW,
@@ -249,6 +249,26 @@ pub enum Command {
     },
     /// Remove the sound switch at a point in a bar.
     RemoveSoundSwitch {
+        /// The track.
+        track: TrackIndex,
+        /// The bar.
+        measure: MeasureIndex,
+        /// The place in the bar, in thousandths (0 to 1000).
+        position: u16,
+    },
+    /// Send messages to the player's MIDI device at a point in a bar.
+    SetMidiPoint {
+        /// The track.
+        track: TrackIndex,
+        /// The bar.
+        measure: MeasureIndex,
+        /// The place in the bar, in thousandths (0 to 1000).
+        position: u16,
+        /// What is sent, in this order.
+        messages: Vec<gscore_model::MidiMessage>,
+    },
+    /// Remove the MIDI messages at a point in a bar.
+    RemoveMidiPoint {
         /// The track.
         track: TrackIndex,
         /// The bar.
@@ -1220,6 +1240,26 @@ impl Command {
                     .as_deref()
                     .map_or_else(|| "none".to_owned(), crate::parse::encode_text)
             ),
+            Command::SetMidiPoint {
+                track,
+                measure,
+                position,
+                messages,
+            } => format!(
+                "{id} track={} measure={} position={position} messages={}",
+                one(track.get()),
+                one(measure.get()),
+                crate::parse::encode_text(&gscore_model::MidiMessage::list_text(messages))
+            ),
+            Command::RemoveMidiPoint {
+                track,
+                measure,
+                position,
+            } => format!(
+                "{id} track={} measure={} position={position}",
+                one(track.get()),
+                one(measure.get())
+            ),
             Command::RemoveSoundSwitch {
                 track,
                 measure,
@@ -1952,6 +1992,8 @@ impl Command {
             Command::SetTrackSoundProgram { .. } => &SET_TRACK_SOUND_PROGRAM,
             Command::DeleteTrackSound { .. } => &DELETE_TRACK_SOUND,
             Command::MoveTrackSound { .. } => &MOVE_TRACK_SOUND,
+            Command::SetMidiPoint { .. } => &SET_MIDI_POINT,
+            Command::RemoveMidiPoint { .. } => &REMOVE_MIDI_POINT,
             Command::SetSoundSwitch { .. } => &SET_SOUND_SWITCH,
             Command::RemoveSoundSwitch { .. } => &REMOVE_SOUND_SWITCH,
             Command::SetMixPoint { .. } => &SET_MIX_POINT,
@@ -2183,6 +2225,8 @@ impl Command {
             | Command::MoveTrackSound { .. }
             | Command::SetSoundSwitch { .. }
             | Command::RemoveSoundSwitch { .. }
+            | Command::SetMidiPoint { .. }
+            | Command::RemoveMidiPoint { .. }
             | Command::SetMixPoint { .. }
             | Command::SwitchMixPoints { .. }
             | Command::SetMasterPoint { .. }
@@ -2374,6 +2418,8 @@ impl Command {
             | Command::MoveTrackSound { .. }
             | Command::SetSoundSwitch { .. }
             | Command::RemoveSoundSwitch { .. }
+            | Command::SetMidiPoint { .. }
+            | Command::RemoveMidiPoint { .. }
             // A bar with a repeat sign plays the bar before it.
             | Command::SetSimileMark { .. } => true,
             Command::Batch { commands } => commands.iter().any(Command::rebuilds_playback),
@@ -2747,6 +2793,26 @@ impl Command {
                     && *position <= 1000
                     && *sound >= 1
                     && *sound <= song.sound_count(*track)
+            }
+            Command::SetMidiPoint {
+                track,
+                measure,
+                position,
+                messages,
+            } => {
+                track.get() < song.track_count()
+                    && measure.get() < song.measure_count()
+                    && *position <= 1000
+                    && messages.len() <= gscore_model::MidiMessage::MOST
+            }
+            Command::RemoveMidiPoint {
+                track,
+                measure,
+                position,
+            } => {
+                track.get() < song.track_count()
+                    && measure.get() < song.measure_count()
+                    && *position <= 1000
             }
             Command::RemoveSoundSwitch {
                 track,
@@ -3206,6 +3272,22 @@ impl Command {
                     value.clone(),
                 ),
             ),
+            Command::SetMidiPoint {
+                track,
+                measure,
+                position,
+                messages,
+            } => song.set_midi_point(
+                *track,
+                *measure,
+                f32::from(*position) / 1000.0,
+                Some(messages),
+            ),
+            Command::RemoveMidiPoint {
+                track,
+                measure,
+                position,
+            } => song.set_midi_point(*track, *measure, f32::from(*position) / 1000.0, None),
             Command::RemoveSoundSwitch {
                 track,
                 measure,

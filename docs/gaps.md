@@ -325,8 +325,8 @@ amount on a dynamic, two long tempo marks at the right margin.
     Pasting keeps imported bend and whammy points at the same position, including
     different pitches, and preserves endpoints before middle points. The
     point editor still requires increasing positions.
-    Since 2026-12-23 the score menu adds sound automation at a beat on a track
-    with at least two sounds. Positions use thousandths of the written bar.
+    Since 2026-12-23 the score menu adds sound automation at a beat; a track with one sound
+    has only MIDI messages to add there (2027-01-01), which the score does not show. Positions use thousandths of the written bar.
     Sound changes have their own row above beat text. Dense changes can leave
     room for just the waveform. Open the badge for the full list of names.
     The optional performer (2026-12-23) is GuitarScore metadata. Other editors

@@ -87,6 +87,9 @@ mod metronome;
 mod midi_import;
 #[cfg(not(target_arch = "wasm32"))]
 mod midi_input;
+#[cfg(not(target_arch = "wasm32"))]
+mod midi_lights;
+mod midi_messages;
 mod music_font_picker;
 mod new_song;
 mod note_tools;
@@ -271,6 +274,8 @@ pub struct GuitarScoreApp {
     /// The MIDI input notes are entered from (M23).
     #[cfg(not(target_arch = "wasm32"))]
     midi_inputs: midi_input::MidiInputs,
+    #[cfg(not(target_arch = "wasm32"))]
+    midi_lights: midi_lights::MidiLights,
     /// The audio input shared by the tuner and the monitor (M28; a browser: the tuner's
     /// microphone).
     live_input: live_input::LiveInput,
@@ -663,6 +668,8 @@ impl GuitarScoreApp {
             playback: Playback::default(),
             #[cfg(not(target_arch = "wasm32"))]
             midi_inputs: midi_input::MidiInputs::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            midi_lights: midi_lights::MidiLights::default(),
             live_input: live_input::LiveInput::default(),
             #[cfg(not(target_arch = "wasm32"))]
             control: None,
@@ -872,7 +879,9 @@ impl GuitarScoreApp {
         let moved = gscore_sound_state::moved::MovedState::of_song(song);
         let state = song_state::SongState::with_moved(state, moved);
         let lines = gscore_sound_state::lines::LinesState::of_song(song);
-        song_state::SongState::with_lines(state, lines)
+        let state = song_state::SongState::with_lines(state, lines);
+        let midi = gscore_sound_state::midi::MidiState::of_song(song);
+        song_state::SongState::with_midi(state, midi)
     }
 
     /// Installs the window backend's video player (`None`: this host has no web view, so

@@ -140,6 +140,18 @@ a beat text.
   section (+).
 - The shortcut comes from the keymap when it is drawn (decision 7 of AGENTS.md section 5).
 
+## MIDI messages to the player's own device (2027-01-01)
+
+- Each sound has a list of messages (program and control changes, at most 16), and a point
+  can be "MIDI only": it sends its messages and leaves the sound alone.
+- Each message has its channel (1 to 16, or all). They go to one port, chosen in the app's
+  settings, not in the song.
+- Playback that starts or jumps anywhere first sends the last message of each kind before
+  that place. A repeated bar begins with what it began with the first time. A muted track
+  sends too. Messages wait for the audio output's latency.
+- Guitar Pro has no place for them: they are in the song's own block in the notes, and a
+  share link that leaves the sound out leaves them out.
+
 ## Files
 
 - **GP7/GP8:** the track's sounds as Guitar Pro's `<Sounds>` (name, path, role, MIDI program

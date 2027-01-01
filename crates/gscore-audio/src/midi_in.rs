@@ -4,6 +4,8 @@
 //! over through a bounded queue without waiting. When the queue is full (the app has
 //! stopped reading), messages are dropped, never blocking the MIDI thread.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, TrySendError};
 
 use gscore_play::{MidiInput, PlayError};
@@ -30,6 +32,8 @@ pub struct MidiIn {
     /// Keeps the port open; `midir` closes it when this is dropped.
     _connection: MidiInputConnection<()>,
     messages: Receiver<MidiInput>,
+    /// Every message that arrived, also those that are no notes.
+    received: Arc<AtomicU64>,
 }
 
 impl std::fmt::Debug for MidiIn {
@@ -40,7 +44,7 @@ impl std::fmt::Debug for MidiIn {
 
 impl MidiIn {
     /// Connects to the input port called exactly `port`. `wake` is called (on the MIDI
-    /// thread) after each note message, so the app can read it at once.
+    /// thread) after each message, so the app can read it, or show that it came, at once.
     pub fn connect(port: &str, wake: impl Fn() + Send + 'static) -> Result<Self, PlayError> {
         let mut input =
             midir::MidiInput::new(CLIENT).map_err(|e| PlayError::Device(e.to_string()))?;
@@ -52,18 +56,22 @@ impl MidiIn {
             .find(|p| input.port_name(p).ok().as_deref() == Some(port))
             .ok_or_else(|| PlayError::Device(format!("the MIDI input \"{port}\" is not there")))?;
         let (sender, messages) = mpsc::sync_channel(QUEUE);
+        let received = Arc::new(AtomicU64::new(0));
+        let counter = Arc::clone(&received);
         let connection = input
             .connect(
                 chosen,
                 "GuitarScore in",
                 move |_stamp, bytes, _| {
+                    let _ = counter.fetch_add(1, Ordering::Relaxed);
                     if let Some(message) = MidiInput::parse(bytes) {
                         // A full queue drops the note; a gone receiver ends nothing here.
                         match sender.try_send(message) {
-                            Ok(()) => wake(),
-                            Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {}
+                            Ok(()) | Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
+                            }
                         }
                     }
+                    wake();
                 },
                 (),
             )
@@ -72,12 +80,18 @@ impl MidiIn {
             port: port.to_owned(),
             _connection: connection,
             messages,
+            received,
         })
     }
 
     /// The port it is connected to.
     pub fn port(&self) -> &str {
         &self.port
+    }
+
+    /// How many messages arrived since it was connected.
+    pub fn received(&self) -> u64 {
+        self.received.load(Ordering::Relaxed)
     }
 
     /// The note messages that arrived since the last call, oldest first.

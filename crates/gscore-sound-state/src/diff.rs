@@ -473,6 +473,14 @@ fn drum_part_changes(
     changes
 }
 
+/// The messages a sound sends, in words.
+fn messages_label(messages: &[gscore_model::MidiMessage]) -> String {
+    if messages.is_empty() {
+        return "none".to_owned();
+    }
+    gscore_model::MidiMessage::list_text(messages)
+}
+
 fn sound_settings_summary(sound: &crate::state::SoundSettings) -> String {
     let mut parts = Vec::new();
     if let Some(engine) = sound.engine {
@@ -513,6 +521,9 @@ fn sound_settings_summary(sound: &crate::state::SoundSettings) -> String {
     }
     if sound.drum_room_send != 0 {
         parts.push(format!("drum room send {}", sound.drum_room_send));
+    }
+    if !sound.midi.is_empty() {
+        parts.push(format!("MIDI messages {}", messages_label(&sound.midi)));
     }
     if parts.is_empty() {
         "defaults".to_owned()
@@ -646,6 +657,13 @@ pub(crate) fn compare_track_fields(old: &TrackSound, new: &TrackSound) -> Vec<Fi
             what: "drum room send",
             before: old.drum_room_send.to_string(),
             after: new.drum_room_send.to_string(),
+        });
+    }
+    if old.midi != new.midi {
+        fields.push(FieldChange {
+            what: "MIDI messages",
+            before: messages_label(&old.midi),
+            after: messages_label(&new.midi),
         });
     }
     if old.comp_send != new.comp_send {

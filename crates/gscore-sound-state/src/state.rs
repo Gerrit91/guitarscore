@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting, DrumPart, default_drum_room};
 use crate::lines::LinesState;
+use crate::midi::{MidiState, apply_midi};
 use crate::moved::{MovedState, PutBack, apply_moved, clear_moved};
 use crate::playback::{MidiOutRoute, TrackDrumPart};
 use crate::settings::{ChorusBus, CompressorBus, PresetTone, ReverbBus};
@@ -75,6 +76,9 @@ pub struct SongState {
     /// The layout arranger's rules (see [`gscore_model::LineRules`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lines: Option<LinesState>,
+    /// Where the song sends messages to the player's MIDI device.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub midi: Vec<MidiState>,
 }
 
 /// One score view in the block: its name, whether empty staves are hidden, and its tracks
@@ -244,6 +248,14 @@ pub struct TrackSound {
     /// The kit's own send into that room (0-127, 0: dry).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub drum_room_send: u8,
+    /// What the player's MIDI device is sent when the song changes to this sound.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "crate::midi::write_messages",
+        deserialize_with = "crate::midi::read_messages"
+    )]
+    pub midi: Vec<gscore_model::MidiMessage>,
     /// The settings of the track's further sounds (sound 1 is the track's own; each entry
     /// here is the next one). Their names, programs and RSE paths live on the track in the
     /// document; this is what plays them.
@@ -328,6 +340,14 @@ pub struct SoundSettings {
     pub drum_room: Option<BlockSetting>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub drum_room_send: u8,
+    /// What the player's MIDI device is sent when the song changes to this sound.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "crate::midi::write_messages",
+        deserialize_with = "crate::midi::read_messages"
+    )]
+    pub midi: Vec<gscore_model::MidiMessage>,
 }
 
 impl SoundSettings {
@@ -345,6 +365,7 @@ impl SoundSettings {
             humanize: sound.humanize,
             drum_room: sound.drum_room.clone(),
             drum_room_send: sound.drum_room_send,
+            midi: sound.midi.clone(),
         }
     }
 
@@ -365,6 +386,7 @@ impl SoundSettings {
             humanize: self.humanize,
             drum_room: self.drum_room.clone(),
             drum_room_send: self.drum_room_send,
+            midi: self.midi.clone(),
             sounds: Vec::new(),
         }
     }
@@ -619,6 +641,7 @@ impl TrackSound {
             self.humanize = sound.humanize;
             self.drum_room.clone_from(&sound.drum_room);
             self.drum_room_send = sound.drum_room_send;
+            self.midi.clone_from(&sound.midi);
             return;
         }
         let settings = SoundSettings::of(sound);
@@ -793,6 +816,7 @@ impl SongState {
             media: self.media,
             moved: self.moved,
             lines: self.lines,
+            midi: self.midi,
         }
     }
 
@@ -818,6 +842,17 @@ impl SongState {
         })
     }
 
+    /// `state` with the messages for the MIDI device, or `None` when there is nothing at all.
+    pub fn with_midi(state: Option<Self>, midi: Vec<MidiState>) -> Option<Self> {
+        if state.is_none() && midi.is_empty() {
+            return None;
+        }
+        Some(SongState {
+            midi,
+            ..state.unwrap_or_default()
+        })
+    }
+
     /// The state of `tracks`, `buses`, `views` and linked `media`, or `None` when empty.
     pub fn new(
         tracks: Vec<TrackState>,
@@ -837,6 +872,7 @@ impl SongState {
                 media,
                 moved: Vec::new(),
                 lines: None,
+                midi: Vec::new(),
             })
     }
 
@@ -863,6 +899,7 @@ impl SongState {
         if let Some(lines) = &self.lines {
             lines.apply(song);
         }
+        apply_midi(&self.midi, song);
         apply_moved(&self.moved, song)
     }
 
@@ -1001,7 +1038,8 @@ fn state_from_document(song: &Song) -> Result<Option<SongState>, UnreadableSound
         song.media_state().map(str::to_owned),
     );
     let state = SongState::with_moved(state, MovedState::of_song(song));
-    Ok(SongState::with_lines(state, LinesState::of_song(song)))
+    let state = SongState::with_lines(state, LinesState::of_song(song));
+    Ok(SongState::with_midi(state, MidiState::of_song(song)))
 }
 
 /// The track of the song (as `tracks`, their identities now) each entry belongs to: an
@@ -1139,6 +1177,7 @@ pub fn with_state_applied(mut song: Song) -> Song {
     let _ = song.set_score_views(&[]);
     clear_moved(&mut song);
     song.clear_line_rules();
+    song.clear_midi_points();
     if let Ok(Some(state)) = SongState::of_song(&song) {
         state.apply_to_song(&mut song);
     }
@@ -2386,6 +2425,7 @@ mod tests {
             media: None,
             moved: Vec::new(),
             lines: None,
+            midi: Vec::new(),
         };
         let notes = encode(["A note".to_owned()], Some(&state));
         assert_eq!(notes[0], "A note");
@@ -2443,6 +2483,7 @@ mod tests {
             media: None,
             moved: Vec::new(),
             lines: None,
+            midi: Vec::new(),
         }
     }
 

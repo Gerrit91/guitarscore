@@ -6,10 +6,11 @@
 
 | Setting | For |
 |---|---|
-| **Output device** | Speakers, headphones or interface; used from the next play |
-| **Audio & MIDI input** | The tuner and your own instrument; **Test input** checks the level |
-| **Choose SoundFont…** | Another General MIDI sound set (`.sf2`) |
-| **Plugins (CLAP, VST3)** | Turning plugins on, adding folders |
+| **Output › Output device** | Speakers, headphones or interface; used from the next play |
+| **Input** | The tuner and your own instrument; **Test input** checks the level |
+| **MIDI** | A MIDI keyboard or guitar, and [your own amp](sound.md#switching-your-own-amp) |
+| **Output › Choose SoundFont…** | Another General MIDI sound set (`.sf2`) |
+| **Output › Plugins (CLAP, VST3)** | Turning plugins on, adding folders |
 
 ## Updates
 

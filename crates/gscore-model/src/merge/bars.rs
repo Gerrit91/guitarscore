@@ -723,6 +723,7 @@ fn merge_measure(
     resolver: &mut Resolver<'_>,
     merged_bar: usize,
     merged_track: usize,
+    first_bar: bool,
     base: &gp::Measure,
     mine: &gp::Measure,
     theirs: &gp::Measure,
@@ -730,8 +731,7 @@ fn merge_measure(
     theirs_rhythm_changed: bool,
 ) -> gp::Measure {
     // The song's first switch says what the track plays anyway, as long as the bar is the
-    // first on every side: with a bar inserted before it, the switch counts.
-    let first_bar = [base, mine, theirs].iter().all(|bar| bar.header_index == 0);
+    // first on every side (`first_bar`): with a bar inserted before it, the switch counts.
     let body = |measure: &gp::Measure| {
         let mut body = measure_body(measure.clone());
         body.sound_switches
@@ -873,6 +873,9 @@ fn merge_measure(
         |switches| super::readable::switches_value(raw(switches)),
     );
     merged.sound_switches.clone_from(raw(&switches));
+    merge_measure_field!(midi_points, |points: &Vec<gp::MidiPoint>| {
+        super::readable::midi_points_value(points)
+    });
     merge_measure_field!(pedals, |marks: &Vec<gp::PedalMark>| {
         super::readable::pedals_value(marks)
     });
@@ -972,6 +975,7 @@ pub(super) fn merge_measure_for(
     resolver: &mut Resolver<'_>,
     merged_bar: usize,
     merged_track: usize,
+    first_bar: bool,
     base: &gp::Measure,
     mine: &gp::Measure,
     theirs: &gp::Measure,
@@ -982,6 +986,7 @@ pub(super) fn merge_measure_for(
         resolver,
         merged_bar,
         merged_track,
+        first_bar,
         base,
         mine,
         theirs,

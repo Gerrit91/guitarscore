@@ -813,9 +813,9 @@ impl GuitarScoreApp {
             // cursor, on the right.
             let load = self.playback.audio_load();
             let rate = self.playback.device_sample_rate();
-            if self.document().is_none() && load.is_some() {
+            if self.document().is_none() {
                 ui.with_layout(UiLayout::right_to_left(Align::Center), |ui| {
-                    audio_load(ui, load, rate);
+                    let _shown = self.status_meters(ui, load, rate, true);
                 });
             }
             // The texts first: the zoom beside them changes the view.
@@ -860,7 +860,7 @@ impl GuitarScoreApp {
                 let width = ui.max_rect().width();
                 let (show_at, show_rest) = (width >= 600.0, width >= 900.0);
                 ui.with_layout(UiLayout::right_to_left(Align::Center), |ui| {
-                    if audio_load(ui, load, rate) {
+                    if self.status_meters(ui, load, rate, show_at) {
                         ui.separator();
                     }
                     // The score's zoom, left of the audio load.
@@ -883,6 +883,27 @@ impl GuitarScoreApp {
         if cancel {
             self.tasks.cancel_open();
         }
+    }
+
+    /// The meters in the corner, right beside each other: MIDI in, MIDI out (with `midi`)
+    /// and the audio load. Returns whether any was shown.
+    fn status_meters(
+        &mut self,
+        ui: &mut egui::Ui,
+        load: Option<f32>,
+        rate: Option<u32>,
+        midi: bool,
+    ) -> bool {
+        let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 3.0);
+        let shown = audio_load(ui, load, rate);
+        #[cfg(not(target_arch = "wasm32"))]
+        if midi {
+            self.show_midi_lights(ui);
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = midi;
+        ui.spacing_mut().item_spacing.x = spacing;
+        shown
     }
 }
 
@@ -926,18 +947,31 @@ fn count(n: usize, noun: &str) -> String {
 /// From this audio load the CPU bar turns red.
 const OVERLOAD: f32 = 0.9;
 
+/// How strongly a meter or light of the status bar that has nothing to show is drawn.
+pub(super) const UNUSED: f32 = 0.18;
+/// The size of each.
+pub(super) const METER: egui::Vec2 = egui::vec2(5.0, 14.0);
+
 /// The built-in synthesizer's audio load (`load`, 1 = all of each buffer's time at
-/// `rate`), if it runs: a small green bar filling from the bottom, red from [`OVERLOAD`];
-/// hovering names it.
-/// Returns whether it was shown.
+/// `rate`): a small green bar filling from the bottom, red from [`OVERLOAD`]; dimmed while
+/// the synthesizer does not run; hovering names it. Returns whether it was shown: a browser
+/// does not tell the load.
 fn audio_load(ui: &mut egui::Ui, load: Option<f32>, rate: Option<u32>) -> bool {
-    let Some(load) = load.filter(|load| load.is_finite()) else {
+    if cfg!(target_arch = "wasm32") {
         return false;
+    }
+    let green = egui::Color32::from_rgb(0x4C, 0xAF, 0x50);
+    let (rect, response) = ui.allocate_exact_size(METER, egui::Sense::hover());
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_label("Audio CPU"));
+    let Some(load) = load.filter(|load| load.is_finite()) else {
+        ui.painter()
+            .rect_filled(rect, 1.0, green.gamma_multiply(UNUSED));
+        response.on_hover_text("Audio CPU: the built-in synthesizer is not running");
+        return true;
     };
-    let size = egui::vec2(5.0, 14.0);
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, 1.0, ui.visuals().extreme_bg_color);
+    painter.rect_filled(rect, 1.0, green.gamma_multiply(UNUSED));
     let share = load.clamp(0.0, 1.0);
     let filled = egui::Rect::from_min_max(
         egui::pos2(rect.left(), rect.bottom() - rect.height() * share),
@@ -947,20 +981,17 @@ fn audio_load(ui: &mut egui::Ui, load: Option<f32>, rate: Option<u32>) -> bool {
     let color = if load >= OVERLOAD {
         ui.visuals().error_fg_color
     } else {
-        egui::Color32::from_rgb(0x4C, 0xAF, 0x50)
+        green
     };
     painter.rect_filled(filled, 1.0, color);
     let percent = (load * 100.0).round().clamp(0.0, 999.0);
     let rate = rate.map_or_else(String::new, |rate| {
         format!(" at {} kHz", f64::from(rate) / 1000.0)
     });
-    let id = response.id;
     response.on_hover_text(format!(
         "Audio CPU: {percent:.0} %{rate}. The share of each audio buffer's time the \
          built-in synthesizer needs to compute it; near 100 % the sound drops out."
     ));
-    ui.ctx()
-        .accesskit_node_builder(id, |node| node.set_label("Audio CPU"));
     // Keep the bar current.
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(500));
