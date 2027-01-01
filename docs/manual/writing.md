@@ -187,10 +187,10 @@ Other programs do not show them.
 
 | To | Do |
 |---|---|
-| Mark one note | Put the cursor on it and choose a color under **Notation** |
+| Mark one note | Put the cursor on it and choose a color from the palette under **Notation** |
 | Mark beats or bars | Select them and choose a color |
 | Take a color away | Choose it again, or the crossed-out tile |
-| Hide all highlights, also in print | The eye beside the colors |
+| Hide all highlights, also in print | **Show highlights** under the colors |
 
 ## History
 

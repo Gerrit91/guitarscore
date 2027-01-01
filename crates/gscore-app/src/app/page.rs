@@ -2811,6 +2811,7 @@ mod tests {
             measure: MeasureIndex::new(index),
             system: 0,
             left: index as f32 * 50.0 + 5.0,
+                    reach: gscore_layout::Reach::default(),
             right: index as f32 * 50.0 + 45.0,
             content: index as f32 * 50.0 + 10.0,
             beats: if index == 1 {
@@ -2883,3 +2884,4 @@ mod tests {
         assert!((bands[0].width - 40.0).abs() < 1e-4);
     }
 }
+                        reach: gscore_layout::Reach::default(),

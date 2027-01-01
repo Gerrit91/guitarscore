@@ -75,7 +75,7 @@ pub use movable::{MarkEnd, MarkTag, MovableMark};
 pub use music_font::MusicFontChoice;
 pub use options::{EmptyStaves, LayoutOptions, NoteSpacing, Spacing};
 pub use pdf::{PdfFonts, text_width, to_pdf, to_pdf_sheets};
-pub use place::{BeatPlace, Hit, LineHit, MeasurePlace, Places, SystemPlace};
+pub use place::{BeatPlace, Hit, LineHit, MeasurePlace, Places, Reach, SystemPlace};
 pub use png::{PNG_DPI, page_to_png};
 pub use score::name_room;
 pub use score_mark::{ScoreMark, ScoreMarkKind};

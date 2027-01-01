@@ -246,6 +246,7 @@ pub(super) fn draw_part(
         // without notation writes tuplets in the first row below it).
         let joins =
             MeasureLayout::under_joins(line, offset, show_tab && measure.tuplets_below(ctx));
+        let from = content.len();
         measure.draw(
             content_x,
             tops,
@@ -255,6 +256,13 @@ pub(super) fn draw_part(
             ctx,
             &mut content,
         );
+        if let (Some(place), Some(own)) = (
+            drawn.places.measures.last_mut(),
+            drawn.places.systems.get(place_index),
+        ) {
+            let stem = ctx.fonts.music.engraving().stem_thickness;
+            place.see(content.get(from..).unwrap_or_default(), own, stem);
+        }
         // The bar's key and time signature can be clicked.
         let boxes = measure.signature_boxes(content_x, tops, offset == 0, ctx);
         let kinds = [

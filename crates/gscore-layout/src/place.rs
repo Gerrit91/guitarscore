@@ -4,7 +4,8 @@
 
 use gscore_model::{BeatIndex, MeasureIndex, StaffIndex, VoiceIndex};
 
-use crate::draw::{Point, Rect};
+use crate::draw::{ColorToken, DrawOp, Point, Rect};
+use crate::measure::is_notehead;
 
 /// Width of the cursor box around a fret number, in staff spaces.
 const CURSOR_WIDTH: f32 = 1.8;
@@ -54,6 +55,57 @@ pub struct BeatPlace {
     pub beat: BeatIndex,
     /// The column's center.
     pub x: f32,
+    /// How far its notes reach.
+    pub reach: Reach,
+}
+
+/// How far the notes of a beat reach, in staff spaces.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Reach {
+    /// Left of the column's center, grace notes and accidentals included.
+    pub left: f32,
+    /// Right of it.
+    pub right: f32,
+    /// Above the topmost staff line of its system, stems and beams included.
+    pub above: f32,
+    /// Below the lowest staff line of its system.
+    pub below: f32,
+}
+
+impl MeasurePlace {
+    /// Notes how high and low the notes of each beat go, from `ops`, what this measure alone
+    /// was drawn with: the noteheads, and the stems, which end at their beams' outer edges.
+    pub(crate) fn see(&mut self, ops: &[DrawOp], system: &SystemPlace, stem: f32) {
+        /// Half a notehead's height.
+        const HEAD: f32 = 0.5;
+        /// How far beside its column a beat's stem can stand.
+        const BESIDE: f32 = 0.9;
+        let (top, bottom) = (system.top, system.tab_bottom());
+        for op in ops {
+            let (x, high, low) = match op {
+                DrawOp::Glyph { glyph, at, .. } if is_notehead(*glyph) => {
+                    (at.x + HEAD, at.y - HEAD, at.y + HEAD)
+                }
+                DrawOp::Line {
+                    from,
+                    to,
+                    thickness,
+                    color: ColorToken::Notation | ColorToken::VoiceNotation(_),
+                } if (from.x - to.x).abs() < 1e-3 && *thickness <= stem + 1e-3 => {
+                    (from.x, from.y.min(to.y), from.y.max(to.y))
+                }
+                _ => continue,
+            };
+            for beat in &mut self.beats {
+                let reach = &mut beat.reach;
+                let own = beat.x - reach.left.max(BESIDE)..=beat.x + reach.right.max(BESIDE);
+                if own.contains(&x) {
+                    reach.above = reach.above.max(top - high);
+                    reach.below = reach.below.max(low - bottom);
+                }
+            }
+        }
+    }
 }
 
 /// One measure on the page.

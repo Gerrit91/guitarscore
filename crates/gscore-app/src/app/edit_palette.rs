@@ -1525,6 +1525,7 @@ fn beat_buttons(
 pub(super) fn string_tiles(
     ui: &mut egui::Ui,
     snapshot: &PaletteSnapshot,
+    highlights: &mut bool,
     hint: &dyn Fn(ActionId) -> String,
     commands: &mut Vec<Command>,
 ) {
@@ -1567,6 +1568,7 @@ pub(super) fn string_tiles(
             }
         }
         voice_tiles(ui, snapshot, hint, commands);
+        super::edit_effects::highlight_tile(ui, snapshot, highlights, hint, commands);
     });
 }
 

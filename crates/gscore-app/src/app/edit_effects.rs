@@ -23,7 +23,7 @@ use super::edit_effects::dialogs::{TremoloEditor, TrillEditor};
 use super::edit_palette::PaletteSnapshot;
 use super::grace_editor::GraceEditor;
 use super::harmonic_editor::HarmonicEditor;
-use super::icons::{self, Icon};
+
 use super::lyrics_editor::LyricsEditor;
 use super::shape_editor::ShapeEditor;
 use super::style;
@@ -869,7 +869,6 @@ fn effect_tiles(
         }
         let on = is_on_for_targets(item.fx, snapshot);
         let tile = if matches!(item.face, Face::Highlight(_)) {
-            // Narrower: the colors and their switch share one row.
             tiles::color_tile(ui, item.face, on, enabled, label, &tip)
         } else {
             tiles::tile(ui, item.face, on, enabled, label, &tip)
@@ -878,6 +877,34 @@ fn effect_tiles(
             commands.extend(fx_commands(item.fx, snapshot));
         }
     }
+}
+
+/// The tile that opens the highlight colors, with the switch that shows them on the page.
+pub(super) fn highlight_tile(
+    ui: &mut egui::Ui,
+    snapshot: &PaletteSnapshot,
+    shown: &mut bool,
+    hint: &dyn Fn(ActionId) -> String,
+    commands: &mut Vec<Command>,
+) {
+    let on = HIGHLIGHT_ITEMS
+        .iter()
+        .any(|item| is_on_for_targets(item.fx, snapshot));
+    let tip = "Highlight: a color behind the note under the cursor or the selected beats, also \
+               in print";
+    let tile = tiles::dialog_tile(ui, Face::Palette, on, true, "Highlight", tip);
+    egui::Popup::menu(&tile).show(|ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            effect_tiles(ui, HIGHLIGHT_ITEMS, snapshot, hint, commands);
+        });
+        let action = ActionId::ToggleHighlightsShown;
+        ui.checkbox(shown, action.label()).on_hover_text(format!(
+            "{}{}, on the page and in print",
+            action.label(),
+            hint(action)
+        ));
+    });
 }
 
 /// Every effect tile's face, for the test that they fit their tiles.
@@ -899,6 +926,7 @@ pub(super) fn faces() -> Vec<Face<'static>> {
     .into_iter()
     .flatten()
     .map(|item| item.face)
+    .chain([Face::Palette])
     .collect()
 }
 
@@ -1443,21 +1471,7 @@ impl EffectsState {
             let shown = super::edit_palette::voice_row(ui, snapshot, voices, hint, commands);
             row(ui, WRITING_ITEMS, commands);
             row(ui, ACCIDENTAL_ITEMS, commands);
-            super::edit_palette::string_tiles(ui, snapshot, hint, commands);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(2.0, 3.0);
-                effect_tiles(ui, HIGHLIGHT_ITEMS, snapshot, hint, commands);
-                let action = ActionId::ToggleHighlightsShown;
-                let icon = if *shown { Icon::Eye } else { Icon::EyeOff };
-                let tip = format!(
-                    "{}{}, on the page and in print",
-                    action.label(),
-                    hint(action)
-                );
-                if icons::toggle_button(ui, icon, action.label(), &tip, *shown).clicked() {
-                    *shown = !*shown;
-                }
-            });
+            super::edit_palette::string_tiles(ui, snapshot, shown, hint, commands);
         });
         match open {
             Some(Fx::Bend) => self.open_bend(snapshot),

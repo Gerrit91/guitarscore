@@ -635,7 +635,7 @@ fn selected_single_notes_are_put_together_into_a_chord() {
 }
 
 /// Colors behind the notes: the note under the cursor alone, a selection's beats whole. The
-/// same color again and the crossed-out tile take them away, the eye hides them.
+/// same color again and the crossed-out tile take them away, the switch hides them.
 #[test]
 fn notes_and_selected_bars_are_highlighted() {
     use gscore_model::{Highlight, MeasureIndex};
@@ -644,6 +644,12 @@ fn notes_and_selected_bars_are_highlighted() {
     let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
         harness.get_by_label(label).scroll_to_me();
         harness.run();
+        harness.get_by_label(label).click();
+        harness.run();
+    };
+    // A color is in the list that the palette opens.
+    let choose = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        click(harness, "Highlight");
         harness.get_by_label(label).click();
         harness.run();
     };
@@ -677,15 +683,15 @@ fn notes_and_selected_bars_are_highlighted() {
         harness.key_press(egui::Key::ArrowDown);
         harness.run();
     }
-    click(&mut harness, "Highlight red");
+    choose(&mut harness, "Highlight red");
     assert_eq!(note(&harness), Some(Highlight::Red));
     assert!(beats(&harness).iter().all(Option::is_none));
-    click(&mut harness, "Highlight red");
+    choose(&mut harness, "Highlight red");
     assert_eq!(note(&harness), None, "the same color takes it away");
-    click(&mut harness, "Highlight red");
+    choose(&mut harness, "Highlight red");
 
     select(&mut harness, true);
-    click(&mut harness, "Highlight yellow");
+    choose(&mut harness, "Highlight yellow");
     assert!(
         beats(&harness)
             .iter()
@@ -695,11 +701,15 @@ fn notes_and_selected_bars_are_highlighted() {
     select(&mut harness, false);
     harness.snapshot("highlights");
 
-    // The eye hides them; a new color shows them again.
-    click(&mut harness, "Show highlights");
+    click(&mut harness, "Highlight");
+    harness.snapshot("highlight_menu");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    // The switch hides them; a new color shows them again.
+    choose(&mut harness, "Show highlights");
     harness.snapshot("highlights_hidden");
     select(&mut harness, true);
-    click(&mut harness, "Highlight green");
+    choose(&mut harness, "Highlight green");
     assert!(
         beats(&harness)
             .iter()
@@ -708,7 +718,7 @@ fn notes_and_selected_bars_are_highlighted() {
     select(&mut harness, false);
     harness.snapshot("highlights_shown_again");
     select(&mut harness, true);
-    click(&mut harness, "Remove highlight");
+    choose(&mut harness, "Remove highlight");
     assert!(beats(&harness).iter().all(Option::is_none));
     assert_eq!(note(&harness), None);
     undo(&mut harness);

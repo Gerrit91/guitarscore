@@ -4,7 +4,7 @@
 #![allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 #![allow(unused_crate_dependencies)]
 
-use gscore_layout::{ColorToken, DrawOp, Fonts, Layout, LayoutOptions, Rect, layout_track};
+use gscore_layout::{ColorToken, DrawOp, Fonts, Glyph, Layout, LayoutOptions, Rect, layout_track};
 use gscore_model::testing::{TestNote, song_with_notes};
 use gscore_model::{
     BeatEffect, BeatIndex, BeatPosition, Highlight, MeasureIndex, NoteEffect, Song, StaffIndex,
@@ -46,20 +46,79 @@ fn layout(song: &mut Song, staves: TrackStaves, highlights: bool) -> Layout {
     layout_track(song, TRACK, &options, &Fonts::bundled().unwrap()).unwrap()
 }
 
-/// The colored areas, which all come before everything else.
+/// The colored areas with their borders, which all come before everything else.
 fn colors(layout: &Layout) -> Vec<(Rect, Highlight)> {
     let mut found = Vec::new();
-    for (index, op) in layout.ops.iter().enumerate() {
-        if let DrawOp::Rect {
-            rect,
-            color: ColorToken::Highlight(color),
-        } = op
-            && index == found.len()
-        {
-            found.push((*rect, *color));
-        }
+    for five in layout.ops.chunks(5) {
+        let [
+            DrawOp::Rect {
+                rect,
+                color: ColorToken::Highlight(color),
+            },
+            border @ ..,
+        ] = five
+        else {
+            break;
+        };
+        assert_eq!(border.len(), 4);
+        let edge = ColorToken::HighlightEdge(*color);
+        let is_edge = |op: &DrawOp| matches!(op, DrawOp::Line { color, .. } if *color == edge);
+        assert!(border.iter().all(is_edge), "a side each");
+        found.push((*rect, *color));
     }
     found
+}
+
+/// Notes far above and below the staff, with accidentals, and seconds beside each other.
+#[test]
+fn a_band_reaches_around_all_of_its_notes() {
+    let high = [TestNote::new(1, 22), TestNote::new(2, 20)];
+    let low = [TestNote::new(6, 1)];
+    let second = [
+        TestNote::new(1, 1),
+        TestNote::new(2, 5),
+        TestNote::new(3, 6),
+    ];
+    for staves in [
+        TrackStaves::TAB_ONLY,
+        TrackStaves::NOTATION_ONLY,
+        TrackStaves::NOTATION_AND_TAB,
+    ] {
+        for beat in 0..3 {
+            let beats: Vec<(u16, &[TestNote<'_>])> =
+                vec![(4, &high), (4, &low), (4, &second), (4, &[])];
+            let mut song = song_with_notes(&beats).unwrap();
+            highlight(&mut song, &[beat], Highlight::Blue);
+            let drawn = layout(&mut song, staves, true);
+            let (band, _) = colors(&drawn)[0];
+            let place = drawn.places.measure(MeasureIndex::new(0)).unwrap();
+            let middle = place.beats[beat].x;
+            let mut heads = 0;
+            for op in &drawn.ops {
+                let DrawOp::Glyph { glyph, at, .. } = op else {
+                    continue;
+                };
+                let accidental = matches!(glyph, Glyph::Sharp | Glyph::Flat);
+                let head = matches!(glyph, Glyph::NoteheadBlack);
+                // An accidental stands left of its own beat.
+                let mut beats = place.beats.iter().map(|beat| beat.x);
+                let own = if accidental {
+                    beats.find(|x| *x > at.x)
+                } else {
+                    beats.min_by(|a, b| (a - at.x).abs().total_cmp(&(b - at.x).abs()))
+                };
+                if !(accidental || head) || own != Some(middle) {
+                    continue;
+                }
+                heads += 1;
+                let right = at.x + if head { 1.18 } else { 0.9 };
+                assert!(at.x >= band.origin.x && right <= band.origin.x + band.width);
+                assert!(at.y - 0.5 >= band.origin.y);
+                assert!(at.y + 0.5 <= band.origin.y + band.height);
+            }
+            assert!(heads > 0 || staves == TrackStaves::TAB_ONLY);
+        }
+    }
 }
 
 #[test]
@@ -133,4 +192,55 @@ fn hidden_highlights_leave_the_page_as_it_was() {
         .unwrap();
     let hidden = layout(&mut song, TrackStaves::TAB_ONLY, false);
     assert_eq!(hidden.ops, plain.ops);
+}
+
+/// Beams far over and under the staff, over notes whose own stems would be short or point the
+/// other way, and the rhythm beside a tab without notation.
+#[test]
+fn a_band_reaches_around_stems_and_beams() {
+    let high = [TestNote::new(1, 22)];
+    let low = [TestNote::new(6, 1)];
+    let middle = [TestNote::new(3, 7)];
+    let pairs: [[&[TestNote<'_>]; 2]; 4] = [
+        [&high, &high],
+        [&low, &low],
+        [&middle, &low],
+        [&high, &middle],
+    ];
+    for staves in [
+        TrackStaves::TAB_ONLY,
+        TrackStaves::NOTATION_ONLY,
+        TrackStaves::NOTATION_AND_TAB,
+    ] {
+        for (value, count) in [(8, 2), (32, 8)] {
+            for pair in pairs {
+                let beats: Vec<(u16, &[TestNote<'_>])> =
+                    (0..count).map(|beat| (value, pair[beat % 2])).collect();
+                let mut song = song_with_notes(&beats).unwrap();
+                let all: Vec<usize> = (0..count).collect();
+                highlight(&mut song, &all, Highlight::Green);
+                let drawn = layout(&mut song, staves, true);
+                let (band, _) = colors(&drawn)[0];
+                let (top, bottom) = (band.origin.y, band.origin.y + band.height);
+                let (left, right) = (band.origin.x, band.origin.x + band.width);
+                let mut beams = 0;
+                for op in &drawn.ops {
+                    let DrawOp::Rect {
+                        rect,
+                        color: ColorToken::Notation,
+                    } = op
+                    else {
+                        continue;
+                    };
+                    beams += 1;
+                    assert!(
+                        rect.origin.y > top && rect.origin.y + rect.height < bottom,
+                        "{staves:?} {value}: beam {rect:?}, band {band:?}"
+                    );
+                    assert!(rect.origin.x >= left && rect.origin.x + rect.width <= right);
+                }
+                assert!(beams > 0, "{staves:?}");
+            }
+        }
+    }
 }
