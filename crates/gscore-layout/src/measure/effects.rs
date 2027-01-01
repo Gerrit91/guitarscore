@@ -258,7 +258,7 @@ impl MeasureLayout {
         })
     }
 
-    /// Whether a column has ornaments in the tab's lanes: a trill, a pinch harmonic's
+    /// Whether a column has ornaments in the tab's lanes: a trill, a harmonic's
     /// label, a vibrato or a whammy line.
     pub(crate) fn has_lane_ornaments(&self) -> bool {
         self.columns.iter().any(|column| {
@@ -271,7 +271,7 @@ impl MeasureLayout {
                             || fret
                                 .marks
                                 .harmonic
-                                .is_some_and(|h| h.kind == gscore_model::HarmonicKind::Pinch)
+                                .is_some_and(|h| ornaments::harmonic_label(h).is_some())
                     }
                     Item::Rest { .. } => false,
                 })

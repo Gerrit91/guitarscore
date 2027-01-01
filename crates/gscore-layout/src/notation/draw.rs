@@ -12,7 +12,7 @@ use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::glyph::{Flag, Glyph};
 use crate::movable::tag;
-use crate::ornaments::{CIRCLE_RADIUS, draw_circled_symbol, draw_slanted_wiggle};
+use crate::ornaments::{NUMBER_RADIUS, draw_circled_symbol, draw_slanted_wiggle};
 use crate::staff::Staff;
 
 /// Normal stem length (one octave).
@@ -762,32 +762,39 @@ fn draw_string_numbers(
         };
         for (number, y) in string_number_spots(chord) {
             let from = ops.len();
-            draw_circled_symbol(&number.to_string(), p.x, top + y, CIRCLE_RADIUS, ctx, ops);
+            draw_circled_symbol(&number.to_string(), p.x, top + y, NUMBER_RADIUS, ctx, ops);
             tag(ops, from, MarkKind::StringNumber, Some(number), p.x, top);
         }
     }
 }
 
 /// Where a chord's circled string numbers go, as (number, middle below the staff's top
-/// line): above the staff for low notes, below it for high ones, beyond the chord's
-/// outermost head on that side, and a chord's several numbers stacked outwards (the
-/// highest string nearest the staff).
+/// line): all in one stack beyond the chord's outermost head, above the staff for a low chord
+/// and below it for a high one, in the strings' order with the highest string on top.
 pub(crate) fn string_number_spots(chord: &Chord) -> Vec<(u8, f32)> {
     /// The first circle's middle above the top line, and below the bottom line.
     const ABOVE: f32 = 2.4;
-    const BELOW: f32 = 1.4;
+    const BELOW: f32 = 1.5;
     /// From a head's middle to the middle of a circle beyond it.
-    const FROM_HEAD: f32 = 1.2;
+    const FROM_HEAD: f32 = 1.35;
     /// From one circle's middle to the next one's.
-    const STEP: f32 = 2.0 * CIRCLE_RADIUS + 0.2;
+    const STEP: f32 = 2.0 * NUMBER_RADIUS + 0.2;
     let height = super::staff().height();
-    let mut numbers: Vec<(u8, bool)> = chord
+    let mut numbers: Vec<u8> = chord
         .heads
         .iter()
-        .filter_map(|head| Some((head.string_number?, head.position <= MIDDLE)))
+        .filter_map(|head| head.string_number)
         .collect();
     numbers.sort_unstable();
     numbers.dedup();
+    let numbered = chord
+        .heads
+        .iter()
+        .filter(|head| head.string_number.is_some());
+    // The middle of the numbered heads decides the side.
+    let up = numbered.fold(0_i32, |sum, head| {
+        sum.saturating_add(head.position).saturating_sub(MIDDLE)
+    }) <= 0;
     let highest = chord
         .heads
         .last()
@@ -796,19 +803,16 @@ pub(crate) fn string_number_spots(chord: &Chord) -> Vec<(u8, f32)> {
         .heads
         .first()
         .map_or(height, |head| y_of(0.0, head.position));
-    let mut above = (-ABOVE).min(highest - FROM_HEAD);
-    let mut below = (height + BELOW).max(lowest + FROM_HEAD);
+    // The highest string's circle; the others follow under it.
+    let first = if up {
+        (-ABOVE).min(highest - FROM_HEAD) - STEP * numbers.len().saturating_sub(1) as f32
+    } else {
+        (height + BELOW).max(lowest + FROM_HEAD)
+    };
     numbers
         .into_iter()
-        .map(|(number, up)| {
-            let y = if up { above } else { below };
-            if up {
-                above -= STEP;
-            } else {
-                below += STEP;
-            }
-            (number, y)
-        })
+        .enumerate()
+        .map(|(index, number)| (number, first + STEP * index as f32))
         .collect()
 }
 

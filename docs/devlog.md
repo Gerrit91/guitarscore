@@ -13878,3 +13878,17 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
   selected bars or the whole track, and rests disappear. Where a bar is in the way nothing
   changes and the message names every such bar. A rest with a text or a chord is no rhythm of
   its own any more when notes are moved: what is written at it stays.
+- Harmonics: on the tab the fret of a pinch or semi-harmonic stands in a triangle and that of
+  every other one in a diamond. A natural one is touched at that fret; for an artificial or
+  tapped one it is the fretted note, and the label above names the fret touched ("T.H. 17")
+  instead of `5 <17>`.
+  Frames on neighbouring strings join into one outline; beside a plain number they are flatter.
+  On the notation staff a natural harmonic is a diamond where it sounds, a pinched one a
+  triangle on the fretted note (both filled from a quarter on), and an artificial or
+  tapped one the fretted note with an open diamond at the touch point, no longer the pitch
+  heard. A.H., T.H., P.H. and S.H. tell them apart, and each has its string number in a
+  circle, which is larger for every note; a chord's stand in one stack, the highest string on
+  top. Dynamics clear circled string numbers that hang under a beam.
+- With the cursor alone, a note effect goes on the note under it and no longer on its whole
+  chord, so a plain bass note can sit under a harmonic. A selected beat, or a cursor on a
+  string the chord does not use, still means every note.

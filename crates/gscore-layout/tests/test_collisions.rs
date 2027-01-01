@@ -1350,3 +1350,25 @@ fn release_shape() -> BendShape {
     )
     .unwrap()
 }
+
+/// The labels of harmonics in short notes, each with another fret, are wider than the notes'
+/// own numbers.
+#[test]
+fn harmonic_labels_on_16ths_stand_clear_of_each_other() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    for (m, kind) in [HarmonicKind::Tapped, HarmonicKind::Artificial]
+        .into_iter()
+        .enumerate()
+    {
+        b.even(m, 16, 16);
+        for beat in 0..16 {
+            let fret = 2 + (beat % 4) as u8;
+            b.note(m, beat, 2, fret);
+            let node = Some(fret + 12);
+            let harmonic = Harmonic { kind, node };
+            b.note_effect(m, beat, 2, NoteEffect::Harmonic(Some(harmonic)));
+        }
+    }
+    check(&b.song, &LayoutOptions::default(), "harmonics on 16ths");
+    check(&b.song, &tab_only(), "harmonics on 16ths over a tab alone");
+}

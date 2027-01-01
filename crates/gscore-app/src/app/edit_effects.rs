@@ -1054,10 +1054,6 @@ fn is_on_for_targets(fx: Fx, snapshot: &PaletteSnapshot) -> bool {
 /// The commands that switch `fx` on the selected notes or beats: on when it is off at the
 /// cursor, off when it is on.
 pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
-    let note = snapshot
-        .note_state
-        .as_ref()
-        .or(snapshot.target_states.first());
     let on = is_on_for_targets(fx, snapshot);
     let mut commands = Vec::new();
     let targets = &snapshot.note_targets;
@@ -1091,6 +1087,15 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
             }
             return commands;
         }
+        Fx::Harmonic(kind) => {
+            // Another kind keeps where each note's string is touched.
+            for (target, note) in targets.iter().zip(&snapshot.target_states) {
+                let node = note.harmonic.and_then(|own| own.node);
+                let effect = NoteEffect::Harmonic((!on).then_some(Harmonic { kind, node }));
+                apply_note(&mut commands, &[*target], effect);
+            }
+            return commands;
+        }
         Fx::Ghost => Some(NoteEffect::Ghost(!on)),
         Fx::Hammer => Some(NoteEffect::Hammer(!on)),
         Fx::PalmMute => Some(NoteEffect::PalmMute(!on)),
@@ -1114,10 +1119,6 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
         Fx::Vibrato(kind) => Some(NoteEffect::Vibrato((!on).then_some(kind))),
         Fx::Accent(kind) => Some(NoteEffect::Accent((!on).then_some(kind))),
         Fx::Ornament(ornament) => Some(NoteEffect::Ornament((!on).then_some(ornament))),
-        Fx::Harmonic(kind) => Some(NoteEffect::Harmonic((!on).then(|| Harmonic {
-            kind,
-            node: note.and_then(|n| n.harmonic.and_then(|h| h.node)),
-        }))),
         _ => None,
     };
     if let Some(effect) = note_effect {

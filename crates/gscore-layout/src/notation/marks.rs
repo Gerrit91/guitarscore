@@ -12,7 +12,9 @@ use super::{BeamPlan, Chord, Head, NotationItem};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::glyph::Glyph;
-use crate::ornaments::{CIRCLE_RADIUS, draw_arrowhead, draw_circled_symbol, draw_vertical_wiggle};
+use crate::ornaments::{
+    CIRCLE_RADIUS, NUMBER_RADIUS, draw_arrowhead, draw_circled_symbol, draw_vertical_wiggle,
+};
 
 /// Distance from a notehead's middle to an accent beside it: half the head and a gap.
 const HEAD_CLEARANCE: f32 = 0.9;
@@ -186,7 +188,7 @@ pub(super) fn draw_articulations(
         }
     }
     for (_, y) in super::draw::string_number_spots(chord) {
-        ceiling = ceiling.min(top + y - CIRCLE_RADIUS);
+        ceiling = ceiling.min(top + y - NUMBER_RADIUS);
     }
     let trill = chord.marks.trill.then_some((Glyph::Trill, 1.0));
     let ornament = chord.marks.ornament.map(crate::ornaments::ornament_sign);

@@ -308,10 +308,10 @@ fn expected(a: &InkBox, b: &InkBox) -> bool {
             true
         }
         // Diamond heads a third apart touch at their tips, as engraved.
-        (Ink::Glyph(NoteheadHarmonic), Ink::Glyph(NoteheadHarmonic))
-            if (a.left - b.left).abs() < 0.01
-                && a.bottom.min(b.bottom) - a.top.max(b.top) < 0.2 =>
-        {
+        (
+            Ink::Glyph(NoteheadHarmonic | NoteheadDiamond),
+            Ink::Glyph(NoteheadHarmonic | NoteheadDiamond),
+        ) if (a.left - b.left).abs() < 0.01 && a.bottom.min(b.bottom) - a.top.max(b.top) < 0.2 => {
             true
         }
         // Beam pieces meet at their stems, and stack.
@@ -354,6 +354,7 @@ fn is_notehead(glyph: Glyph) -> bool {
             | NoteheadCircleX
             | NoteheadDiamond
             | NoteheadTriangle
+            | NoteheadTriangleOpen
             | NoteheadHarmonic
     )
 }

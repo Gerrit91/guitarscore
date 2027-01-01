@@ -96,7 +96,7 @@ const KINDS: [(MarkKind, &str, &str); 59] = [
     (MarkKind::GolpeThumb, "golpe_thumb", "Golpe"),
     (MarkKind::Accent, "accent", "Accent"),
     (MarkKind::Staccato, "staccato", "Staccato dot"),
-    (MarkKind::PinchHarmonic, "pinch_harmonic", "Pinch harmonic"),
+    (MarkKind::PinchHarmonic, "pinch_harmonic", "Harmonic"),
     (MarkKind::PickSlide, "pick_slide", "Pick slide"),
     (MarkKind::TrillTab, "trill", "Trill"),
     (MarkKind::TrillStaff, "trill_notation", "Trill"),
@@ -312,8 +312,8 @@ fn beat_has(beat: &BeatView<'_>, kind: MarkKind) -> bool {
         MarkKind::Accent => note(|note| note.accent().is_some()),
         MarkKind::Staccato => note(|note| note.is_staccato()),
         MarkKind::PinchHarmonic => note(|note| {
-            let kind = note.harmonic().map(|harmonic| harmonic.kind);
-            kind == Some(HarmonicKind::Pinch)
+            let harmonic = note.harmonic();
+            harmonic.is_some_and(|harmonic| harmonic.kind != HarmonicKind::Natural)
         }),
         MarkKind::PickSlide => note(|note| note.slides().any(is_scrape)),
         MarkKind::TrillTab | MarkKind::TrillStaff => note(|note| note.trill().is_some()),

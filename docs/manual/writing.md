@@ -24,6 +24,9 @@ number of the fret on it. Click a string to put the cursor there.
 | Remove a note | `Delete` |
 | Remove a bar | `Ctrl+Delete` |
 
+An effect goes on the note under the cursor, so a chord can hold a bass note and a harmonic. Select
+the beat (`Shift+↑`) to put it on the whole chord.
+
 **Tools** also shows a fretboard, a keyboard and a drum map to click notes on.
 
 ## Standard notation

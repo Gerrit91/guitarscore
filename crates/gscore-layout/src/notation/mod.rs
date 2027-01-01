@@ -25,8 +25,8 @@ use gscore_model::BeamJoin;
 use std::collections::HashMap;
 
 use gscore_model::{
-    AccentKind, BeatKind, BeatView, Hand, HarmonicKind, NoteKind, SlideKind, StrokeDirection,
-    TrackView, TremoloSpeed,
+    AccentKind, BeatKind, BeatView, Hand, HarmonicKind, InstrumentKind, NoteKind, SlideKind,
+    StrokeDirection, TrackView, TremoloSpeed,
 };
 
 pub(crate) use beams::BeatSpot;
@@ -234,8 +234,13 @@ pub(crate) struct Head {
     pub(crate) string: Option<u8>,
     /// A ghost note: the head in parentheses.
     pub(crate) ghost: bool,
-    /// A natural harmonic: a diamond head.
+    /// A natural harmonic: a diamond head, filled for a quarter and shorter.
     pub(crate) harmonic: bool,
+    /// A pinch or semi-harmonic: a triangle head, filled likewise.
+    pub(crate) pinched: bool,
+    /// Not a note but where the string is touched for a harmonic above a fretted note: an
+    /// open diamond, whatever the note's value.
+    pub(crate) touch: bool,
     /// A hammer-on or pull-off to the next note on the string.
     pub(crate) hammer: bool,
     /// The note's slides.
@@ -304,6 +309,8 @@ impl Head {
             string: None,
             ghost: false,
             harmonic: false,
+            pinched: false,
+            touch: false,
             hammer: false,
             slides: Vec::new(),
             finger_left: None,
@@ -327,8 +334,18 @@ impl Chord {
         if head.dead {
             return Glyph::NoteheadX;
         }
-        if head.harmonic {
+        if head.pinched {
+            return if self.value <= 2 {
+                Glyph::NoteheadTriangleOpen
+            } else {
+                Glyph::NoteheadTriangle
+            };
+        }
+        if head.touch || head.harmonic && self.value <= 2 {
             return Glyph::NoteheadHarmonic;
+        }
+        if head.harmonic {
+            return Glyph::NoteheadDiamond;
         }
         match self.value {
             1 => Glyph::NoteheadWhole,
@@ -729,6 +746,7 @@ fn beat_item(
         BeatKind::Empty => Ok(None),
         BeatKind::Normal => {
             let mut heads: Vec<Head> = Vec::new();
+            let mut touches: Vec<Head> = Vec::new();
             let mut marks = ChordMarks {
                 brush: beat.brush_stroke(),
                 arpeggio: beat.arpeggio(),
@@ -742,7 +760,7 @@ fn beat_item(
                     continue;
                 }
                 // Unreadable notes are listed as issues by the model; leave them out here.
-                let Ok(pitch) = notation.track.written_pitch(&note) else {
+                let Ok(pitch) = notation.track.notated_pitch(&note) else {
                     continue;
                 };
                 let tie = kind == NoteKind::Tie;
@@ -771,10 +789,9 @@ fn beat_item(
                 let link = |mut head: Head| {
                     head.string = string;
                     head.ghost = note.is_ghost();
-                    head.harmonic = pitched
-                        && note
-                            .harmonic()
-                            .is_some_and(|h| h.kind == HarmonicKind::Natural);
+                    let harmonic = note.harmonic().map(|own| own.kind).filter(|_| pitched);
+                    head.harmonic = harmonic == Some(HarmonicKind::Natural);
+                    head.pinched = harmonic.is_some_and(HarmonicKind::is_pinched);
                     head.hammer = pitched && note.is_hammer();
                     head.slides = if pitched {
                         note.slides().collect()
@@ -786,7 +803,11 @@ fn beat_item(
                         let signed = |hand| note.finger(hand).map(|own| own.sign_on(kind, hand));
                         head.finger_left = signed(Hand::Left);
                         head.finger_right = signed(Hand::Right);
-                        head.string_number = note.shows_string_number().then_some(string).flatten();
+                        // A harmonic says by itself on which string it is played.
+                        let harmonic =
+                            !tie && kind == InstrumentKind::Strings && note.harmonic().is_some();
+                        let numbered = note.shows_string_number() || harmonic;
+                        head.string_number = string.filter(|_| numbered);
                         head.pick_slide = note.slides().any(|slide| {
                             matches!(slide, SlideKind::PickSlideDown | SlideKind::PickSlideUp)
                         });
@@ -884,17 +905,46 @@ fn beat_item(
                     bend_tie(&mut head, start, notation, key);
                 }
                 // Two sounds on one place share a head only when they look the same.
-                if heads
-                    .iter()
-                    .any(|h| h.position == head.position && h.glyph == head.glyph)
-                {
+                if heads.iter().any(|h| {
+                    h.position == head.position
+                        && h.glyph == head.glyph
+                        && h.harmonic == head.harmonic
+                        && h.pinched == head.pinched
+                }) {
                     continue;
                 }
                 heads.push(head);
+                // The touch goes with the stroke: a tied note is only held.
+                if pitched
+                    && !tie
+                    && let Some(touched) = notation.track.touched_pitch(&note)
+                {
+                    let (spelled, position) =
+                        notation.clef.place(touched.get(), key, notation.shift);
+                    touches.push(Head {
+                        position,
+                        step: spelled.step,
+                        alter: spelled.alter,
+                        touch: true,
+                        pitch: touched.get(),
+                        ..Head::plain()
+                    });
+                }
             }
             if heads.is_empty() {
                 return Ok(None);
             }
+            touches.dedup_by_key(|touch| touch.position);
+            // Two heads on one place stand either side of the stem; there is no room for a
+            // touch point there with a third next to them (the tab has its fret).
+            touches.retain(|touch| {
+                let near = |reach: u32| {
+                    let heads = heads.iter();
+                    heads.filter(move |h| h.position.abs_diff(touch.position) <= reach)
+                };
+                near(0).next().is_none() || near(1).count() == 1
+            });
+            heads.append(&mut touches);
             if beat.is_slashed() {
                 // One slash on the middle line stands for the notes.
                 heads = vec![Head {

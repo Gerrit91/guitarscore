@@ -332,7 +332,7 @@ impl TabEditor {
         let to = staff.and_then(|staff| staff.pitch_on_step(step, key, octave));
         let pitch = staff.zip(song.beat(at)).and_then(|(staff, beat)| {
             let note = beat.notes().find(|note| note.string().ok() == Some(string));
-            staff.written_pitch(&note?).ok()
+            staff.notated_pitch(&note?).ok()
         });
         let (Some(to), Some(pitch)) = (to, pitch) else {
             return Ok(Outcome::Nothing);

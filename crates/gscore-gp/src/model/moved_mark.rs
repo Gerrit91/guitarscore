@@ -95,7 +95,7 @@ pub enum MarkKind {
     Accent,
     /// A staccato dot.
     Staccato,
-    /// "PH".
+    /// The label of a harmonic that is not a natural one: "P.H.", "A.H.", ...
     PinchHarmonic,
     /// "P.S.".
     PickSlide,

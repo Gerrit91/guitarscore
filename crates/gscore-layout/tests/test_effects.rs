@@ -229,7 +229,9 @@ fn the_notation_staff_shows_the_articulations() {
         "ghost note"
     );
     assert_eq!(glyph_count(&layout, Glyph::ParenthesisRight), 1);
-    assert_eq!(glyph_count(&layout, Glyph::NoteheadHarmonic), 1);
+    // A natural harmonic has a filled diamond in short notes.
+    assert_eq!(glyph_count(&layout, Glyph::NoteheadDiamond), 1);
+    assert_eq!(glyph_count(&layout, Glyph::NoteheadHarmonic), 0);
     // An eighth-speed tremolo writes one stroke through the stem.
     assert_eq!(glyph_count(&layout, Glyph::Tremolo1), 1, "on the stem only");
     assert_eq!(glyph_count(&layout, Glyph::Tremolo3), 0);
@@ -1860,5 +1862,296 @@ fn rasgueados_in_a_row_share_one_sign() {
             .iter()
             .filter(|op| matches!(op, DrawOp::Text { text, .. } if text == "rasg."));
         assert_eq!(signs.count(), 2);
+    }
+}
+
+/// Harmonics on both staves: a natural one is a diamond at the pitch heard, filled from a
+/// quarter on; one touched above a fretted note is that note with an open diamond at the
+/// touch point. Each has its string number and, unless natural, its kind and where
+/// it is touched; the tab has a frame around a natural and a pinched one.
+#[test]
+fn harmonics_show_where_the_string_is_touched() {
+    let drawn = |value: u8, fret: u8, harmonic: Harmonic| {
+        let mut song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 1).unwrap();
+        let at = BeatPosition {
+            track: TrackIndex::new(0),
+            staff: gscore_model::StaffIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(0),
+        };
+        let fret = gscore_model::Fret::new(fret).unwrap();
+        let _ = song.set_note(at, string(3), fret).unwrap();
+        let length = gscore_model::NoteValue::new(value.into(), 0, None).unwrap();
+        let _ = song.set_duration(at, length).unwrap();
+        let _ = song
+            .set_note_effect(at, string(3), NoteEffect::Harmonic(Some(harmonic)))
+            .unwrap();
+        let layout = common::layout(&song, 0);
+        let mut heads: Vec<(Glyph, f32)> = Vec::new();
+        let mut numbers: Vec<String> = Vec::new();
+        let mut labels: Vec<String> = Vec::new();
+        let (mut circled, mut frames) = (0, 0);
+        for op in &layout.ops {
+            match op {
+                DrawOp::Glyph { glyph, at, .. }
+                    if matches!(
+                        glyph,
+                        Glyph::NoteheadDiamond
+                            | Glyph::NoteheadHarmonic
+                            | Glyph::NoteheadTriangle
+                            | Glyph::NoteheadTriangleOpen
+                            | Glyph::NoteheadBlack
+                            | Glyph::NoteheadHalf
+                    ) =>
+                {
+                    heads.push((*glyph, at.y));
+                }
+                DrawOp::Text { text, color, .. } if *color == ColorToken::FretNumber => {
+                    numbers.push(text.clone());
+                }
+                DrawOp::Polygon { color, .. } if *color == ColorToken::FretNumber => frames += 1,
+                DrawOp::Mark(_) => {}
+                DrawOp::Text { text, .. } if text == "3" => circled += 1,
+                DrawOp::Text { text, .. } if text.contains(".H.") => labels.push(text.clone()),
+                _ => {}
+            }
+        }
+        assert_eq!((circled, frames), (1, 1), "{harmonic:?}");
+        let touched = harmonic.node.unwrap_or_default();
+        let label = match harmonic.kind {
+            HarmonicKind::Natural => None,
+            HarmonicKind::Artificial => Some(format!("A.H. {touched}")),
+            HarmonicKind::Tapped => Some(format!("T.H. {touched}")),
+            HarmonicKind::Pinch => Some(format!("P.H. {touched}")),
+            HarmonicKind::Semi => Some(format!("S.H. {touched}")),
+        };
+        assert_eq!(labels.first(), label.as_ref());
+        assert!(labels.len() <= 1, "{labels:?}");
+        heads.sort_by(|a, b| b.1.total_cmp(&a.1));
+        // Half spaces from the lowest head up to the others.
+        let low = heads[0].1;
+        let heads: Vec<(Glyph, i32)> = heads
+            .into_iter()
+            .map(|(glyph, y)| (glyph, ((low - y) * 2.0).round() as i32))
+            .collect();
+        (heads, numbers)
+    };
+    let of = |kind, node| Harmonic { kind, node };
+    let natural = of(HarmonicKind::Natural, None);
+    assert_eq!(
+        drawn(4, 12, natural),
+        (vec![(Glyph::NoteheadDiamond, 0)], vec!["12".to_owned()])
+    );
+    assert_eq!(
+        drawn(2, 12, natural).0,
+        vec![(Glyph::NoteheadHarmonic, 0)],
+        "open for a half note"
+    );
+    // A pinched one is the fretted note as a triangle, without a touch point.
+    for kind in [HarmonicKind::Pinch, HarmonicKind::Semi] {
+        let pinched = (vec![(Glyph::NoteheadTriangle, 0)], vec!["5".to_owned()]);
+        assert_eq!(drawn(4, 5, of(kind, Some(17))), pinched, "{kind:?}");
+        let open = vec![(Glyph::NoteheadTriangleOpen, 0)];
+        assert_eq!(drawn(2, 5, of(kind, Some(17))).0, open, "{kind:?}");
+    }
+    // C on the G string, touched a fourth (F) and a fifth (G) above.
+    for (kind, node, steps) in [
+        (HarmonicKind::Artificial, 10, 3),
+        (HarmonicKind::Tapped, 12, 4),
+    ] {
+        let (heads, numbers) = drawn(4, 5, of(kind, Some(node)));
+        let expected = vec![(Glyph::NoteheadBlack, 0), (Glyph::NoteheadHarmonic, steps)];
+        assert_eq!(heads, expected, "{kind:?}");
+        assert_eq!(numbers, ["5"], "the label names the fret touched");
+    }
+}
+
+/// A chord's string numbers stand in one stack, the highest string on top, above a low chord
+/// and below a high one, however far apart its notes are.
+#[test]
+fn a_chords_string_numbers_stand_in_one_stack_in_order() {
+    let stack = |frets: &[(u8, u8)]| {
+        let notes: Vec<_> = frets
+            .iter()
+            .map(|&(string, fret)| TestNote::new(string, fret))
+            .collect();
+        let mut song = song_with_notes(&[(4, &notes)]).unwrap();
+        for &(on, _) in frets {
+            let harmonic = Harmonic {
+                kind: HarmonicKind::Natural,
+                node: None,
+            };
+            let effect = NoteEffect::Harmonic(Some(harmonic));
+            let _ = song.set_note_effect(at(0), string(on), effect).unwrap();
+        }
+        let layout = common::layout(&song, 0);
+        let lines = layout.ops.iter().filter_map(|op| match op {
+            DrawOp::Line { from, color, .. } if *color == ColorToken::Staff => Some(from.y),
+            _ => None,
+        });
+        let staff = lines.reduce(f32::min);
+        let mut numbers: Vec<(String, gscore_layout::Point)> = layout
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Text {
+                    text,
+                    at,
+                    color: ColorToken::Notation,
+                    ..
+                } if text.parse::<u8>().is_ok() => Some((text.clone(), *at)),
+                _ => None,
+            })
+            .collect();
+        numbers.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+        let x = numbers[0].1.x;
+        assert!(numbers.iter().all(|(_, at)| (at.x - x).abs() < 0.01));
+        for pair in numbers.windows(2) {
+            assert!(pair[1].1.y - pair[0].1.y < 2.0, "side by side: {numbers:?}");
+        }
+        let above = numbers[0].1.y < staff.unwrap();
+        let order: Vec<String> = numbers.into_iter().map(|(text, _)| text).collect();
+        (order.join(" "), above)
+    };
+    assert_eq!(stack(&[(1, 12), (6, 12)]).0, "1 6");
+    assert_eq!(
+        stack(&[(1, 12), (2, 12), (3, 12)]),
+        ("1 2 3".to_owned(), false)
+    );
+    assert_eq!(stack(&[(5, 12), (6, 12)]), ("5 6".to_owned(), true));
+}
+
+/// Harmonics on neighbouring strings share one outline: every frame is filled before any is
+/// hollowed out, so no line runs through a number. Beside a plain number a frame is flat
+/// enough to stay off it.
+#[test]
+fn frames_on_neighbouring_strings_join_and_stay_off_plain_numbers() {
+    /// The color and height of each frame's polygons, in drawing order.
+    fn frames(harmonics: &[u8]) -> Vec<(bool, f32)> {
+        let notes = [TestNote::new(2, 12), TestNote::new(3, 12)];
+        let mut song = song_with_notes(&[(4, &notes)]).unwrap();
+        for &on in harmonics {
+            let harmonic = Harmonic {
+                kind: HarmonicKind::Natural,
+                node: None,
+            };
+            let effect = NoteEffect::Harmonic(Some(harmonic));
+            let _ = song.set_note_effect(at(0), string(on), effect).unwrap();
+        }
+        let layout = common::layout(&song, 0);
+        let polygons = layout.ops.iter().filter_map(|op| match op {
+            DrawOp::Polygon { points, color } => {
+                let ys = || points.iter().map(|point| point.y);
+                let height = ys().fold(f32::MIN, f32::max) - ys().fold(f32::MAX, f32::min);
+                Some((*color == ColorToken::Paper, height))
+            }
+            _ => None,
+        });
+        polygons.collect()
+    }
+    let joined = frames(&[2, 3]);
+    let order: Vec<bool> = joined.iter().map(|(paper, _)| *paper).collect();
+    assert_eq!(order, [false, false, true, true]);
+    // Taller than the 1.5 spaces between two strings: they reach into each other.
+    assert!(joined[0].1 > 2.0);
+    let alone = frames(&[3]);
+    assert_eq!(alone.len(), 2);
+    assert!(alone[0].1 < 2.0, "its tip stays off the 12 above");
+}
+
+/// The staff line stops close to a triangle's sides, not as far out as its foot.
+#[test]
+fn the_staff_line_runs_up_to_a_triangle() {
+    let notes = [TestNote::new(3, 7)];
+    let mut song = song_with_notes(&[(4, &notes)]).unwrap();
+    let harmonic = Harmonic {
+        kind: HarmonicKind::Pinch,
+        node: None,
+    };
+    let effect = NoteEffect::Harmonic(Some(harmonic));
+    let _ = song.set_note_effect(at(0), string(3), effect).unwrap();
+    let layout = common::layout(&song, 0);
+    let (left, right) = layout
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            DrawOp::Polygon { points, .. } if points.len() == 3 => {
+                let xs = || points.iter().map(|point| point.x);
+                Some((xs().fold(f32::MAX, f32::min), xs().fold(f32::MIN, f32::max)))
+            }
+            _ => None,
+        })
+        .expect("a triangle");
+    let middle = f32::midpoint(left, right);
+    let gap = layout.ops.iter().find_map(|op| match op {
+        DrawOp::Rect { rect, color } if *color == ColorToken::Paper => {
+            let center = rect.origin.x + rect.width / 2.0;
+            ((center - middle).abs() < 0.01).then_some(rect.width)
+        }
+        _ => None,
+    });
+    let gap = gap.expect("paper behind the triangle");
+    assert!(gap < (right - left) * 0.8, "{gap} of {}", right - left);
+}
+
+/// A hammer-on's slur starts over a harmonic's diamond, not in it.
+#[test]
+fn a_slur_clears_a_harmonics_frame() {
+    let mut song =
+        song_with_notes(&[(4, &[TestNote::new(3, 5)]), (4, &[TestNote::new(3, 7)])]).unwrap();
+    let harmonic = Harmonic {
+        kind: HarmonicKind::Artificial,
+        node: Some(17),
+    };
+    for effect in [
+        NoteEffect::Hammer(true),
+        NoteEffect::Harmonic(Some(harmonic)),
+    ] {
+        let _ = song.set_note_effect(at(0), string(3), effect).unwrap();
+    }
+    let layout = common::layout(&song, 0);
+    let tip = layout
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            DrawOp::Polygon { points, color } if *color == ColorToken::FretNumber => {
+                points.iter().map(|point| point.y).reduce(f32::min)
+            }
+            _ => None,
+        })
+        .expect("a diamond");
+    let start = layout.ops.iter().find_map(|op| match op {
+        DrawOp::Curve { from, .. } => Some(from.y),
+        _ => None,
+    });
+    assert!(start.expect("a slur") < tip, "{start:?} over {tip}");
+}
+
+/// A pinch harmonic's triangle has three equal sides around one digit, also when a plain
+/// number on the next string makes it lower.
+#[test]
+fn a_triangle_around_one_digit_is_equilateral() {
+    for chord in [
+        &[TestNote::new(3, 7)][..],
+        &[TestNote::new(2, 8), TestNote::new(3, 7)],
+    ] {
+        let mut song = song_with_notes(&[(4, chord)]).unwrap();
+        let harmonic = Harmonic {
+            kind: HarmonicKind::Pinch,
+            node: None,
+        };
+        let effect = NoteEffect::Harmonic(Some(harmonic));
+        let _ = song.set_note_effect(at(0), string(3), effect).unwrap();
+        let layout = common::layout(&song, 0);
+        let corners = layout.ops.iter().find_map(|op| match op {
+            DrawOp::Polygon { points, .. } if points.len() == 3 => Some(points.clone()),
+            _ => None,
+        });
+        let corners = corners.expect("a triangle");
+        let side =
+            |a: usize, b: usize| (corners[a].x - corners[b].x).hypot(corners[a].y - corners[b].y);
+        assert!((side(0, 1) - side(2, 0)).abs() < 0.01, "{corners:?}");
+        assert!((side(0, 1) - side(1, 2)).abs() < 0.01, "{corners:?}");
     }
 }

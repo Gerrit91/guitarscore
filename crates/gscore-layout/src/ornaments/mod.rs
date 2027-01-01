@@ -3,7 +3,7 @@
 //! Guitar Pro writes most ornaments in standard notation above the tab. A tab-only layout
 //! keeps their meaning with the usual tab conventions: curved slurs for hammer-ons and
 //! legato slides, a slanted line for a shift slide, slashes at the fret for slides in and
-//! out, wiggles above the staff for vibrato, angle brackets for harmonics, and `P.M.` /
+//! out, wiggles above the staff for vibrato, frames for harmonics, and `P.M.` /
 //! `let ring` rows below the staff. Bend arrows and the whammy-bar line rise above the staff.
 //! Beat effects ([`beat`]) have a lane of their own above those: pick strokes, tapping,
 //! slapping and popping, and fade-ins; a brushed chord gets an arrow beside its numbers.
@@ -28,16 +28,19 @@ pub(crate) use lines::{
 };
 pub(crate) use notes::{
     BEND_END_GAP, BEND_REACH, BENT_VIBRATO_REACH, BendStart, LANE_REACH, LaneMark,
-    VIBRATO_OVER_BEND, WIGGLE_INSET, draw_lane_stack, draw_vibrato_span, lane_marks,
-    lane_stack_reach, ornament_sign, vibrato_lift,
+    VIBRATO_OVER_BEND, WIGGLE_INSET, draw_lane_stack, draw_vibrato_span, harmonic_label,
+    lane_marks, lane_stack_reach, ornament_sign, vibrato_lift,
 };
 pub(crate) use symbols::{
-    CIRCLE_RADIUS, draw_arrowhead, draw_circled_symbol, draw_slanted_wiggle, draw_vertical_wiggle,
+    CIRCLE_RADIUS, NUMBER_RADIUS, draw_arrowhead, draw_circled_symbol, draw_slanted_wiggle,
+    draw_vertical_wiggle,
 };
 
+use std::fmt::Write as _;
+
 use gscore_model::{
-    AccentKind, Bend, Fade, Harmonic, HarmonicKind, SlapKind, SlideKind, StrokeDirection,
-    TremoloSpeed, Trill, Vibrato, WhammyShape,
+    AccentKind, Bend, Fade, Harmonic, SlapKind, SlideKind, StrokeDirection, TremoloSpeed, Trill,
+    Vibrato, WhammyShape,
 };
 
 /// The size of a bend's or the whammy bar's amount ("full"): what the player must read while
@@ -177,8 +180,8 @@ pub(crate) struct Fret {
     pub(crate) line: usize,
     /// The voice it belongs to (0 is the first).
     pub(crate) voice: usize,
-    /// The text shown (ghost notes in parentheses, harmonics in brackets, ...).
-    pub(crate) text: String,
+    /// What is shown (ghost notes in parentheses, harmonics in frames, ...).
+    pub(crate) text: FretText,
     /// Text width in staff spaces.
     pub(crate) width: f32,
     /// Effects attached to the note.
@@ -266,51 +269,114 @@ impl ColumnMarks {
     }
 }
 
-/// The text of a fret number, including ghost-note parentheses and harmonic brackets.
-pub(crate) fn fret_text(base: &str, marks: &NoteMarks) -> String {
-    let mut text = base.to_owned();
-    if let Some(harmonic) = marks.harmonic {
-        text = match harmonic.kind {
-            HarmonicKind::Natural => format!("<{text}>"),
-            HarmonicKind::Tapped => format!("{text} ({})", node_text(harmonic.node)),
-            // A pinch harmonic is labelled "PH" above the staff; without a node there is
-            // nothing to add to the fret.
-            HarmonicKind::Pinch if harmonic.node.is_none() => text,
-            HarmonicKind::Artificial | HarmonicKind::Pinch | HarmonicKind::Semi => {
-                format!("{text} <{}>", node_text(harmonic.node))
-            }
-        };
-    }
-    // Guitar Pro writes the trilled fret small in parentheses after the tab number.
-    if let Some(fret) = marks.trill.and_then(|trill| trill.fret) {
-        text = format!("{text} ({fret})");
-    }
-    text
+/// What a harmonic's number stands in on the tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Frame {
+    /// Where the string is touched.
+    Diamond,
+    /// The fretted note of a pinched harmonic.
+    Triangle,
 }
 
-fn node_text(node: Option<u8>) -> String {
-    node.map_or_else(|| "?".to_owned(), |node| node.to_string())
+/// A number in a frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Framed {
+    pub(crate) frame: Frame,
+    pub(crate) number: String,
+    /// A plain number stands on the next string, in the way of a frame of the usual height:
+    /// this one is flatter, and wider for it.
+    pub(crate) flat: bool,
+    /// Whether the string above and the one below it have a number too.
+    pub(crate) next_to: (bool, bool),
+}
+
+/// What is written for a note on the tab: text, or with a harmonic a number in a frame
+/// between what stands before and after it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct FretText {
+    pub(crate) before: String,
+    pub(crate) framed: Option<Framed>,
+    pub(crate) after: String,
+}
+
+impl FretText {
+    /// Just `number` in `frame`.
+    fn framed(frame: Frame, number: &str) -> Self {
+        FretText {
+            framed: Some(Framed {
+                frame,
+                number: number.to_owned(),
+                flat: false,
+                next_to: (false, false),
+            }),
+            ..FretText::default()
+        }
+    }
+
+    /// Just `text`.
+    pub(crate) fn plain(text: String) -> Self {
+        FretText {
+            before: text,
+            ..FretText::default()
+        }
+    }
+
+    /// In the parentheses of a ghost note.
+    pub(crate) fn in_parentheses(mut self) -> Self {
+        self.before.insert(0, '(');
+        self.after.push(')');
+        self
+    }
+
+    /// Whether nothing is written.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.before.is_empty() && self.framed.is_none() && self.after.is_empty()
+    }
+}
+
+/// The text of a fret number with its harmonic and its trilled fret.
+pub(crate) fn fret_text(base: &str, marks: &NoteMarks) -> FretText {
+    let mut text = match marks.harmonic.map(|harmonic| harmonic.kind) {
+        None => FretText::plain(base.to_owned()),
+        // The thumb grazes the string near the pickups.
+        Some(kind) if kind.is_pinched() => FretText::framed(Frame::Triangle, base),
+        // A natural one is touched where the number says. For an artificial or a tapped one
+        // the number is the fretted note, and the label above names the fret touched (see
+        // [`harmonic_label`]).
+        Some(_) => FretText::framed(Frame::Diamond, base),
+    };
+    // Guitar Pro writes the trilled fret small in parentheses after the tab number.
+    if let Some(fret) = marks.trill.and_then(|trill| trill.fret) {
+        let _ = write!(text.after, " ({fret})");
+    }
+    text
 }
 
 #[cfg(test)]
 mod tests {
     use gscore_model::{Harmonic, HarmonicKind};
 
-    use super::{NoteMarks, fret_text};
+    use super::{Frame, Framed, NoteMarks, fret_text};
 
+    /// What is written, a diamond in angle brackets, a triangle in slashes.
     fn with(kind: HarmonicKind, node: Option<u8>) -> String {
         let mut marks = NoteMarks::new();
         marks.harmonic = Some(Harmonic { kind, node });
-        fret_text("14", &marks)
+        let text = fret_text("14", &marks);
+        let framed = text.framed.map(|Framed { frame, number, .. }| match frame {
+            Frame::Diamond => format!("<{number}>"),
+            Frame::Triangle => format!("/{number}|"),
+        });
+        [text.before, framed.unwrap_or_default(), text.after].concat()
     }
 
     #[test]
-    fn a_harmonic_writes_its_node_after_the_fret() {
+    fn a_harmonic_writes_its_number_in_a_frame() {
         assert_eq!(with(HarmonicKind::Natural, None), "<14>");
-        assert_eq!(with(HarmonicKind::Artificial, Some(26)), "14 <26>");
-        assert_eq!(with(HarmonicKind::Pinch, Some(26)), "14 <26>");
-        assert_eq!(with(HarmonicKind::Tapped, Some(26)), "14 (26)");
-        // A pinch harmonic without a node is labelled "PH" above the staff alone.
-        assert_eq!(with(HarmonicKind::Pinch, None), "14");
+        assert_eq!(with(HarmonicKind::Artificial, Some(26)), "<14>");
+        assert_eq!(with(HarmonicKind::Pinch, Some(26)), "/14|");
+        assert_eq!(with(HarmonicKind::Tapped, Some(26)), "<14>");
+        assert_eq!(with(HarmonicKind::Pinch, None), "/14|");
+        assert_eq!(with(HarmonicKind::Semi, Some(26)), "/14|");
     }
 }

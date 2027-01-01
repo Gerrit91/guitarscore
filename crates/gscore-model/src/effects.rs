@@ -265,6 +265,24 @@ pub enum HarmonicKind {
     Semi,
 }
 
+impl HarmonicKind {
+    /// Whether a fretted note is divided further up the string, so that a harmonic sounds.
+    pub fn is_touched_above(self) -> bool {
+        self.is_touched_at_a_fret() || self == HarmonicKind::Pinch
+    }
+
+    /// Whether the picking thumb grazes the string (a pinch or a semi-harmonic).
+    pub fn is_pinched(self) -> bool {
+        matches!(self, HarmonicKind::Pinch | HarmonicKind::Semi)
+    }
+
+    /// Whether it is touched over a fret the player aims for. The thumb that pinches a string
+    /// is nowhere near the fret its node would have.
+    pub fn is_touched_at_a_fret(self) -> bool {
+        matches!(self, HarmonicKind::Artificial | HarmonicKind::Tapped)
+    }
+}
+
 /// A harmonic on a note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Harmonic {

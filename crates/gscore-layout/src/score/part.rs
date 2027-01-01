@@ -275,7 +275,7 @@ impl<'a> Part<'a> {
         slash + notation_height + needed
     }
 
-    /// How far the tab's own marks reach above it: its lane marks (a tap, a trill, "PH",
+    /// How far the tab's own marks reach above it: its lane marks (a tap, a trill, "P.H.",
     /// stacked), a whammy line's amounts, a vibrato over a bend. Over a `rhythm` above the
     /// tab its bends use up the usual gap's slack.
     fn tab_marks_reach(&self, layout: &MeasureLayout, rhythm: bool) -> f32 {

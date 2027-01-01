@@ -289,8 +289,20 @@ impl PaletteSnapshot {
             }
             None => selected_beats(song, cursor, selection),
         };
-        // Of the beats, only the notes on the cursors' strings.
-        let only_strings = several.is_some_and(|editor| !editor.cursors_take_beats());
+        // Of the beats, only the notes on the cursors' strings. The cursor alone means its
+        // note, or the whole chord from a string the chord does not use; a selection means
+        // all notes of its beats.
+        let on_note = || {
+            let beat = song.beat(cursor.position());
+            beat.is_some_and(|beat| {
+                let mut strings = beat.notes().filter_map(|note| note.string().ok());
+                strings.any(|string| string.get() == cursor.string)
+            })
+        };
+        let only_strings = match several {
+            Some(editor) => !editor.cursors_take_beats(),
+            None => selection.is_none() && on_note(),
+        };
         let several = several.is_some();
         let meant = |at: BeatPosition, string: gscore_model::StringNumber| {
             !only_strings

@@ -121,10 +121,10 @@ pub struct Spelling {
 }
 
 impl TrackView<'_> {
-    /// The MIDI note whose letter the staff shows for `note`: [`Self::written_pitch`] in the
+    /// The MIDI note whose letter the staff shows for `note`: [`Self::notated_pitch`] in the
     /// instrument's key, without its octaves.
     pub fn shown_pitch(&self, note: &NoteView<'_>) -> Result<i32, ModelError> {
-        let written = i32::from(self.written_pitch(note)?.get());
+        let written = i32::from(self.notated_pitch(note)?.get());
         Ok(written.saturating_add(self.key_shift()))
     }
 
@@ -196,7 +196,7 @@ impl TrackView<'_> {
         octave: Option<OctaveSign>,
     ) -> Option<i32> {
         let accidental = self.spelling(note, key)?.accidental;
-        let written = i32::from(self.written_pitch(note).ok()?.get());
+        let written = i32::from(self.notated_pitch(note).ok()?.get());
         let natural = written
             .saturating_add(self.staff_shift_under(octave))
             .saturating_sub(accidental.semitones());
