@@ -14,7 +14,7 @@ use std::sync::Arc;
 use gscore_guitar::{
     Attack as StrikeKind, GuitarModel, Pluck, Release, StringModel, StringVoice, frequency,
 };
-use gscore_play::{Attack, Fade, Performance, PlayedNote, Sequence, StringKind, TrackEngine};
+use gscore_play::{Attack, Fade, Held, Performance, PlayedNote, Sequence, StringKind, TrackEngine};
 
 use crate::chains::MAX_TONES;
 use crate::note_cursor::NoteCursor;
@@ -332,10 +332,9 @@ impl Guitars {
         }
     }
 
-    /// Strikes the notes held at the position again with the next block (playback resumes
-    /// after a pause).
-    pub(crate) fn restrike(&mut self) {
-        self.cursor.restrike();
+    /// Strikes the notes `held` at the position with the next block.
+    pub(crate) fn restrike(&mut self, held: Held) {
+        self.cursor.restrike(held);
     }
 
     /// Sets the slots up for `sequence` if it is not the one they are set up for. A track
@@ -680,15 +679,15 @@ impl Guitars {
             .is_some_and(|playing| (playing.start, playing.key) == (note.start, note.key))
     }
 
-    /// Strikes the notes held at `tick` again.
-    fn strike_held(&mut self, performance: &Performance, tick: u64) {
+    /// Strikes the notes `held` at `tick`.
+    fn strike_held(&mut self, performance: &Performance, tick: u64, held: Held) {
         for position in 0..self.cursor.next() {
-            let held = performance
+            let note = performance
                 .by_start
                 .get(position)
                 .and_then(|&index| performance.notes.get(index))
-                .filter(|note| note.held_at(tick));
-            if let Some(note) = held {
+                .filter(|note| note.struck_at(tick, held));
+            if let Some(note) = note {
                 self.strike(performance, position, note.restruck(), tick);
             }
         }
@@ -778,8 +777,8 @@ impl Guitars {
         if found.moved {
             self.recorded.resync(self.cursor.next());
         }
-        if found.restrike {
-            self.strike_held(performance, tick);
+        if let Some(held) = found.restrike {
+            self.strike_held(performance, tick, held);
         }
         // Notes that are over end first, so the next note on their string follows.
         for (voice, slot) in self.voices.iter_mut().zip(self.playing.iter_mut()) {

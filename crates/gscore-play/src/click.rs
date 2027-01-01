@@ -7,7 +7,8 @@ use std::sync::Arc;
 use gscore_model::{BeatPosition, ModelError, Song, TimeSignature, TrackIndex};
 
 use crate::event::{Channel, MidiEvent};
-use crate::performance::{Performance, PlayedNote};
+use crate::performance::{Held, Performance, PlayedNote};
+use crate::player::strike_held;
 use crate::sequence::{MeasureSpan, Sequence, TimedEvent, ticks};
 use crate::tempo::{PPQ, TempoMap};
 
@@ -238,6 +239,14 @@ pub fn lead_in(sequence: &Sequence, clicks: &Sequence, start: u64) -> Sequence {
             .filter(|event| event.tick < bar)
             .copied(),
     );
+    // The notes written over `start` begin there, as without a count-in.
+    let next = sequence.events.partition_point(|event| event.tick < start);
+    strike_held(sequence, next, start, Held::WRITTEN, |event| {
+        events.push(TimedEvent {
+            tick: bar,
+            ..*event
+        });
+    });
     events.extend(
         sequence
             .events
@@ -306,12 +315,22 @@ pub fn lead_in(sequence: &Sequence, clicks: &Sequence, start: u64) -> Sequence {
         notes: source
             .notes
             .iter()
-            .filter(|note| note.start >= start)
+            .filter_map(|note| {
+                if note.start >= start {
+                    return Some(*note);
+                }
+                let drum = source
+                    .tracks
+                    .get(note.track)
+                    .is_some_and(|track| track.sound.percussion);
+                (!drum && note.struck_at(start, Held::WRITTEN)).then(|| note.rest_from(start))
+            })
             .map(|note| PlayedNote {
                 start: moved(note.start),
                 end: moved(note.end),
+                written_end: moved(note.written_end),
                 onset: moved(note.onset.max(start)),
-                ..*note
+                ..note
             })
             .collect(),
         tempo: tempo.clone(),

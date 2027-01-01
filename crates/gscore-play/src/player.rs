@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use crate::event::{MidiEvent, PITCH_BEND_CENTER};
-use crate::performance::RESTRIKE_LEAST;
+use crate::performance::{Held, RESTRIKE_LEAST};
 use crate::sequence::{Sequence, TimedEvent};
 
 /// Why playback failed.
@@ -155,6 +155,87 @@ fn last_of_keys(played: &[TimedEvent], mut see: impl FnMut(&TimedEvent)) {
             see(timed);
         }
     }
+}
+
+/// Hands `send` the events that make the notes `held` at `position` of `sequence` sound
+/// there, `next` being its first event to come: what their channels need, then the
+/// note-ons. Drum hits are left out (one struck again would be a hit the song does not
+/// have), and so are notes with less than [`RESTRIKE_LEAST`] left. Allocates nothing: an
+/// audio callback calls it.
+pub(crate) fn strike_held(
+    sequence: &Sequence,
+    next: usize,
+    position: u64,
+    held: Held,
+    mut send: impl FnMut(&TimedEvent),
+) {
+    let events = &sequence.events;
+    let (Some(played), Some(coming)) = (events.get(..next), events.get(next..)) else {
+        return;
+    };
+    // The pitch each channel has reached.
+    let mut bent = [false; 16];
+    for timed in played.iter().rev() {
+        if let MidiEvent::PitchBend { channel, .. } = timed.event
+            && let Some(seen) = bent.get_mut(usize::from(channel.get()))
+            && !std::mem::replace(seen, true)
+        {
+            send(timed);
+        }
+    }
+    let drums = sequence.drum_channels();
+    let until = position.saturating_add(RESTRIKE_LEAST);
+    let mut set_up = [false; 16];
+    last_of_keys(played, |timed| {
+        let MidiEvent::NoteOn { channel, key, .. } = timed.event else {
+            return;
+        };
+        let place = usize::from(channel.get());
+        let ends = || {
+            coming
+                .iter()
+                .take_while(|next| next.tick < until)
+                .any(|next| next.event == MidiEvent::NoteOff { channel, key })
+        };
+        if drums.get(place).copied().unwrap_or(false)
+            || timed.tick < held.since && !is_written(sequence, timed, key, position)
+            || ends()
+        {
+            return;
+        }
+        // A moving note borrows a channel and sets it up where it starts, which playback
+        // that begins here never came past: its sound, its bend range, its level.
+        if timed.tick < held.since
+            && let Some(done) = set_up.get_mut(place)
+            && !std::mem::replace(done, true)
+        {
+            let from = played.partition_point(|event| event.tick < timed.tick);
+            for event in played.get(from..).unwrap_or_default() {
+                let own = event.event.channel() == channel;
+                let bend = matches!(event.event, MidiEvent::PitchBend { .. });
+                if own && !bend && !event.event.is_note() {
+                    send(event);
+                }
+            }
+        }
+        send(timed);
+    });
+}
+
+/// Whether the note that `on` starts is written over `position`.
+fn is_written(sequence: &Sequence, on: &TimedEvent, key: u8, position: u64) -> bool {
+    let performance = &sequence.performance;
+    let start = |&index: &usize| performance.notes.get(index).map_or(0, |note| note.start);
+    let first = performance
+        .by_start
+        .partition_point(|index| start(index) < on.tick);
+    let together = performance.by_start.get(first..).unwrap_or_default();
+    together
+        .iter()
+        .take_while(|index| start(index) == on.tick)
+        .filter_map(|&index| performance.notes.get(index))
+        .filter(|note| (note.track, note.key) == (on.track, key))
+        .any(|note| note.struck_at(position, Held::WRITTEN))
 }
 
 /// Walks through a sequence as time passes: give it the elapsed time, get the due events.
@@ -360,42 +441,10 @@ impl Scheduler {
         self.anchor_micros = elapsed_micros;
     }
 
-    /// Hands `send` the events that make the notes held at the position sound again after a
-    /// pause ended them: each channel's pitch bend, then the note-ons. Drum hits are left
-    /// out (one struck again would be a hit the song does not have), and so are notes with
-    /// less than [`RESTRIKE_LEAST`] left. Allocates nothing: an audio callback calls it.
-    pub fn restrike(&self, mut send: impl FnMut(&TimedEvent)) {
-        let events = &self.sequence.events;
-        let (Some(played), Some(coming)) = (events.get(..self.next), events.get(self.next..))
-        else {
-            return;
-        };
-        let mut bent = [false; 16];
-        for timed in played.iter().rev() {
-            if let MidiEvent::PitchBend { channel, .. } = timed.event
-                && let Some(seen) = bent.get_mut(usize::from(channel.get()))
-                && !std::mem::replace(seen, true)
-            {
-                send(timed);
-            }
-        }
-        let drums = self.sequence.drum_channels();
-        let until = self.position.saturating_add(RESTRIKE_LEAST);
-        last_of_keys(played, |timed| {
-            let MidiEvent::NoteOn { channel, key, .. } = timed.event else {
-                return;
-            };
-            let drum = drums.get(usize::from(channel.get()));
-            let ends = || {
-                coming
-                    .iter()
-                    .take_while(|next| next.tick < until)
-                    .any(|next| next.event == MidiEvent::NoteOff { channel, key })
-            };
-            if !drum.copied().unwrap_or(false) && !ends() {
-                send(timed);
-            }
-        });
+    /// Hands `send` the events that strike the notes `held` at the position, as
+    /// [`strike_held`] does.
+    pub fn restrike(&self, held: Held, send: impl FnMut(&TimedEvent)) {
+        strike_held(&self.sequence, self.next, self.position, held, send);
     }
 
     /// Where the piece is at `elapsed_micros` on the backend's clock, in microseconds of
@@ -652,7 +701,7 @@ mod tests {
         let mut scheduler = Scheduler::new(Arc::new(sequence));
         let _ = scheduler.advance(500_000);
         let mut again = Vec::new();
-        scheduler.restrike(|event| again.push(*event));
+        scheduler.restrike(Held { since: 0 }, |event| again.push(*event));
         assert_eq!(
             again,
             [

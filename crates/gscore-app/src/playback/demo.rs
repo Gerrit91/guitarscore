@@ -90,6 +90,7 @@ pub(super) fn phrase(kind: StringKind, track: usize, sound: usize, lane: usize) 
                 },
                 start: tick(step.beat),
                 end: tick(step.beat + step.beats),
+                written_end: tick(step.beat + step.beats),
                 onset: tick(step.beat),
                 attack: step.attack,
                 stroke: step.stroke,

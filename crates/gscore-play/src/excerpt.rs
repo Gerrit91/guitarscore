@@ -121,6 +121,7 @@ impl Sequence {
         for note in &mut notes {
             note.start = note.start.saturating_sub(origin);
             note.end = note.end.saturating_sub(origin).min(MAX_TICKS);
+            note.written_end = note.written_end.saturating_sub(origin).min(note.end);
             note.onset = note.onset.saturating_sub(origin);
         }
         // The beat plays in the sound in force where it starts; the switches around it

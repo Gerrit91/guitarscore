@@ -36,6 +36,8 @@ pub(super) struct Sounding {
     pub(super) velocity: u8,
     pub(super) start: u64,
     pub(super) end: u64,
+    /// Where its written length ends (see [`PlayedNote::written_end`]).
+    pub(super) written_end: u64,
     /// The string, to find the next note of a slide. 0 when the note has no valid string.
     pub(super) string: u8,
     /// The selected slide, if any.
@@ -103,6 +105,7 @@ impl Sounding {
             velocity,
             start,
             end,
+            written_end: end,
             string,
             slide: None,
             bend: None,
@@ -141,6 +144,7 @@ impl Sounding {
             velocity: self.velocity,
             start: self.start,
             end: self.end,
+            written_end: self.written_end.min(self.end),
             onset: self.onset,
             attack: self.attack,
             stroke: self.stroke,

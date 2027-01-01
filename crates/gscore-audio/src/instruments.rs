@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use gscore_play::{MAX_LANES, Performance, PlayedNote, Sequence, TrackEngine};
+use gscore_play::{Held, MAX_LANES, Performance, PlayedNote, Sequence, TrackEngine};
 
 use crate::chains::MAX_TONES;
 use crate::note_cursor::NoteCursor;
@@ -322,10 +322,9 @@ impl Instruments {
         self.cursor.wrap(start);
     }
 
-    /// Starts the notes held at the position again with the next block (playback resumes
-    /// after a pause).
-    pub(crate) fn restrike(&mut self) {
-        self.cursor.restrike();
+    /// Starts the notes `held` at the position with the next block.
+    pub(crate) fn restrike(&mut self, held: Held) {
+        self.cursor.restrike(held);
     }
 
     /// Sets up which of `sequence`'s tracks an instrument plays.
@@ -381,8 +380,8 @@ impl Instruments {
     }
 
     fn advance(&mut self, performance: &Performance, tick: u64) {
-        if self.cursor.find(performance, tick).restrike {
-            self.start_held(performance, tick);
+        if let Some(held) = self.cursor.find(performance, tick).restrike {
+            self.start_held(performance, tick, held);
         }
         for player in self.players.iter_mut().flatten() {
             player.follow_notes(tick);
@@ -412,8 +411,8 @@ impl Instruments {
         }
     }
 
-    /// Starts the notes held at `tick` again, except drum hits.
-    fn start_held(&mut self, performance: &Performance, tick: u64) {
+    /// Starts the notes `held` at `tick`, except drum hits.
+    fn start_held(&mut self, performance: &Performance, tick: u64, held: Held) {
         for &index in performance
             .by_start
             .get(..self.cursor.next())
@@ -426,7 +425,7 @@ impl Instruments {
                 .tracks
                 .get(note.track)
                 .is_some_and(|track| track.sound.percussion);
-            if !drums && note.held_at(tick) {
+            if !drums && note.struck_at(tick, held) {
                 self.start(performance, note.restruck(), tick);
             }
         }

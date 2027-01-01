@@ -344,6 +344,7 @@ fn encode_note(out: &mut Vec<u8>, note: &PlayedNote) {
     ]);
     put_u64(out, note.start);
     put_u64(out, note.end);
+    put_u64(out, note.written_end);
     put_u64(out, note.onset);
     let flags = [
         (note.palm_mute, PALM_MUTE),
@@ -392,6 +393,7 @@ fn decode_note(reader: &mut Reader<'_>) -> Result<PlayedNote, String> {
     let velocity = reader.u8()?;
     let start = reader.u64()?;
     let end = reader.u64()?;
+    let written_end = reader.u64()?;
     let onset = reader.u64()?;
     let attack = attack_from(reader.u8()?).ok_or_else(|| bad("attack"))?;
     let stroke = match reader.u8()? {
@@ -423,6 +425,7 @@ fn decode_note(reader: &mut Reader<'_>) -> Result<PlayedNote, String> {
         velocity,
         start,
         end,
+        written_end,
         onset,
         attack,
         stroke,
@@ -489,6 +492,7 @@ fn encode_shape(out: &mut Vec<u8>, shape: &PitchShape) {
     put_u64(out, shape.ramp);
     put_u64(out, shape.hold);
     put_u64(out, shape.length);
+    put_u64(out, shape.over);
     match shape.vibrato {
         None => out.push(0),
         Some(wave) => {
@@ -521,6 +525,7 @@ fn decode_shape(reader: &mut Reader<'_>) -> Result<PitchShape, String> {
     let ramp = reader.u64()?;
     let hold = reader.u64()?;
     let length = reader.u64()?;
+    let over = reader.u64()?;
     let vibrato = match reader.u8()? {
         0 => None,
         1 => Some(Wave {
@@ -547,6 +552,7 @@ fn decode_shape(reader: &mut Reader<'_>) -> Result<PitchShape, String> {
     let [bend, whammy] = curves;
     Ok(PitchShape {
         start,
+        over,
         target,
         ramp,
         hold,
