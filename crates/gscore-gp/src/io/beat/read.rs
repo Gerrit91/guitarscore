@@ -65,6 +65,11 @@ pub(super) fn read_beat(
     }
     use crate::io::SongNoteOps;
     song.read_notes(data, seek, track_index, beat, &duration, note_effect)?;
+    // GuitarScore fix: a few files keep notes in a beat they call a rest. Nobody sees or hears
+    // them, and GP7 has no place for them: a save reported lost notes.
+    if beat.status == BeatStatus::Rest {
+        beat.notes.clear();
+    }
     // A beat with no notes is a rest, which is how GP7 stores it. GP3-5 files also have
     // "normal" beats that hold no notes (an unused slot in the bar); normalizing here keeps
     // a save from changing their kind, and a bar's beats line up either way.

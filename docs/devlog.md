@@ -13937,3 +13937,17 @@ Found in 87 files saved by Guitar Pro 8.
   diagrams=` and the command palette.
 - Diagrams over beats close together take the room they need, the first fret's number included.
 - The crosses and circles over a diagram stand clear of its nut, and the first fret's number close to its own grid.
+
+## 2027-01-02 — Old files: ties over a gap, words on their track
+
+Found by taking 48,703 GP3-5 files through the whole app (`gscore-cli/tests/test_song_folder.rs`).
+None made it panic.
+
+- GP3-5 files tie a note to one further back, over beats without its string. It was struck a second
+  time. Guitar Pro 7 puts a tied note on every beat in between, over a rest within a bar too; the
+  reader does the same now (`held_ties.rs`). A tie over a rest and a bar line stays as it was: no
+  save of Guitar Pro's shows what it does there.
+- The lyrics of GP4 and GP5 files were on the track after theirs: the file counts tracks from 1.
+- Saving called these a defect, and no longer does: a section without a name, spaces around lyrics
+  and a tempo's label, notes hidden in a rest, a dynamic outside ppp to fff, two tempos at one
+  place. Grace notes of different speeds in a chord are named as a limit of the format.

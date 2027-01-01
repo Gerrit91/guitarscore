@@ -888,3 +888,24 @@ fn an_accidental_is_the_one_on_the_instruments_staff() {
     let error = song.set_note_effect(at(1), string(1), sharp).unwrap_err();
     assert!(error.to_string().contains("natural"), "{error}");
 }
+
+/// In Guitar Pro 7 a chord's grace notes are one beat of one length: different speeds are its
+/// limit, which a save names.
+#[test]
+fn a_chords_grace_notes_of_different_speeds_are_a_limit_of_the_format() {
+    let mut song = from_gp(one_measure(vec![beat(4, &[(1, 7), (2, 8)])])).unwrap();
+    for (on, duration) in [(0, 32), (1, 32)] {
+        let notes = &mut song.inner_mut().tracks[0].measures[0].voices[0].beats[0].notes;
+        notes[on].effect.grace = Some(gscore_gp::GraceEffect {
+            duration,
+            fret: 5,
+            ..gscore_gp::GraceEffect::default()
+        });
+    }
+    assert!(crate::gp7_format_losses(&song).is_empty());
+    let notes = &mut song.inner_mut().tracks[0].measures[0].voices[0].beats[0].notes;
+    notes[1].effect.grace.as_mut().unwrap().duration = 64;
+    let lost = crate::gp7_format_losses(&song);
+    assert_eq!(lost.len(), 1, "{lost:?}");
+    assert_eq!(lost[0].what, "grace note");
+}

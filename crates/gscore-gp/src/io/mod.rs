@@ -23,6 +23,7 @@ mod crash_tests;
 mod effects;
 mod enums;
 mod headers;
+mod held_ties;
 mod key_signature;
 mod lyric;
 mod measure;
@@ -37,6 +38,8 @@ mod mix_sound_tests;
 mod mix_table;
 mod musicxml;
 mod note;
+#[cfg(test)]
+mod old_files_tests;
 mod page;
 #[cfg(test)]
 mod page_tests;

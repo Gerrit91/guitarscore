@@ -260,7 +260,7 @@ impl Song {
                     continue;
                 };
                 let hidden = std::mem::take(&mut table.hide_tempo);
-                let name = std::mem::take(&mut table.tempo_name);
+                let name = std::mem::take(&mut table.tempo_name).trim().to_owned();
                 if let Some(item) = table.tempo.take().filter(|item| item.value > 0) {
                     let change = Change::new(tick, f32::from(item.value), item.duration);
                     found.push((change, hidden, name));
@@ -279,6 +279,11 @@ impl Song {
         for (index, place) in places.iter().enumerate() {
             let next = places.get(index.saturating_add(1));
             let ends_here = next.is_some_and(|next| next.tick == place.tick);
+            // A gradual change that ends where the next one starts, at its tempo: one mark
+            // says both.
+            if ends_here && next.is_some_and(|next| tempo_of(next.value) == tempo_of(place.value)) {
+                continue;
+            }
             let written = found
                 .iter()
                 .rev()

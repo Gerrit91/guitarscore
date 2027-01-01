@@ -502,7 +502,14 @@ impl SongGpifOps for Song {
                     .as_deref()
                     .map(section_text)
                     .filter(|letter| !letter.trim().is_empty());
-                let title = text.or(letter).unwrap_or("Section");
+                // GuitarScore writes a color with a section that has no name (GP3-5 have
+                // such): it stays without one.
+                let unnamed = if section.gs_color.is_some() {
+                    ""
+                } else {
+                    "Section"
+                };
+                let title = text.or(letter).unwrap_or(unnamed);
                 // GP6/7 GPIF XML does not include the marker color; GuitarScore writes one
                 // in its own attribute.
                 mh.marker = Some(Marker {
@@ -972,7 +979,7 @@ impl SongGpifOps for Song {
                     Some((
                         u8::try_from(number).ok()?,
                         u16::try_from(line.offset.max(0)).ok()?.saturating_add(1),
-                        line.text.trim().to_owned(),
+                        crate::io::lyric::lyric_text(&line.text),
                     ))
                 })
                 .collect();
