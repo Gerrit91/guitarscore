@@ -59,7 +59,7 @@ pub(crate) fn tremolo_text(value: u16) -> &'static str {
 /// GuitarScore fix: GPIF stores a trill's other note as a MIDI pitch, the legacy model as
 /// a fret on the note's string. Converts every trill of `tracks` (strings in legacy order,
 /// 1 = highest): to frets on import, back to pitches (`to_pitch`) on export. The capo is
-/// part of the pitch.
+/// part of the pitch. A pitch below the open string is a negative fret, as a note's is.
 pub(crate) fn convert_trills(tracks: &mut [SongTrack], to_pitch: bool) {
     for staff in tracks.iter_mut().flat_map(SongTrack::staves_mut) {
         let capo = staff.offset;
@@ -77,12 +77,12 @@ pub(crate) fn convert_trills(tracks: &mut [SongTrack], to_pitch: bool) {
                             continue;
                         };
                         let base = i32::from(open).saturating_add(capo);
-                        let value = if to_pitch {
-                            i32::from(trill.fret).saturating_add(base)
+                        let value = i32::from(trill.fret);
+                        trill.fret = low_i8(if to_pitch {
+                            value.saturating_add(base).clamp(0, 127)
                         } else {
-                            i32::from(trill.fret).saturating_sub(base)
-                        };
-                        trill.fret = low_i8(value.clamp(0, 127));
+                            value.saturating_sub(base).clamp(-128, 127)
+                        });
                     }
                 }
             }

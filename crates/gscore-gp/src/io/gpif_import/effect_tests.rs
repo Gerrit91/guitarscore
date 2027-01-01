@@ -163,6 +163,12 @@ fn pick_slide_flags_are_imported() {
 /// GPIF stores a trill's other note as a MIDI pitch; it becomes a fret on import.
 #[test]
 fn trill_pitch_becomes_a_fret() {
+    assert_eq!(trill_there_and_back(47), 4, "47 on a G string is fret 4");
+    assert_eq!(trill_there_and_back(40), -3, "below the open string");
+}
+
+/// The fret a trill to `pitch` gets on an open string of 43; written, it is `pitch` again.
+fn trill_there_and_back(pitch: i8) -> i8 {
     use crate::model::{Beat, Measure, Note, NoteType, TrillEffect, Voice};
     let mut note = Note {
         string: 3,
@@ -171,7 +177,7 @@ fn trill_pitch_becomes_a_fret() {
         ..Note::default()
     };
     note.effect.trill = Some(TrillEffect {
-        fret: 47,
+        fret: pitch,
         duration: Default::default(),
     });
     let mut track = crate::model::Track {
@@ -188,16 +194,15 @@ fn trill_pitch_becomes_a_fret() {
         }],
         ..Measure::default()
     }];
+    let trill = |track: &crate::model::Track| {
+        let note = &track.measures[0].voices[0].beats[0].notes[0];
+        note.effect.trill.as_ref().unwrap().fret
+    };
     super::convert_trills(std::slice::from_mut(&mut track), false);
-    assert_eq!(
-        track.measures[0].voices[0].beats[0].notes[0]
-            .effect
-            .trill
-            .as_ref()
-            .map(|trill| trill.fret),
-        Some(4),
-        "47 on a G string is fret 4"
-    );
+    let fret = trill(&track);
+    super::convert_trills(std::slice::from_mut(&mut track), true);
+    assert_eq!(trill(&track), pitch);
+    fret
 }
 
 /// A grace note with `HopoOrigin` has a hammer transition, so the main note is not picked.

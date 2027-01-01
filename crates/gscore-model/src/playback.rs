@@ -722,6 +722,15 @@ impl TrackView<'_> {
         self.transposed(self.written_pitch_at(string, fret)?)
     }
 
+    /// The pitch the trill of `note` alternates with, if it has one: also one below the open
+    /// string, which a change of the tuning leaves behind.
+    pub fn sounding_trill_pitch(&self, note: &NoteView<'_>) -> Option<Pitch> {
+        let trill = note.inner.effect.trill.as_ref()?;
+        let open = self.sounding_pitch_at(note.string().ok()?, Fret::new(0).ok()?);
+        let pitch = i32::from(open.ok()?.get()).saturating_add(trill.fret.into());
+        Pitch::new(u8::try_from(pitch).ok()?).ok()
+    }
+
     /// Moves a written pitch by the track's transposition, kept inside MIDI's range.
     fn transposed(&self, written: Pitch) -> Result<Pitch, ModelError> {
         let shift = self.transpose();

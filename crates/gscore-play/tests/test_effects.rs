@@ -801,6 +801,30 @@ fn a_trill_alternates_with_its_fret_at_its_speed() {
     }
 }
 
+/// A violin's strings are too high for a guitar's low notes: they keep their pitch below the
+/// open string, and so does what a trill alternates with.
+#[test]
+fn a_trill_below_the_strings_keeps_its_pitch() {
+    let mut song = testing::song_with_notes(&[(4, &[TestNote::new(6, 0)])]).unwrap();
+    let trill = Trill {
+        fret: Some(2),
+        speed: TrillSpeed::Sixteenth,
+    };
+    let _ = song
+        .set_note_effect(at(0), string(6), NoteEffect::Trill(Some(trill)))
+        .unwrap();
+    let keys = |song: &Song| -> Vec<u8> {
+        let ons = note_ons(&Sequence::new(song, None).unwrap());
+        ons.iter().map(|&(_, key, _)| key).collect()
+    };
+    assert_eq!(keys(&song), [40, 42, 40, 42]);
+    let violin = [55, 62, 69, 76].map(|pitch| gscore_model::Pitch::new(pitch).unwrap());
+    let _ = song
+        .set_track_tuning(TrackIndex::new(0), &violin, 0)
+        .unwrap();
+    assert_eq!(keys(&song), [40, 42, 40, 42]);
+}
+
 #[test]
 fn mordents_and_turns_play_the_keys_notes_around_the_note() {
     // The open first string's E, in C major: F above it, D below.

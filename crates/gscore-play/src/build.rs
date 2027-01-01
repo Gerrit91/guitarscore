@@ -463,11 +463,8 @@ pub(crate) fn collect(
                                 Vec::new()
                             };
                             let trill = note.trill().and_then(|trill| {
-                                let fret = trill.fret?;
-                                let string = StringNumber::new(string).ok()?;
-                                let pitch =
-                                    view.sounding_pitch_at(string, Fret::new(fret).ok()?).ok()?;
-                                Some((pitch.get(), fret, trill.speed))
+                                let pitch = view.sounding_trill_pitch(&note)?;
+                                Some((pitch.get(), trill.fret, trill.speed))
                             });
                             // A trill or tremolo already repeats the note.
                             let ornament = note
