@@ -4391,3 +4391,120 @@ fn the_selected_bars_are_dragged_onto_others() {
     inserted.insert(second + 1, before[first].clone());
     assert_eq!(bars(&harness), inserted);
 }
+
+/// Every palette tile that opens a window is on while it is open, and closes it with a second
+/// click, without a change to the song.
+#[test]
+fn a_palette_tile_shows_its_open_window_and_closes_it() {
+    use egui::accesskit::{Role, Toggled};
+    use egui_kittest::kittest::NodeT;
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let tile = |harness: &Harness<'static, GuitarScoreApp>, label: &str| {
+        let node = harness.get_by_role_and_label(Role::Button, label);
+        node.accesskit_node().toggled() == Some(Toggled::True)
+    };
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness
+            .get_by_role_and_label(Role::Button, label)
+            .click_accesskit();
+        harness.run();
+        harness.run();
+    };
+    let windows = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .query_all_by_role(Role::Button)
+            .filter_map(|node| node.accesskit_node().label())
+            .filter(|label| label.starts_with("Close "))
+            .count()
+    };
+    let depth = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        document.editor().undo_depth()
+    };
+    let (before, closed) = (depth(&harness), windows(&harness));
+    for label in [
+        "Views and layouts",
+        "Clef",
+        "Key signature",
+        "Time signature",
+        "Tempo",
+        "Swing feel",
+        "Section",
+        "Beat text…",
+        "Lyrics…",
+        "Start repeat sign",
+        "End repeat sign",
+        "Alternative endings",
+        "Jumps and codas",
+        "Tuplet…",
+        "Fermata",
+        "Bend",
+        "Whammy bar",
+        "Harmonic",
+        "Grace note",
+        "Trill",
+        "Tremolo picking",
+        "Left-hand fingering…",
+        "Right-hand fingering…",
+        "Chord diagram…",
+        "Barre…",
+        "Rasgueado…",
+        "Brush (strum) down",
+        "Brush (strum) up",
+        "Arpeggio down",
+        "Arpeggio up",
+    ] {
+        let off = tile(&harness, label);
+        click(&mut harness, label);
+        assert!(tile(&harness, label), "{label} is on");
+        assert_eq!(windows(&harness), closed + 1, "{label} opens one window");
+        click(&mut harness, label);
+        assert_eq!(tile(&harness, label), off, "{label} is as before");
+        assert_eq!(windows(&harness), closed, "{label} closes it");
+    }
+    assert_eq!(depth(&harness), before, "nothing changed");
+}
+
+/// The tiles that open a menu are on while it is open; the lyrics tile takes back what was
+/// typed, as the window's Cancel does.
+#[test]
+fn a_palette_tile_closes_its_menu_and_the_lyrics_as_cancel_does() {
+    use egui::accesskit::{Role, Toggled};
+    use egui_kittest::kittest::NodeT;
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let on = |harness: &Harness<'static, GuitarScoreApp>, label: &str| {
+        let node = harness.get_by_role_and_label(Role::Button, label);
+        node.accesskit_node().toggled() == Some(Toggled::True)
+    };
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness
+            .get_by_role_and_label(Role::Button, label)
+            .scroll_to_me();
+        harness.run();
+        harness.get_by_role_and_label(Role::Button, label).click();
+        harness.run();
+        harness.run();
+    };
+    for label in ["Highlight", "Swap two voices"] {
+        assert!(!on(&harness, label), "{label}");
+        click(&mut harness, label);
+        assert!(on(&harness, label), "{label} is on with its menu");
+        click(&mut harness, label);
+        assert!(!on(&harness, label), "{label} closes it");
+    }
+    let lines = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        song.lyric_syllables(TrackIndex::new(0)).len()
+    };
+    let before = lines(&harness);
+    click(&mut harness, "Lyrics…");
+    harness.get_by_label("Lyric text").click();
+    harness.run();
+    harness.get_by_label("Lyric text").type_text("la");
+    harness.run();
+    harness.run();
+    assert_ne!(lines(&harness), before, "typed into the score");
+    click(&mut harness, "Lyrics…");
+    assert_eq!(lines(&harness), before);
+    assert!(!on(&harness, "Lyrics…"));
+}

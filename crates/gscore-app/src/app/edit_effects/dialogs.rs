@@ -536,6 +536,8 @@ const STROKE_SPEEDS: [(u8, &str); 5] = [
 pub(super) struct StrokeEditor {
     pos: Option<Pos2>,
     kind: StrokeEditorKind,
+    /// The direction of the tile that opened it, which the beat's stroke may not have.
+    tile: StrokeDirection,
     direction: StrokeDirection,
     speed: u8,
     on_beat: bool,
@@ -555,6 +557,7 @@ impl StrokeEditor {
         StrokeEditor {
             pos: None,
             kind,
+            tile: direction,
             direction: stroke.direction,
             speed: stroke.speed,
             on_beat: stroke.on_beat,
@@ -568,6 +571,11 @@ impl StrokeEditor {
             speed: self.speed,
             on_beat: self.on_beat,
         }
+    }
+
+    /// What the tile that opened it stands for.
+    pub(super) fn tile(&self) -> (StrokeEditorKind, StrokeDirection) {
+        (self.kind, self.tile)
     }
 
     /// The kind of spread chord this dialog edits.

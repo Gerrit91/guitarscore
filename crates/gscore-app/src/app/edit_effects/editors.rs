@@ -10,6 +10,7 @@ use gscore_model::{
 use super::super::beat_text_editor::BeatTextEditor;
 use super::super::chord_editor::{self, ChordEditor};
 use super::super::edit_palette::PaletteSnapshot;
+use super::super::edit_staff::OpenText;
 use super::super::grace_editor::GraceEditor;
 use super::super::harmonic_editor::HarmonicEditor;
 use super::super::lyrics_editor::LyricsEditor;
@@ -19,7 +20,9 @@ use super::dialogs::{
     TrillEditor,
 };
 use super::rasgueado_editor::RasgueadoEditor;
-use super::{EffectsState, LyricsPreview, apply_beat, apply_note, default_bend, default_whammy};
+use super::{
+    EffectsState, Fx, LyricsPreview, apply_beat, apply_note, default_bend, default_whammy,
+};
 use crate::settings::{Settings, ShapePreset};
 
 impl EffectsState {
@@ -131,6 +134,72 @@ impl EffectsState {
         self.show_finger(ctx, snapshot, commands, Hand::Left);
         self.show_finger(ctx, snapshot, commands, Hand::Right);
         self.show_stroke(ctx, snapshot, commands);
+    }
+
+    /// Whether the window that the tile of `fx` opens is open.
+    pub(super) fn shows(&self, fx: Fx) -> bool {
+        match fx {
+            Fx::Bend => self.bend.is_some(),
+            Fx::Whammy => self.whammy.is_some(),
+            Fx::AnyHarmonic => self.harmonic.is_some(),
+            Fx::Grace => self.grace.is_some(),
+            Fx::Trill => self.trill.is_some(),
+            Fx::Tremolo => self.tremolo.is_some(),
+            Fx::FingerLeft => self.finger_left.is_some(),
+            Fx::FingerRight => self.finger_right.is_some(),
+            Fx::ChordDiagram => self.chord.is_some(),
+            Fx::Barre => self.barre.is_some(),
+            Fx::Rasgueado => self.rasgueado.is_some(),
+            _ => self
+                .stroke
+                .as_ref()
+                .is_some_and(|editor| fx.stroke_target() == Some(editor.tile())),
+        }
+    }
+
+    /// Closes the window of `fx` without a change, as its Cancel does.
+    pub(super) fn close(&mut self, fx: Fx) {
+        match fx {
+            Fx::Bend => self.bend = None,
+            Fx::Whammy => self.whammy = None,
+            Fx::AnyHarmonic => self.harmonic = None,
+            Fx::Grace => self.grace = None,
+            Fx::Trill => self.trill = None,
+            Fx::Tremolo => self.tremolo = None,
+            Fx::FingerLeft => self.finger_left = None,
+            Fx::FingerRight => self.finger_right = None,
+            Fx::ChordDiagram => self.chord = None,
+            Fx::Barre => self.barre = None,
+            Fx::Rasgueado => self.rasgueado = None,
+            _ => self.stroke = None,
+        }
+    }
+
+    /// Which of the windows with a tile in the Staff section are open.
+    pub(in crate::app) fn open_text(&self) -> OpenText {
+        OpenText {
+            beat_text: self.beat_text.is_some(),
+            lyrics: self.lyrics.is_some(),
+        }
+    }
+
+    /// A click on the beat text tile: opens the dialog, or closes it without a change.
+    pub(in crate::app) fn toggle_beat_text(&mut self, snapshot: &PaletteSnapshot) {
+        if self.beat_text.is_some() {
+            self.beat_text = None;
+        } else {
+            self.open_beat_text(snapshot);
+        }
+    }
+
+    /// A click on the lyrics tile: opens the dialog, or closes it as its Cancel does (which
+    /// takes back what was typed into the score).
+    pub(in crate::app) fn toggle_lyrics(&mut self, snapshot: &PaletteSnapshot) {
+        if self.lyrics.is_some() {
+            self.lyrics_closing = true;
+        } else {
+            self.open_lyrics(snapshot);
+        }
     }
 
     /// Opens the brush or arpeggio dialog on the cursor beat's stroke (or on `kind`'s
@@ -330,7 +399,11 @@ impl EffectsState {
             return;
         };
         editor.hidden = snapshot.lyrics_hidden;
-        let outcome = editor.show(ctx);
+        let outcome = if std::mem::take(&mut self.lyrics_closing) {
+            Outcome::Cancel
+        } else {
+            editor.show(ctx)
+        };
         let show = |editor: &LyricsEditor| Command::SetLyricLine {
             track: Some(editor.track),
             line: editor.line(),

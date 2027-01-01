@@ -95,6 +95,26 @@ pub(crate) fn dialog_tile(
     sized_tile(ui, TILE, face, selected, enabled, label, tip, true)
 }
 
+/// A [`dialog_tile`] in the accent color while its window is `open`, too: a click then closes
+/// the window, even where it could not be opened now.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn window_tile(
+    ui: &mut egui::Ui,
+    face: Face<'_>,
+    selected: bool,
+    open: bool,
+    enabled: bool,
+    label: &str,
+    tip: &str,
+) -> Response {
+    dialog_tile(ui, face, selected || open, enabled || open, label, tip)
+}
+
+/// Whether the menu of the next tile in `ui` is open: the tile is blue then, too.
+pub(crate) fn menu_open(ui: &egui::Ui) -> bool {
+    egui::Popup::is_id_open(ui.ctx(), ui.next_auto_id().with("popup"))
+}
+
 /// A [`tile`] wider than the others, for signs that need the room (tuplet brackets).
 pub(crate) fn wide_tile(
     ui: &mut egui::Ui,
