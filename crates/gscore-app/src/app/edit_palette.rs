@@ -201,6 +201,9 @@ pub(super) struct PaletteSnapshot {
     pub(super) multi_voice: bool,
     /// Why the cursor's voice cannot be swapped with each voice, if so.
     pub(super) swap_problems: [Option<String>; 4],
+    /// What merges every voice after the first, and the voices 2 to 4, into voice 1, each with
+    /// why there is nothing to do, if so.
+    pub(super) voice_clears: [(Command, Option<String>); 4],
     /// What moves the cursor's note, or the selected notes, to the higher and to the lower
     /// string, at the same pitch and then on the same fret, each with why it cannot be done,
     /// if so.
@@ -232,6 +235,12 @@ impl PaletteSnapshot {
             (true, true) => up_on_fret,
             (false, true) => down_on_fret,
         }
+    }
+
+    /// Whether the cursor, one of several or the selection is on a note.
+    fn has_notes_to_move(&self) -> bool {
+        !self.note_targets.is_empty()
+            && (self.selection.is_some() || self.note_exists || self.several)
     }
 
     /// Why the cursor's voice cannot be swapped with `to`; `None` when it can.
@@ -526,6 +535,12 @@ impl PaletteSnapshot {
             multi_voice: song.multi_voice(),
             swap_problems: [0, 1, 2, 3].map(|to| {
                 Command::voice_swap(cursor, selection, VoiceIndex::new(to)).voice_problem(song)
+            }),
+            voice_clears: [None, Some(1), Some(2), Some(3)].map(|voice| {
+                let voice = voice.map(VoiceIndex::new);
+                let command = Command::voice_clear(song, cursor, selection, voice);
+                let why = command.voice_problem(song);
+                (command, why)
             }),
             selection,
             string_moves,
@@ -1578,7 +1593,7 @@ pub(super) fn voice_row(
             };
             format!(
                 "Write in voice {number}{}; click again to select its first bar in this track. \
-                 Move notes there{}{kept}",
+                 Move notes there{}. Right-click for more{kept}",
                 action(VoiceAction::Choose(index)),
                 action(VoiceAction::Move(index)),
             )
@@ -1595,6 +1610,7 @@ pub(super) fn voice_row(
             snapshot.cursor.voice.get(),
             row.told_apart
                 .then(|| super::voices::colors(snapshot.cursor.voice)),
+            &mut |ui, voice| voice_menu(ui, snapshot, VoiceIndex::new(voice), hint, commands),
         ) {
             *row.chosen = Some(voice);
         }
@@ -1633,6 +1649,99 @@ pub(super) fn voice_row(
     });
 }
 
+/// The entries that merge a voice (`None`: every one after the first) into voice 1. Returns
+/// the edit of the one clicked.
+pub(super) fn clear_voice_entry(
+    ui: &mut egui::Ui,
+    snapshot: &PaletteSnapshot,
+    voice: Option<VoiceIndex>,
+) -> Option<Command> {
+    let label = voice.map_or_else(
+        || "Clear all voices".to_owned(),
+        |voice| format!("Clear voice {}", voice.get().saturating_add(1)),
+    );
+    let (command, why) = snapshot
+        .voice_clears
+        .get(voice.map_or(0, VoiceIndex::get))?;
+    let whole = !matches!(snapshot.selection, Some(Selection::Measures { .. }));
+    let tip = format!(
+        "{} notes go to voice 1 and {} rests disappear, in {}",
+        if voice.is_some() { "Its" } else { "Their" },
+        if voice.is_some() { "its" } else { "their" },
+        if whole {
+            "the whole track"
+        } else {
+            "the selected bars"
+        }
+    );
+    let entry = ui
+        .add_enabled(why.is_none(), egui::Button::new(label))
+        .on_hover_text(tip)
+        .on_disabled_hover_text(why.as_deref().unwrap_or_default());
+    if entry.clicked() {
+        ui.close();
+        return Some(command.clone());
+    }
+    None
+}
+
+/// The right-click menu of a voice's button: clear it (not the first one) or every voice, then the moves and the
+/// swaps it takes part in with the cursor's voice.
+fn voice_menu(
+    ui: &mut egui::Ui,
+    snapshot: &PaletteSnapshot,
+    voice: VoiceIndex,
+    hint: &dyn Fn(ActionId) -> String,
+    commands: &mut Vec<Command>,
+) {
+    // The first voice takes the notes of the others.
+    if voice.get() > 0 {
+        commands.extend(clear_voice_entry(ui, snapshot, Some(voice)));
+    }
+    commands.extend(clear_voice_entry(ui, snapshot, None));
+    let own = snapshot.cursor.voice;
+    let taken = |to: VoiceIndex| to != own && (voice == own || to == voice);
+    for swap in [false, true] {
+        ui.separator();
+        voice_entries(ui, snapshot, swap, &taken, hint, commands);
+    }
+}
+
+/// The entries that move notes from the cursor's voice to the ones `taken`, or swap with them.
+fn voice_entries(
+    ui: &mut egui::Ui,
+    snapshot: &PaletteSnapshot,
+    swap: bool,
+    taken: &dyn Fn(VoiceIndex) -> bool,
+    hint: &dyn Fn(ActionId) -> String,
+    commands: &mut Vec<Command>,
+) {
+    let (cursor, selection) = (snapshot.cursor, snapshot.selection);
+    for info in gscore_edit::ACTIONS {
+        let (command, why) = match info.action.voice_action() {
+            Some(VoiceAction::Move(to)) if !swap && taken(to) => {
+                let why =
+                    (!snapshot.has_notes_to_move()).then_some("Put the cursor on a note first");
+                (Command::voice_move(cursor, selection, to), why)
+            }
+            Some(VoiceAction::Swap(to)) if swap && taken(to) => {
+                let command = Command::voice_swap(cursor, selection, to);
+                (command, snapshot.swap_problem(to))
+            }
+            _ => continue,
+        };
+        let keys = hint(info.action);
+        let keys = keys.trim().trim_matches(['(', ')']);
+        let entry = egui::Button::new(info.action.label()).shortcut_text(keys);
+        let row = ui.add_enabled(why.is_none(), entry);
+        let row = row.on_disabled_hover_text(why.unwrap_or_default());
+        if row.clicked() {
+            commands.push(command);
+            ui.close();
+        }
+    }
+}
+
 /// The tiles that move notes to another voice and swap two voices; each opens the list of
 /// the other voices.
 fn voice_tiles(
@@ -1641,7 +1750,7 @@ fn voice_tiles(
     hint: &dyn Fn(ActionId) -> String,
     commands: &mut Vec<Command>,
 ) {
-    let (cursor, selection) = (snapshot.cursor, snapshot.selection);
+    let own = snapshot.cursor.voice;
     for (swap, label, tip) in [
         (
             false,
@@ -1657,32 +1766,10 @@ fn voice_tiles(
         ),
     ] {
         let face = Face::ToVoice { swap };
-        let has_notes = !snapshot.note_targets.is_empty()
-            && (selection.is_some() || snapshot.note_exists || snapshot.several);
-        let enabled = swap || has_notes;
+        let enabled = swap || snapshot.has_notes_to_move();
         let tile = tiles::dialog_tile(ui, face, false, enabled, label, tip);
         egui::Popup::menu(&tile).show(|ui| {
-            for info in gscore_edit::ACTIONS {
-                let (command, why) = match info.action.voice_action() {
-                    Some(VoiceAction::Move(to)) if !swap && to != cursor.voice => {
-                        (Command::voice_move(cursor, selection, to), None)
-                    }
-                    Some(VoiceAction::Swap(to)) if swap && to != cursor.voice => {
-                        let command = Command::voice_swap(cursor, selection, to);
-                        (command, snapshot.swap_problem(to))
-                    }
-                    _ => continue,
-                };
-                let keys = hint(info.action);
-                let keys = keys.trim().trim_matches(['(', ')']);
-                let entry = egui::Button::new(info.action.label()).shortcut_text(keys);
-                let row = ui.add_enabled(why.is_none(), entry);
-                let row = row.on_disabled_hover_text(why.unwrap_or_default());
-                if row.clicked() {
-                    commands.push(command);
-                    ui.close();
-                }
-            }
+            voice_entries(ui, snapshot, swap, &|to| to != own, hint, commands);
         });
     }
 }

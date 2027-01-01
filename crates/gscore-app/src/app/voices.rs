@@ -5,7 +5,7 @@
 use egui::Color32;
 use gscore_edit::{Cursor, Selection};
 use gscore_layout::{Hit, Layout, Point, Rgb, Theme};
-use gscore_model::{Song, TrackIndex, VoiceIndex};
+use gscore_model::{BeatKind, Song, TrackIndex, VoiceIndex};
 
 use super::tab::Tab;
 
@@ -29,14 +29,17 @@ pub(super) fn colors(voice: VoiceIndex) -> (Color32, Color32) {
     (crate::canvas::color(fill), text)
 }
 
-/// Whether a voice after the first one has beats somewhere in `track`. A voice can be there
-/// without any: its notes were moved away, or the file writes two voices for every bar.
+/// Whether a voice after the first one has notes somewhere in `track`. A voice can be there
+/// without any: its notes were moved away or deleted and left rests, or the file writes two
+/// voices for every bar.
 fn uses_voices(song: &Song, track: TrackIndex) -> bool {
     song.track(track).is_some_and(|track| {
         track.all_staves().any(|staff| {
             let bars = staff.view().measures();
-            bars.into_iter()
-                .any(|bar| bar.voices().skip(1).any(|voice| !voice.is_empty()))
+            bars.into_iter().any(|bar| {
+                let mut others = bar.voices().skip(1);
+                others.any(|voice| voice.beats().any(|beat| beat.notes().next().is_some()))
+            })
         })
     })
 }
@@ -52,26 +55,31 @@ fn has_voice(song: &Song, track: TrackIndex, voice: VoiceIndex) -> bool {
     })
 }
 
-/// The first note of `track` in `voice`, the highest string of its beat; `None` when the
-/// voice has none.
-fn first_note(song: &Song, track: TrackIndex, voice: VoiceIndex) -> Option<Cursor> {
-    let staves = song.track(track)?.all_staves();
-    let firsts = staves.filter_map(|staff| {
-        staff.view().measures().into_iter().find_map(|bar| {
-            bar.voice(voice)?.beats().find_map(|beat| {
-                let strings = beat.notes().filter_map(|note| note.string().ok());
-                Some(Cursor {
-                    track,
-                    staff: staff.index(),
-                    measure: bar.index(),
-                    voice,
-                    beat: beat.index(),
-                    string: strings.map(|string| string.get()).min()?,
+/// The first note of `track` in `voice`, the highest string of its beat, or its first rest
+/// when it has no notes; `None` when the voice is empty.
+fn first_beat(song: &Song, track: TrackIndex, voice: VoiceIndex) -> Option<Cursor> {
+    let first = |rests: bool| {
+        let staves = song.track(track)?.all_staves();
+        let firsts = staves.filter_map(|staff| {
+            staff.view().measures().into_iter().find_map(|bar| {
+                bar.voice(voice)?.beats().find_map(|beat| {
+                    let strings = beat.notes().filter_map(|note| note.string().ok());
+                    let string = strings.map(|string| string.get()).min();
+                    let rest = rests && beat.kind() != BeatKind::Empty;
+                    Some(Cursor {
+                        track,
+                        staff: staff.index(),
+                        measure: bar.index(),
+                        voice,
+                        beat: beat.index(),
+                        string: string.or(rest.then_some(1))?,
+                    })
                 })
             })
-        })
-    });
-    firsts.min_by_key(|cursor| (cursor.measure, cursor.staff))
+        });
+        firsts.min_by_key(|cursor| (cursor.measure, cursor.staff))
+    };
+    first(false).or_else(|| first(true))
 }
 
 /// Which tracks were looked at for more than one voice, at which revision, and the answer.
@@ -281,7 +289,7 @@ fn hit(layout: &Layout, song: &Song, cursor: Cursor, point: Point) -> Option<(Tr
 
 impl super::GuitarScoreApp {
     /// A click on a voice's button: the cursor goes to that voice, or when it is in it
-    /// already, to the voice's first note in the track, scrolled into view. The voice's beats
+    /// already, to the voice's first note in the track (a rest in one without notes), scrolled into view. The voice's beats
     /// of that bar are selected then.
     pub(super) fn click_voice(&mut self, voice: VoiceIndex) {
         let Some(tab) = self.tabs.get_mut(self.active) else {
@@ -293,7 +301,7 @@ impl super::GuitarScoreApp {
             editor.choose_voice(voice);
             return;
         }
-        let Some(first) = first_note(editor.song(), cursor.track, voice) else {
+        let Some(first) = first_beat(editor.song(), cursor.track, voice) else {
             let number = voice.get().saturating_add(1);
             self.notice = Some(format!("Voice {number} has no notes in this track"));
             return;
@@ -576,6 +584,101 @@ mod tests {
         assert!(!has_voice(song, TrackIndex::new(0), VoiceIndex::new(1)));
         assert_eq!(cursor(&harness).voice.get(), 0);
         assert!(!apart(&mut harness), "the cursor has its usual color again");
+    }
+
+    /// The notes of a voice are deleted: its rests keep no color, and can be found and
+    /// removed.
+    #[test]
+    fn a_voice_with_only_rests_is_not_told_apart_but_found() {
+        let mut harness = app();
+        let second = VoiceIndex::new(1);
+        for line in [
+            "insert_measure measure=2",
+            "set_fret track=1 measure=2 beat=1 string=4 fret=7",
+            "move_to_voice track=1 from=2 to=2 strings=4 to_voice=2",
+        ] {
+            edit(&mut harness, line);
+        }
+        let apart = |harness: &mut App| told_apart(&mut harness.state_mut().tabs[0], &[0]);
+        assert!(apart(&mut harness));
+        edit(
+            &mut harness,
+            "clear_note track=1 measure=2 voice=2 beat=1 string=4",
+        );
+        let used = |harness: &App| {
+            let song = harness.state().document().unwrap().song();
+            has_voice(song, TrackIndex::new(0), second)
+        };
+        assert!(used(&harness), "a rest is left");
+        assert!(!apart(&mut harness));
+        press(&mut harness, "Voice 2");
+        press(&mut harness, "Voice 2");
+        let at = cursor(&harness);
+        assert_eq!((at.measure.get(), at.voice, at.beat.get()), (1, second, 0));
+        harness.key_press(Key::Delete);
+        harness.run();
+        assert!(!used(&harness), "the rest is gone");
+        assert!(harness.state().notice().is_none());
+        press(&mut harness, "Voice 1");
+        assert!(!apart(&mut harness));
+    }
+
+    /// The right-click menu of a voice's button: the whole track, or only the selected bars.
+    #[test]
+    fn a_right_click_on_a_voice_clears_it() {
+        let mut harness = app();
+        for line in [
+            "insert_measure measure=2",
+            "set_fret track=1 measure=2 beat=1 string=4 fret=7",
+            "move_to_voice track=1 from=1 to=1 strings=6 to_voice=2",
+            "move_to_voice track=1 from=2 to=2 strings=4 to_voice=2",
+        ] {
+            edit(&mut harness, line);
+        }
+        let menu = |harness: &mut App, voice: &str| {
+            harness.get_by_label(voice).scroll_to_me();
+            harness.run_steps(8);
+            harness.get_by_label(voice).click_secondary();
+            harness.run_steps(3);
+        };
+        let used = |harness: &App| {
+            let song = harness.state().document().unwrap().song();
+            [0, 1].map(|bar| {
+                let at = Cursor {
+                    measure: gscore_model::MeasureIndex::new(bar),
+                    ..Cursor::start(TrackIndex::new(0))
+                };
+                let bar = song.measure_at(at.position()).unwrap();
+                bar.voice(VoiceIndex::new(1))
+                    .is_some_and(|voice| !voice.is_empty())
+            })
+        };
+        press(&mut harness, "Voice 2");
+        let bar = Selection::Measures {
+            anchor: gscore_model::MeasureIndex::new(1),
+            focus: gscore_model::MeasureIndex::new(1),
+            track: Some(TrackIndex::new(0)),
+        };
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor.set_selection(Some(bar));
+        harness.run();
+        menu(&mut harness, "Voice 2");
+        harness.snapshot("voice_menu");
+        harness.get_by_label("Clear voice 2").click();
+        harness.run();
+        assert_eq!(used(&harness), [true, false]);
+        assert_eq!(cursor(&harness).voice.get(), 0, "the cursor goes along");
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor.set_selection(None);
+        harness.run();
+        menu(&mut harness, "Voice 1");
+        assert!(harness.query_by_label("Clear voice 1").is_none());
+        harness.get_by_label("Clear all voices").click();
+        harness.run();
+        assert_eq!(used(&harness), [false, false]);
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        harness.run();
+        assert_eq!(used(&harness), [true, false], "one undo step");
     }
 
     #[test]

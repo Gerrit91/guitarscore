@@ -98,6 +98,10 @@ const CHANGES: &[(&str, &str)] = &[
         "swap_voices track=1 from=2 to=2 from_voice=1 to_voice=2",
     ),
     (
+        "move_to_voice track=1 from=2 to=2 from_voice=1 to_voice=2",
+        "clear_voices track=1 from=2 to=2",
+    ),
+    (
         "set_fret track=1 measure=2 beat=1 string=2 fret=9",
         "transpose_passage track=1 from=2 to=2 semitones=2 what=both",
     ),

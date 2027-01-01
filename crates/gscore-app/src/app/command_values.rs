@@ -996,6 +996,15 @@ fn edits_at_places(
             }
         }
     }
+    // Voices are cleared in the selected bars, else in the whole track, as from the menus.
+    let ranged = ["from=", "track="].iter().any(|key| value.contains(key));
+    if place.selection.is_none() && !ranged {
+        for command in &mut commands {
+            if let Command::ClearVoices { voice, .. } = command {
+                *command = Command::voice_clear(place.song, cursor, None, *voice);
+            }
+        }
+    }
     Ok(commands)
 }
 
@@ -2370,6 +2379,24 @@ mod tests {
             let _ = command.apply(&mut song).unwrap();
         }
         (label, song)
+    }
+
+    #[test]
+    fn voices_are_cleared_in_the_selected_bars_or_the_track() {
+        let range = |selection| {
+            let place = at_cursor(&tune(), selection, |place| {
+                let info = COMMANDS.iter().find(|info| info.id == "clear_voices");
+                edits_at_places(info.unwrap(), "", place).unwrap()
+            });
+            match place.as_slice() {
+                [Command::ClearVoices { range, voice: None }] => {
+                    (range.first_measure().get(), range.last_measure().get())
+                }
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(range(None), (0, 3));
+        assert_eq!(range(first_bars(2)), (0, 1));
     }
 
     #[test]

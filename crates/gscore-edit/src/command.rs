@@ -994,6 +994,13 @@ pub enum Command {
         /// The other one.
         to: VoiceIndex,
     },
+    /// Voices merged into the first one in whole bars; rests they leave disappear.
+    ClearVoices {
+        /// The bars: of one track or of every track.
+        range: Selection,
+        /// The voice; `None` for every one after the first.
+        voice: Option<VoiceIndex>,
+    },
     /// Set or clear one effect of a whole beat.
     SetBeatEffect {
         /// The beat.
@@ -1811,6 +1818,14 @@ impl Command {
                 one(from.get()),
                 one(to.get())
             ),
+            Command::ClearVoices { range, voice } => format!(
+                "{id} {}{}",
+                crate::palm_mutes::range_text(*range, &NoteFilter::default()),
+                voice.map_or_else(String::new, |voice| format!(
+                    " clear_voice={}",
+                    one(voice.get())
+                ))
+            ),
             Command::TransposePassage { range, by, parts } => {
                 let range = crate::palm_mutes::range_text(*range, &NoteFilter::default());
                 let by = match by {
@@ -2030,6 +2045,7 @@ impl Command {
             Command::FixBars { .. } => &crate::info::FIX_BARS,
             Command::MoveToVoice { .. } => &crate::info::MOVE_TO_VOICE,
             Command::SwapVoices { .. } => &crate::info::SWAP_VOICES,
+            Command::ClearVoices { .. } => &crate::info::CLEAR_VOICES,
             Command::SetBeatEffect { .. } => &SET_BEAT_EFFECT,
             Command::Batch { .. } => &BATCH,
             Command::Undo => &UNDO,
@@ -2341,6 +2357,7 @@ impl Command {
             | Command::FixBars { .. }
             | Command::MoveToVoice { .. }
             | Command::SwapVoices { .. }
+            | Command::ClearVoices { .. }
             | Command::SetBeatEffect { .. }
             | Command::SetDeadNote { .. }
             | Command::SetBeatTie { .. }
@@ -3070,9 +3087,9 @@ impl Command {
                 let found = crate::strings::refingering(song, *range, filter, area);
                 !found.moved().is_empty()
             }
-            Command::MoveToVoice { .. } | Command::SwapVoices { .. } => {
-                self.voice_problem(song).is_none()
-            }
+            Command::MoveToVoice { .. }
+            | Command::SwapVoices { .. }
+            | Command::ClearVoices { .. } => self.voice_problem(song).is_none(),
             Command::TransposePassage { range, by, .. } => {
                 by.is_valid() && !range.positions(song).is_empty()
             }
@@ -3512,6 +3529,7 @@ impl Command {
             Command::SwapVoices { range, from, to } => {
                 crate::voices::swap(song, *range, *from, *to)
             }
+            Command::ClearVoices { range, voice } => crate::voices::clear(song, *range, *voice),
             Command::TransposePassage { range, by, parts } => {
                 song.transpose_passage(&range.positions(song), *by, *parts)
             }

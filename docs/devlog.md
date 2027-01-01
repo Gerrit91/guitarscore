@@ -13870,3 +13870,11 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
 - Signs the player must read while playing are larger: beat texts and "Free time" 1.3, P.M. and
   let ring 1.2, sound names 1.2, bend and whammy amounts, PH and P.S. 1.15, H, P and sl. 1.1.
   Marks are kept apart by the font's own text widths, no longer by an estimate.
+- Voices are told apart only where one after the first has notes: rests left by deleted notes
+  gave the cursor its voice color. A second click on a voice with only rests goes to the first
+  of them, and Delete removes it.
+- A right click on a voice's button clears it or every voice (`clear_voices`; also in the score's
+  Voices menu and the command palette): the notes merge into voice 1 as with a move, in the
+  selected bars or the whole track, and rests disappear. Where a bar is in the way nothing
+  changes and the message names every such bar. A rest with a text or a chord is no rhythm of
+  its own any more when notes are moved: what is written at it stays.

@@ -68,6 +68,8 @@ pub const EDITS: &[&str] = &[
     "fix_bars track=T from=M to=M",
     "move_to_voice track=T from=M to=M strings=5,6|1,2|3 from_voice=1|2 to_voice=1|2|3",
     "swap_voices track=T from=M to=M from_voice=1|2 to_voice=2|1|4",
+    "clear_voices track=T from=M to=M clear_voice=2|3",
+    "clear_voices track=T from=M to=M",
     "move_to_string track=T from=M to=M strings=2,3,4 direction=higher|lower",
     "move_to_string track=T from=M to=M strings=5,6 direction=higher|lower keep=fret|pitch",
     "insert_measure measure=M",

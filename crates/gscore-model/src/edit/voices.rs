@@ -198,6 +198,14 @@ fn join(there: &mut GpBeat, own: GpBeat) -> Result<(), String> {
     if sound(there) != sound(&own) {
         return Err("has a beat with other effects there".to_owned());
     }
+    let notes = take_written(there, own)?;
+    there.notes.extend(notes);
+    Ok(())
+}
+
+/// Gives `there` what is written once at `own` (a text, a chord, a sound change), and returns
+/// the notes of `own`. The error says that both have one.
+fn take_written(there: &mut GpBeat, own: GpBeat) -> Result<Vec<GpNote>, String> {
     /// Takes `from` where `to` has nothing; whether both had something else.
     fn take<T: Default + PartialEq>(to: &mut T, from: T) -> bool {
         let none = T::default();
@@ -220,7 +228,38 @@ fn join(there: &mut GpBeat, own: GpBeat) -> Result<(), String> {
     if clash {
         return Err("has a beat with another text or chord there".to_owned());
     }
-    there.notes.extend(own.notes);
+    Ok(own.notes)
+}
+
+/// A rest with something written at it makes room for `own`: what is before `own` of it stays
+/// in `beats`, else `own` takes what is written.
+fn give_way(
+    rest: Placed,
+    own: &mut Placed,
+    signature: TimeSignature,
+    beats: &mut Vec<Placed>,
+) -> Result<(), String> {
+    if rest.from >= own.from {
+        return take_written(&mut own.beat, rest.beat).map(|_| ());
+    }
+    let no_room = || "has no room for rests between the notes there".to_owned();
+    let units = [&rest, &*own].map(|beat| NoteValue::from_gp(&beat.beat.duration).ok());
+    let units: Vec<NoteValue> = units
+        .into_iter()
+        .flatten()
+        .filter(|unit| unit.tuplet().is_some())
+        .collect();
+    let lengths = rests_between(rest.from, own.from, signature, &units).ok_or_else(no_room)?;
+    let length = lengths.first().ok_or_else(no_room)?.to_gp();
+    let lasts = Duration::from_gp(&length).and_then(|lasts| rest.from.checked_add(lasts));
+    beats.push(Placed {
+        from: rest.from,
+        to: lasts.map_err(|error| error.to_string())?,
+        beat: GpBeat {
+            duration: length,
+            ..rest.beat
+        },
+    });
     Ok(())
 }
 
@@ -249,14 +288,23 @@ pub(super) fn with_beats(
         .map(|own| own.from)
         .collect();
     let mut new = Vec::new();
-    for own in go {
+    for mut own in go {
         if own.beat.grace {
             beats.push(own);
             continue;
         }
-        let overlaps =
-            |other: &&mut Placed| !other.beat.grace && other.from < own.to && own.from < other.to;
-        let Some(there) = beats.iter_mut().find(overlaps) else {
+        let (from, to) = (own.from, own.to);
+        let overlaps = |other: &Placed| !other.beat.grace && other.from < to && from < other.to;
+        // A rest is no rhythm of its own, whatever is written at it.
+        while let Some(rest) = beats
+            .iter()
+            .position(|other| overlaps(other) && other.beat.status == BeatStatus::Rest)
+        {
+            let rest = beats.remove(rest);
+            new.push((rest.from, rest.to));
+            give_way(rest, &mut own, signature, &mut beats)?;
+        }
+        let Some(there) = beats.iter_mut().find(|other| overlaps(other)) else {
             new.push((own.from, own.to));
             beats.push(own);
             continue;
@@ -453,6 +501,157 @@ impl Song {
             }
             Ok(Change::batch(changes))
         })
+    }
+
+    /// Merges `voices` into the first voice in the bars from `at.measure` to `last` of one
+    /// staff: their notes go there as with [`Self::move_to_voice`], and the rests they leave
+    /// disappear. Where a bar is in the way nothing changes, and the error names every one.
+    pub fn clear_voices(
+        &mut self,
+        at: BeatPosition,
+        last: MeasureIndex,
+        voices: &[VoiceIndex],
+    ) -> Result<Change, ModelError> {
+        let first = VoiceIndex::new(0);
+        let last = last.min(MeasureIndex::new(self.measure_count().saturating_sub(1)));
+        self.keep_sync_points(|song| {
+            let mut changes = Vec::new();
+            for &voice in voices.iter().filter(|voice| **voice != first) {
+                let notes = song.notes_of_voice(at, last, voice);
+                let moved = if notes.is_empty() {
+                    Ok(None)
+                } else {
+                    song.move_to_voice(&notes, first).map(Some)
+                };
+                let done = moved.and_then(|change| {
+                    changes.extend(change);
+                    for measure in at.measure.get()..=last.get() {
+                        let bar = BeatPosition {
+                            measure: MeasureIndex::new(measure),
+                            ..at
+                        };
+                        changes.extend(song.drop_rests(bar, voice)?);
+                    }
+                    Ok(())
+                });
+                if let Err(error) = done {
+                    song.undo_all(&changes);
+                    return Err(song.bars_in_the_way(at, last, voices).unwrap_or(error));
+                }
+            }
+            if changes.is_empty() {
+                return Err(ModelError::Invalid("only voice 1 is used there".to_owned()));
+            }
+            Ok(Change::batch(changes))
+        })
+    }
+
+    /// The notes of `voice` in the bars from `at.measure` to `last`.
+    fn notes_of_voice(
+        &self,
+        at: BeatPosition,
+        last: MeasureIndex,
+        voice: VoiceIndex,
+    ) -> Vec<Place> {
+        let mut notes = Vec::new();
+        for measure in at.measure.get()..=last.get() {
+            let bar = BeatPosition {
+                measure: MeasureIndex::new(measure),
+                voice,
+                ..at
+            };
+            let beats = self.measure_at(bar).and_then(|bar| bar.voice(voice));
+            for beat in beats.iter().flat_map(|voice| voice.beats()) {
+                let place = BeatPosition {
+                    beat: beat.index(),
+                    ..bar
+                };
+                let strings = beat.notes().filter_map(|note| note.string().ok());
+                notes.extend(strings.map(|string| (place, string)));
+            }
+        }
+        notes
+    }
+
+    /// Takes the beats without notes of `voice` out of a bar. A sound or tempo change at one
+    /// goes to the first voice's beat at that time; `None` when the voice is unused there.
+    fn drop_rests(
+        &mut self,
+        bar: BeatPosition,
+        voice: VoiceIndex,
+    ) -> Result<Option<Change>, ModelError> {
+        let Some(stored) = self.bar_of(bar) else {
+            return Ok(None);
+        };
+        let left = placed(stored.voices.get(voice.get()))?;
+        if left.is_empty() || left.iter().any(|own| !own.beat.notes.is_empty()) {
+            return Ok(None);
+        }
+        let mut written = vec![(voice, Vec::new())];
+        let mut beats = placed(stored.voices.first())?;
+        let mut given = false;
+        for own in left {
+            let Some(change) = own.beat.effect.mix_table_change else {
+                continue;
+            };
+            let free = beats.iter_mut().find(|there| {
+                let effect = &there.beat.effect;
+                there.from == own.from
+                    && !there.beat.grace
+                    && effect
+                        .mix_table_change
+                        .as_ref()
+                        .is_none_or(|own| *own == change)
+            });
+            let Some(there) = free else {
+                return Err(ModelError::Invalid(format!(
+                    "{}: {voice} has a sound or tempo change at a rest, and voice 1 no beat for it",
+                    bar.measure
+                )));
+            };
+            there.beat.effect.mix_table_change = Some(change);
+            given = true;
+        }
+        if given {
+            let beats = beats.into_iter().map(|own| own.beat).collect();
+            written.push((VoiceIndex::new(0), beats));
+        }
+        self.write_voices(bar, written).map(Some)
+    }
+
+    /// Every bar whose notes in one of `voices` cannot go to the first voice: why the first
+    /// one cannot, and the numbers of the others.
+    fn bars_in_the_way(
+        &self,
+        at: BeatPosition,
+        last: MeasureIndex,
+        voices: &[VoiceIndex],
+    ) -> Option<ModelError> {
+        let first = VoiceIndex::new(0);
+        let mut found: Option<String> = None;
+        let mut others: Vec<String> = Vec::new();
+        for measure in at.measure.get()..=last.get() {
+            let bar = BeatPosition {
+                measure: MeasureIndex::new(measure),
+                ..at
+            };
+            let problem = voices.iter().find_map(|&voice| {
+                let notes = self.notes_of_voice(bar, bar.measure, voice);
+                let notes = Some(notes).filter(|notes| !notes.is_empty() && voice != first)?;
+                self.voice_move_problem(&notes, first)
+            });
+            match (problem, &found) {
+                (Some(ModelError::Invalid(why)), None) => found = Some(why),
+                (Some(_), Some(_)) => others.push(measure.saturating_add(1).to_string()),
+                _ => {}
+            }
+        }
+        let why = found?;
+        Some(ModelError::Invalid(match others.as_slice() {
+            [] => why,
+            [one] => format!("{why}, also in bar {one}"),
+            several => format!("{why}, also in bars {}", several.join(", ")),
+        }))
     }
 
     /// Why [`Self::move_to_voice`] would fail, if it would.
@@ -1017,5 +1216,102 @@ mod tests {
         let _ = song.swap_voices(at(1, 0, 0), middle, voice(1)).unwrap();
         assert!(shown(&song, 1, 1).starts_with("~1:5"));
         assert_eq!(shown(&song, 2, 0), "1:5/1");
+    }
+
+    fn clear(song: &mut Song, last: usize, voices: &[usize]) -> Result<Change, ModelError> {
+        let voices: Vec<VoiceIndex> = voices.iter().copied().map(voice).collect();
+        song.clear_voices(at(0, 0, 0), MeasureIndex::new(last), &voices)
+    }
+
+    #[test]
+    fn cleared_voices_merge_into_the_first_one_and_their_rests_disappear() {
+        let original = eighths_over_bass();
+        let mut song = original.clone();
+        let _ = song
+            .move_to_voice(&[(at(0, 0, 0), string(6))], voice(1))
+            .unwrap();
+        let _ = song
+            .move_to_voice(&[(at(0, 0, 2), string(6))], voice(2))
+            .unwrap();
+        let before = song.clone();
+        let change = clear(&mut song, 0, &[1]).unwrap();
+        assert_eq!(shown(&song, 0, 1), "");
+        assert_ne!(shown(&song, 0, 2), "", "only the voice asked for");
+        undone(&before, &mut song, &change);
+        let change = clear(&mut song, 0, &[1, 2, 3]).unwrap();
+        let notes = |song: &Song| {
+            let mut beats: Vec<Vec<String>> = Vec::new();
+            for beat in shown(song, 0, 0).split(' ') {
+                let mut notes: Vec<String> = beat.split(['+', '/']).map(str::to_owned).collect();
+                notes.sort();
+                beats.push(notes);
+            }
+            beats
+        };
+        assert_eq!(notes(&song), notes(&original));
+        assert_eq!((shown(&song, 0, 1), shown(&song, 0, 2)), Default::default());
+        undone(&before, &mut song, &change);
+        // Only rests are left of a voice: they go, and the first voice stays as it is.
+        let _ = clear(&mut song, 0, &[2]).unwrap();
+        let first = shown(&song, 0, 0);
+        let bass = (0..4).find(|beat| song.note_on(at(0, 1, *beat), string(6)).is_some());
+        let _ = song.clear_note(at(0, 1, bass.unwrap()), string(6)).unwrap();
+        assert!(shown(&song, 0, 1).starts_with('-'));
+        let _ = clear(&mut song, 0, &[1]).unwrap();
+        assert_eq!(
+            (shown(&song, 0, 0), shown(&song, 0, 1)),
+            (first, String::new())
+        );
+        assert!(clear(&mut song, 0, &[1, 2, 3]).is_err(), "nothing is left");
+    }
+
+    /// Where the first voice plays another rhythm nothing changes, in no bar; the error names
+    /// all of them.
+    #[test]
+    fn a_rhythm_in_the_way_keeps_every_bar() {
+        let mut song = testing::song(&[testing::GUITAR_6], 4).unwrap();
+        let fret = Fret::new(5).unwrap();
+        for measure in 0..4 {
+            let _ = song.set_note(at(measure, 0, 0), string(6), fret).unwrap();
+            let _ = song
+                .move_to_voice(&[(at(measure, 0, 0), string(6))], voice(1))
+                .unwrap();
+        }
+        let half = NoteValue::new(2, 0, None).unwrap();
+        for measure in [1, 3] {
+            let _ = song.set_note(at(measure, 0, 0), string(1), fret).unwrap();
+            let _ = song.set_duration(at(measure, 0, 0), half).unwrap();
+        }
+        let before = song.clone();
+        let error = clear(&mut song, 3, &[1, 2, 3]).unwrap_err().to_string();
+        assert!(error.contains("another rhythm"), "{error}");
+        assert!(error.ends_with("also in bar 4"), "{error}");
+        assert!(differences(&before, &song).is_empty());
+        let _ = clear(&mut song, 0, &[1]).unwrap();
+        assert!(shown(&song, 0, 0).starts_with("6:5/4"));
+    }
+
+    /// A rest with a text is no rhythm either: the text stays at its time.
+    #[test]
+    fn a_rest_with_a_text_makes_room() {
+        let mut song = testing::song(&[testing::GUITAR_6], 1).unwrap();
+        let fret = Fret::new(5).unwrap();
+        let _ = song.set_note(at(0, 0, 1), string(6), fret).unwrap();
+        let _ = song
+            .move_to_voice(&[(at(0, 0, 1), string(6))], voice(1))
+            .unwrap();
+        for _ in 0..8 {
+            if song.delete_beat(at(0, 0, 1)).is_err() {
+                break;
+            }
+        }
+        let whole = NoteValue::new(1, 0, None).unwrap();
+        let _ = song.set_duration(at(0, 0, 0), whole).unwrap();
+        let _ = song.set_beat_text(at(0, 0, 0), "Solo").unwrap();
+        let before = song.clone();
+        let change = clear(&mut song, 0, &[1]).unwrap();
+        assert_eq!(shown(&song, 0, 0), "-/4 6:5/4 -/2");
+        assert_eq!(song.beat(at(0, 0, 0)).unwrap().text(), "Solo");
+        undone(&before, &mut song, &change);
     }
 }
