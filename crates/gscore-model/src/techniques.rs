@@ -53,7 +53,8 @@ impl TrillSpeed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Trill {
     /// The other fret. In an edit, `None` means two frets above the note (a whole step).
-    /// Read from a note, it is always set.
+    /// Read from a note, `None` is a pitch below the open string, which no fret plays
+    /// ([`crate::TrackView::sounding_trill_pitch`] has it).
     pub fret: Option<u8>,
     /// How fast the two notes alternate.
     pub speed: TrillSpeed,

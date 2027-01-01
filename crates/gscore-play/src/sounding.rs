@@ -56,7 +56,7 @@ pub(super) struct Sounding {
     /// How fast the note is played as repeated picks, if it is tremolo picked.
     pub(super) tremolo: Option<TremoloSpeed>,
     /// The note's trill: the other key and fret, and how fast it alternates.
-    pub(super) trill: Option<(u8, u8, TrillSpeed)>,
+    pub(super) trill: Option<(u8, Option<u8>, TrillSpeed)>,
     /// The note's mordent or turn, and the notes of the key it moves to.
     pub(super) ornament: Option<Figure>,
     /// A pick slide along the string and its direction.

@@ -267,11 +267,7 @@ pub(crate) fn trills(notes: Vec<Sounding>) -> Vec<Sounding> {
                 start,
                 end,
                 key: if alternate { other_key } else { note.key },
-                fret: if alternate {
-                    Some(other_fret)
-                } else {
-                    note.fret
-                },
+                fret: if alternate { other_fret } else { note.fret },
                 // The first note is struck; the rest are hammered on and pulled off.
                 attack: if start == note.start {
                     note.attack
