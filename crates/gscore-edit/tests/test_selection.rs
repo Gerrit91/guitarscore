@@ -1730,3 +1730,286 @@ fn grace_beats_travel_with_their_main_beats_without_replacing_neighbors() {
         assert!(differences(&target, e.song()).is_empty());
     }
 }
+
+/// A song of two tracks and six bars with the note of fret `bar + 1` in every bar of track 1,
+/// and one higher by ten in track 2; sections A (bars 1-2), B (3) and C (4-6).
+fn carried() -> TabEditor {
+    let song = testing::song(&[GUITAR_6, GUITAR_6], 6).unwrap();
+    let mut e = TabEditor::new(song, TrackIndex::new(0));
+    for track in 0..2_u8 {
+        for bar in 0..6_u8 {
+            let position = BeatPosition {
+                track: TrackIndex::new(track.into()),
+                ..at(bar.into(), 0)
+            };
+            e.execute_command(Command::SetFret {
+                at: position,
+                string: StringNumber::new(1).unwrap(),
+                fret: gscore_model::Fret::new(track * 10 + bar + 1).unwrap(),
+            })
+            .unwrap();
+        }
+    }
+    for (measure, title) in [(0, "A"), (2, "B"), (3, "C")] {
+        e.execute_command(Command::SetSection {
+            measure: MeasureIndex::new(measure),
+            title: title.to_owned(),
+            color: gscore_model::Section::DEFAULT_COLOR,
+        })
+        .unwrap();
+    }
+    e
+}
+
+/// The fret in every bar of `track`.
+fn frets(e: &TabEditor, track: usize) -> Vec<u8> {
+    let bars = 0..e.song().measure_count();
+    let fret = |bar| {
+        let track = TrackIndex::new(track);
+        notes_at(
+            e,
+            BeatPosition {
+                track,
+                ..at(bar, 0)
+            },
+        )[0]
+        .1
+    };
+    bars.map(fret).collect()
+}
+
+fn titles(e: &TabEditor) -> Vec<(usize, String)> {
+    let bars = 0..e.song().measure_count();
+    let title = |bar| Some((bar, e.song().section(MeasureIndex::new(bar))?.title));
+    bars.filter_map(title).collect()
+}
+
+fn named(list: &[(usize, &str)]) -> Vec<(usize, String)> {
+    list.iter()
+        .map(|(bar, name)| (*bar, (*name).to_owned()))
+        .collect()
+}
+
+const BAR: fn(usize) -> MeasureIndex = MeasureIndex::new;
+
+#[test]
+fn bars_trade_places_in_one_track_or_in_all() {
+    let mut e = carried();
+    let before = e.song().clone();
+    let one = Some(TrackIndex::new(0));
+    e.swap_bars(BAR(0), 2, BAR(4), one).unwrap();
+    assert_eq!(frets(&e, 0), [5, 6, 3, 4, 1, 2]);
+    assert_eq!(
+        frets(&e, 1),
+        [11, 12, 13, 14, 15, 16],
+        "another track stays"
+    );
+    assert_eq!(titles(&e), named(&[(0, "A"), (2, "B"), (3, "C")]));
+    let there = Selection::Measures {
+        anchor: BAR(4),
+        focus: BAR(5),
+        track: one,
+    };
+    assert_eq!(e.selection(), Some(there));
+    assert_eq!(e.cursor().measure, BAR(4));
+    plain(&mut e, ActionId::Undo);
+    assert!(differences(&before, e.song()).is_empty());
+
+    // In every track the whole bars go, to the left as well.
+    e.swap_bars(BAR(4), 2, BAR(0), None).unwrap();
+    assert_eq!(frets(&e, 0), [5, 6, 3, 4, 1, 2]);
+    assert_eq!(frets(&e, 1), [15, 16, 13, 14, 11, 12]);
+    assert_eq!(titles(&e), named(&[(2, "B"), (3, "C"), (4, "A")]));
+    plain(&mut e, ActionId::Undo);
+    assert!(differences(&before, e.song()).is_empty());
+    // Not with some of themselves, nor past the song's end.
+    assert!(e.swap_bars(BAR(0), 2, BAR(1), one).is_err());
+    assert!(e.swap_bars(BAR(0), 2, BAR(5), one).is_err());
+    assert!(differences(&before, e.song()).is_empty());
+}
+
+#[test]
+fn a_copy_goes_over_the_bars_there() {
+    let mut e = carried();
+    let before = e.song().clone();
+    let one = Some(TrackIndex::new(1));
+    e.copy_bars_over(BAR(0), 2, BAR(3), one).unwrap();
+    assert_eq!(frets(&e, 0), [1, 2, 3, 4, 5, 6]);
+    assert_eq!(frets(&e, 1), [11, 12, 13, 11, 12, 16]);
+    assert_eq!(e.clipboard_bars(), None, "the clipboard is not touched");
+    plain(&mut e, ActionId::Undo);
+    // Over some of themselves, as they were.
+    e.copy_bars_over(BAR(0), 3, BAR(1), one).unwrap();
+    assert_eq!(frets(&e, 1), [11, 11, 12, 13, 15, 16]);
+    plain(&mut e, ActionId::Undo);
+    e.copy_bars_over(BAR(0), 1, BAR(5), None).unwrap();
+    assert_eq!(frets(&e, 0), [1, 2, 3, 4, 5, 1]);
+    assert_eq!(frets(&e, 1), [11, 12, 13, 14, 15, 11]);
+    plain(&mut e, ActionId::Undo);
+    assert!(differences(&before, e.song()).is_empty());
+}
+
+/// One track's bars cannot take a time signature along: it is every track's.
+#[test]
+fn bars_of_other_lengths_trade_places_only_in_every_track() {
+    let mut e = carried();
+    e.execute_command(Command::SetTimeSignatureHere {
+        measure: BAR(4),
+        numerator: 3,
+        denominator: 4,
+    })
+    .unwrap();
+    let one = Some(TrackIndex::new(0));
+    assert!(e.swap_bars(BAR(0), 1, BAR(4), one).is_err());
+    assert!(e.copy_bars_over(BAR(0), 1, BAR(4), one).is_err());
+    e.swap_bars(BAR(0), 1, BAR(4), None).unwrap();
+    let beats = |e: &TabEditor, bar| {
+        let staff = e.song().track(TrackIndex::new(0)).unwrap();
+        let signature = staff.measure(BAR(bar)).unwrap().time_signature().unwrap();
+        signature.numerator()
+    };
+    assert_eq!((beats(&e, 0), beats(&e, 4)), (3, 4));
+}
+
+/// A section becomes a copy of another: with its length, name, repeats and tempo; what comes
+/// after it is as before.
+#[test]
+fn a_section_becomes_a_copy_of_another() {
+    let mut e = carried();
+    for command in [
+        Command::SetRepeat {
+            measure: BAR(1),
+            repeat: gscore_model::Repeat {
+                start: false,
+                end_repeats: Some(1),
+                endings: 0,
+            },
+        },
+        Command::SetMeasureTempo {
+            measure: BAR(0),
+            tempo: 90,
+        },
+        Command::SetMeasureTempo {
+            measure: BAR(2),
+            tempo: 150,
+        },
+    ] {
+        e.execute_command(command).unwrap();
+    }
+    let before = e.song().clone();
+    // A longer one over a shorter one.
+    e.copy_sections_over(BAR(0), BAR(1), BAR(2)).unwrap();
+    assert_eq!(frets(&e, 0), [1, 2, 1, 2, 4, 5, 6]);
+    assert_eq!(frets(&e, 1), [11, 12, 11, 12, 14, 15, 16]);
+    assert_eq!(titles(&e), named(&[(0, "A"), (2, "A"), (4, "C")]));
+    assert_eq!(e.song().repeat(BAR(3)), before.repeat(BAR(1)));
+    let tempos: Vec<u32> = (0..7).map(|bar| e.song().tempo_at(BAR(bar))).collect();
+    assert_eq!(tempos, [90, 90, 90, 90, 150, 150, 150]);
+    plain(&mut e, ActionId::Undo);
+    assert!(differences(&before, e.song()).is_empty());
+    // A shorter one over a longer one, and two together over the last.
+    e.copy_sections_over(BAR(2), BAR(2), BAR(3)).unwrap();
+    assert_eq!(frets(&e, 0), [1, 2, 3, 3]);
+    plain(&mut e, ActionId::Undo);
+    e.copy_sections_over(BAR(0), BAR(2), BAR(3)).unwrap();
+    assert_eq!(frets(&e, 0), [1, 2, 3, 1, 2, 3]);
+    plain(&mut e, ActionId::Undo);
+    assert!(e.copy_sections_over(BAR(0), BAR(2), BAR(2)).is_err());
+    assert!(differences(&before, e.song()).is_empty());
+}
+
+/// A copy put in between: the song gets longer, what follows is as before.
+#[test]
+fn a_copy_goes_in_between_two_bars() {
+    let mut e = carried();
+    e.execute_command(Command::SetMeasureTempo {
+        measure: BAR(0),
+        tempo: 90,
+    })
+    .unwrap();
+    e.execute_command(Command::SetMeasureTempo {
+        measure: BAR(2),
+        tempo: 150,
+    })
+    .unwrap();
+    let before = e.song().clone();
+    let tempos = |e: &TabEditor| -> Vec<u32> {
+        let bars = 0..e.song().measure_count();
+        bars.map(|bar| e.song().tempo_at(BAR(bar))).collect()
+    };
+    e.insert_bars(BAR(0), 2, BAR(3), None).unwrap();
+    assert_eq!(frets(&e, 0), [1, 2, 3, 1, 2, 4, 5, 6]);
+    assert_eq!(frets(&e, 1), [11, 12, 13, 11, 12, 14, 15, 16]);
+    assert_eq!(tempos(&e), [90, 90, 150, 90, 90, 150, 150, 150]);
+    assert_eq!(titles(&e), named(&[(0, "A"), (2, "B"), (3, "A"), (5, "C")]));
+    assert_eq!(e.clipboard_bars(), None);
+    plain(&mut e, ActionId::Undo);
+    assert!(differences(&before, e.song()).is_empty());
+
+    // One track's bars: rests in the other, tempo and sections stay. Right after themselves
+    // and at the song's end too.
+    let one = Some(TrackIndex::new(1));
+    for at in [2, 6] {
+        e.insert_bars(BAR(0), 2, BAR(at), one).unwrap();
+        let mut expected = vec![11, 12, 13, 14, 15, 16];
+        expected.splice(at..at, [11, 12]);
+        assert_eq!(frets(&e, 1), expected);
+        for bar in [at, at + 1] {
+            assert!(notes_at(&e, self::at(bar, 0)).is_empty());
+        }
+        assert_eq!(titles(&e).len(), 3, "no section is added");
+        assert_eq!(e.selection().unwrap().first_measure(), BAR(at));
+        assert_eq!(tempos(&e)[7], 150);
+        plain(&mut e, ActionId::Undo);
+        assert!(differences(&before, e.song()).is_empty());
+    }
+}
+
+/// New bars take the length of those copied; the ones after them keep theirs.
+#[test]
+fn an_inserted_copy_keeps_its_time_signature() {
+    for track in [None, Some(TrackIndex::new(0))] {
+        let mut e = carried();
+        e.execute_command(Command::SetTimeSignatureHere {
+            measure: BAR(4),
+            numerator: 3,
+            denominator: 4,
+        })
+        .unwrap();
+        let beats = |e: &TabEditor| -> Vec<u8> {
+            let track = e.song().track(TrackIndex::new(0)).unwrap();
+            let signature = |bar| track.measure(BAR(bar)).unwrap().time_signature().unwrap();
+            let bars = 0..e.song().measure_count();
+            bars.map(|bar| signature(bar).numerator()).collect()
+        };
+        let before = beats(&e);
+        for (from, at) in [(4, 1), (0, 5)] {
+            e.insert_bars(BAR(from), 1, BAR(at), track).unwrap();
+            let mut expected = before.clone();
+            expected.insert(at, before[from]);
+            assert_eq!(beats(&e), expected, "bar {from} before {at}, {track:?}");
+            plain(&mut e, ActionId::Undo);
+        }
+    }
+}
+
+#[test]
+fn a_copied_section_goes_in_between_with_its_repeat() {
+    let mut e = carried();
+    e.execute_command(Command::SetRepeat {
+        measure: BAR(1),
+        repeat: gscore_model::Repeat {
+            start: false,
+            end_repeats: Some(1),
+            endings: 0,
+        },
+    })
+    .unwrap();
+    let before = e.song().clone();
+    e.insert_sections(BAR(0), BAR(1), BAR(3)).unwrap();
+    assert_eq!(frets(&e, 0), [1, 2, 3, 1, 2, 4, 5, 6]);
+    assert_eq!(titles(&e), named(&[(0, "A"), (2, "B"), (3, "A"), (5, "C")]));
+    assert_eq!(e.song().repeat(BAR(4)), before.repeat(BAR(1)));
+    plain(&mut e, ActionId::Undo);
+    assert!(differences(&before, e.song()).is_empty());
+}

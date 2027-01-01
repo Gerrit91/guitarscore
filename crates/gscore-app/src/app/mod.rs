@@ -9,6 +9,7 @@ mod about;
 mod alert;
 mod amp_knobs;
 mod autosave;
+mod bar_drag;
 mod bar_lengths;
 mod bar_preview;
 mod bars;

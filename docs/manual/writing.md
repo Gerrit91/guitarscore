@@ -91,6 +91,16 @@ Dragging does not select beats here: use `Shift` + arrows, or turn step entry of
 | The track | Triple-click |
 | Single notes anywhere | `Ctrl`+click each: a cursor for every one |
 
+Selected bars can be dragged onto others. If only one track's bars are selected, only that
+track changes.
+
+| Drop them | Result |
+|---|---|
+| Just so | They swap places with the bars there |
+| With `Ctrl` | A copy replaces the bars there |
+| With `Ctrl+Shift` | A copy goes in between; the song gets longer |
+| After `Escape` | Nothing changes |
+
 With several cursors, frets, effects, lengths and copying apply to all of them. `Escape` goes
 back to one.
 

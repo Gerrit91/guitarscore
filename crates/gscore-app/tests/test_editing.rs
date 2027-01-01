@@ -4153,3 +4153,110 @@ fn the_fermata_window_offers_one_and_takes_it_off_again() {
         assert_eq!(there, expected);
     }
 }
+
+/// The selected bars are carried to others: they trade places, with Ctrl a copy goes there,
+/// and Escape puts them back.
+#[test]
+fn the_selected_bars_are_dragged_onto_others() {
+    use gscore_edit::Selection;
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let track = TrackIndex::new(0);
+    let bars = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<String> {
+        let song = harness.state().document().unwrap().song();
+        let staff = song.track(track).unwrap();
+        let bar = |bar| {
+            let bar = staff.measure(MeasureIndex::new(bar)).unwrap();
+            let beats = bar.voices().next().unwrap().beats();
+            let frets = beats.map(|beat| {
+                let notes: Vec<u8> = beat.notes().map(|n| n.string().unwrap().get()).collect();
+                format!("{:?}{notes:?}", beat.duration())
+            });
+            frets.collect::<Vec<_>>().join(" ")
+        };
+        (0..song.measure_count()).map(bar).collect()
+    };
+    let select = |harness: &mut Harness<'static, GuitarScoreApp>, bar: usize| {
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor.set_selection(Some(Selection::Measures {
+            anchor: MeasureIndex::new(bar),
+            focus: MeasureIndex::new(bar),
+            track: Some(track),
+        }));
+        harness.run();
+    };
+    let page = harness.get_by_label("Score page").rect();
+    let at = |dx: f32| egui::pos2(page.left() + dx, page.top() + 300.0);
+    let bar_at = |harness: &mut Harness<'static, GuitarScoreApp>, dx: f32| {
+        click_page(harness, at(dx), Modifiers::NONE);
+        let cursor = harness.state().document().unwrap().editor().cursor();
+        cursor.measure.get()
+    };
+    let (from, to) = (at(110.0), at(210.0));
+    let (first, second) = (bar_at(&mut harness, 110.0), bar_at(&mut harness, 210.0));
+    assert_eq!((first, second), (0, 1));
+    let before = bars(&harness);
+
+    // Given up with Escape.
+    select(&mut harness, first);
+    harness.hover_at(from);
+    harness.run();
+    assert_eq!(
+        harness.output().platform_output.cursor_icon,
+        egui::CursorIcon::Grab
+    );
+    harness.drag_at(from);
+    harness.step();
+    harness.hover_at(to);
+    harness.run();
+    harness.snapshot("bars_carried_in_the_score");
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.drop_at(to);
+    harness.run();
+    assert_eq!(bars(&harness), before);
+
+    select(&mut harness, first);
+    drag_page(&mut harness, from, to, Modifiers::NONE);
+    let mut swapped = before.clone();
+    swapped.swap(first, second);
+    assert_eq!(bars(&harness), swapped);
+    let there = harness.state().selection().unwrap();
+    assert_eq!((there.start(), there.end()), (second, second));
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert_eq!(bars(&harness), before);
+
+    select(&mut harness, first);
+    drag_page(&mut harness, from, to, Modifiers::COMMAND);
+    let mut copied = before.clone();
+    copied[second] = before[first].clone();
+    assert_eq!(bars(&harness), copied);
+    let editor = harness.state().document().unwrap().editor();
+    assert!(!editor.has_several_cursors(), "no cursor was added");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+
+    // With Shift too the copy goes in between: before the bar at its left half.
+    select(&mut harness, first);
+    let both = Modifiers::COMMAND | Modifiers::SHIFT;
+    drag_page(&mut harness, from, at(165.0), both);
+    let mut inserted = before.clone();
+    inserted.insert(second, before[first].clone());
+    assert_eq!(bars(&harness), inserted);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    select(&mut harness, first);
+    harness.event(Event::ModifiersChanged(both));
+    harness.hover_at(from);
+    harness.run();
+    harness.drag_at(from);
+    harness.step();
+    harness.hover_at(at(250.0));
+    harness.run();
+    harness.snapshot("bars_put_in_between_in_the_score");
+    harness.drop_at(at(250.0));
+    harness.run();
+    let mut inserted = before.clone();
+    inserted.insert(second + 1, before[first].clone());
+    assert_eq!(bars(&harness), inserted);
+}

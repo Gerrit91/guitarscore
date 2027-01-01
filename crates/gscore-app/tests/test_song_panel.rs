@@ -1511,3 +1511,107 @@ fn crowded_bars_have_a_sign_in_the_song_tab() {
     let manager = harness.query_by_label_contains("Close Views and layouts");
     assert!(manager.is_some(), "the layout manager is open");
 }
+
+/// [`drag_in_grid`] with Ctrl held.
+fn copy_by_drag(harness: &mut Harness<'static, GuitarScoreApp>, from: egui::Pos2, to: egui::Pos2) {
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+    drag_in_grid(harness, from, to);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.run();
+}
+
+#[test]
+fn with_ctrl_dragged_bars_and_sections_are_copied() {
+    let mut harness = song_with_sections(false);
+    let bars = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<Vec<(u8, u8)>> {
+        let count = harness.state().document().unwrap().song().measure_count();
+        (0..count).map(|bar| notes_in(harness, 0, bar)).collect()
+    };
+    let before = bars(&harness);
+    let undo = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        harness.run();
+    };
+    // Bars 2-3 over bars 6-7; the song stays as long as it is.
+    let (two, three) = (track_row(&harness, 2), track_row(&harness, 3));
+    drag_in_grid(&mut harness, two, three);
+    let seven = track_row(&harness, 7);
+    copy_by_drag(&mut harness, three, seven);
+    let mut copied = before.clone();
+    copied[5..7].clone_from_slice(&before[1..3]);
+    assert_eq!(bars(&harness), copied);
+    undo(&mut harness);
+    assert_eq!(bars(&harness), before);
+
+    // The Verse (bars 3-5) onto the Chorus (6-9), by its name and by its row.
+    let mut copied = before[..5].to_vec();
+    copied.extend_from_slice(&before[2..5]);
+    let (from, to) = (section_band(&harness, 3), section_band(&harness, 6));
+    copy_by_drag(&mut harness, from, to);
+    assert_eq!(bars(&harness), copied);
+    undo(&mut harness);
+    assert_eq!(bars(&harness), before);
+    harness.get_by_label("Song tab").click();
+    harness.run();
+    let (from, to) = (
+        section_row(&harness, "Verse"),
+        section_row(&harness, "Chorus"),
+    );
+    copy_by_drag(&mut harness, from, to);
+    assert_eq!(bars(&harness), copied);
+}
+
+#[test]
+fn with_ctrl_and_shift_a_copy_goes_in_between() {
+    let mut harness = song_with_sections(false);
+    let bars = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<Vec<(u8, u8)>> {
+        let count = harness.state().document().unwrap().song().measure_count();
+        (0..count).map(|bar| notes_in(harness, 0, bar)).collect()
+    };
+    let drag = |harness: &mut Harness<'static, GuitarScoreApp>, from, to| {
+        let both = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+        harness.event(egui::Event::ModifiersChanged(both));
+        drag_in_grid(harness, from, to);
+        harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        harness.run();
+    };
+    let before = bars(&harness);
+    let with = |range: std::ops::Range<usize>, at: usize| {
+        let mut bars = before.clone();
+        bars.splice(at..at, before[range].to_vec());
+        bars
+    };
+    let undo = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        harness.run();
+        assert_eq!(bars(harness), before);
+    };
+    // Bars 2-3 before bar 7, dropped on its left half.
+    let (two, three) = (track_row(&harness, 2), track_row(&harness, 3));
+    drag_in_grid(&mut harness, two, three);
+    let seven = track_row(&harness, 7) - egui::vec2(6.0, 0.0);
+    drag(&mut harness, three, seven);
+    assert_eq!(bars(&harness), with(1..3, 6));
+    undo(&mut harness);
+
+    // The Verse (bars 3-5) near the Chorus's end: after it, whole sections stay whole.
+    let (from, to) = (section_band(&harness, 3), section_band(&harness, 8));
+    drag(&mut harness, from, to);
+    assert_eq!(bars(&harness), with(2..5, 9));
+    undo(&mut harness);
+    harness.get_by_label("Song tab").click();
+    harness.run();
+    let (from, to) = (
+        section_row(&harness, "Chorus"),
+        section_row(&harness, "Verse"),
+    );
+    drag(&mut harness, from, to - egui::vec2(0.0, 6.0));
+    assert_eq!(bars(&harness), with(5..9, 2));
+    undo(&mut harness);
+    let (from, to) = (
+        section_row(&harness, "Verse"),
+        section_row(&harness, "Chorus"),
+    );
+    drag(&mut harness, from, to + egui::vec2(0.0, 6.0));
+    assert_eq!(bars(&harness), with(2..5, 9));
+}

@@ -12,6 +12,7 @@ use gscore_model::{
 use gscore_play::PlayState;
 
 use super::GuitarScoreApp;
+use super::bar_drag::{BarDrag, How};
 use super::edit_palette::PaletteSnapshot;
 use super::edit_staff::Dialog;
 use super::page_menu::{self, MenuChoice};
@@ -562,6 +563,7 @@ impl GuitarScoreApp {
         let (mut write_note, mut again) = (false, false);
         let mut note_click = None;
         let mut fret_dragged = None;
+        let mut bars_dropped = None;
         let mut held_written = None;
         let mut jumped = false;
         let mut drag_to: Option<Cursor> = None;
@@ -770,6 +772,7 @@ impl GuitarScoreApp {
                 // The selection: one solid band per system line it touches.
                 // Where its ends can be dragged, on the screen.
                 let mut edges: Vec<SelectionEdge> = Vec::new();
+                let mut selected: Vec<Rect> = Vec::new();
                 if let Some(selection) = shown_selection {
                     let staves =
                         staff_selection_bands(&layout, document.shown_song(), selection, voices);
@@ -793,6 +796,7 @@ impl GuitarScoreApp {
                             Vec2::new(band.width, band.height) * scale,
                         );
                         notes_area = Some(notes_area.map_or(rect, |area| area.union(rect)));
+                        selected.push(rect);
                         // A loop in the practice view is lighter, so the playing beat shows
                         // inside it.
                         let alpha = if practice_loop {
@@ -1277,6 +1281,121 @@ impl GuitarScoreApp {
                     document.editor_mut().set_cursor(focus);
                     tab.selection = measure_selection(selection);
                 }
+                // The selected bars are carried: dropped on others they trade places with them,
+                // with Ctrl a copy goes there, with Ctrl and Shift in between.
+                let carries = !practice
+                    && !design_mode
+                    && !writes
+                    && matches!(shown_selection, Some(Selection::Measures { .. }))
+                    && !ui.input(|input| {
+                        let held = input.modifiers;
+                        held.alt || (held.shift && !held.command)
+                    });
+                let on_selected = |pos: egui::Pos2| selected.iter().any(|rect| rect.contains(pos));
+                let how = How::now(ui.ctx());
+                let copy = how != How::Swap;
+                if carries
+                    && tab.drag_edge.is_none()
+                    && response.drag_started()
+                    && let Some(press) = ui.input(|input| input.pointer.press_origin())
+                    && on_selected(press)
+                    && let Some((_, hit)) = layout.hit(to_layout(press))
+                {
+                    let from_corner = (press - origin) / scale;
+                    tab.bar_drag = shown_selection.and_then(|selection| {
+                        BarDrag::new(selection, hit.measure.get(), from_corner)
+                    });
+                } else if carries
+                    && !response.dragged()
+                    && tab.drag_edge.is_none()
+                    && !(plain && hovered.is_some())
+                    && response.hover_pos().is_some_and(on_selected)
+                {
+                    ui.set_cursor_icon(egui::CursorIcon::Grab);
+                }
+                if let Some(drag) = &mut tab.bar_drag {
+                    let pointer = response.interact_pointer_pos();
+                    if let Some(pointer) = pointer.filter(|_| response.dragged()) {
+                        let over = layout.hit(to_layout(pointer));
+                        let over = over.map(|(_, hit)| hit.measure.get());
+                        let bars = document.song().measure_count();
+                        let on_page = |bars: Selection| -> Vec<Rect> {
+                            staff_selection_bands(&layout, document.shown_song(), bars, false)
+                                .into_iter()
+                                .flatten()
+                                .map(|band| {
+                                    let band = arrangement.rect(band);
+                                    Rect::from_min_size(
+                                        origin + Vec2::new(band.origin.x, band.origin.y) * scale,
+                                        Vec2::new(band.width, band.height) * scale,
+                                    )
+                                })
+                                .collect()
+                        };
+                        // In between: beside the bar under the pointer, at its nearer end. New
+                        // bars go into every track, so the line is drawn in all that are shown.
+                        let bar = |bar: usize| {
+                            on_page(Selection::Measures {
+                                anchor: MeasureIndex::new(bar),
+                                focus: MeasureIndex::new(bar),
+                                track: None,
+                            })
+                        };
+                        let beside = over.filter(|_| how == How::Insert).map(|over| {
+                            let rects = bar(over);
+                            let middle = rects.first().map_or(pointer.x, |rect| rect.center().x);
+                            // Bars drawn as one rest have one place.
+                            let mut next = over.saturating_add(1);
+                            while next < bars && bar(next) == rects {
+                                next = next.saturating_add(1);
+                            }
+                            let right = pointer.x > middle;
+                            (if right { next } else { over }, rects, right)
+                        });
+                        let gap = beside.as_ref().map(|(gap, ..)| *gap);
+                        drag.aim(over, gap, bars, how);
+                        ui.set_cursor_icon(super::bar_drag::cursor_icon(copy));
+                        super::bar_drag::scroll_at_edge(ui, ui.clip_rect(), pointer);
+                        let target = drag.target().map(on_page).unwrap_or_default();
+                        let paper = canvas::color(theme.paper);
+                        let colors = (paper, selection_ink);
+                        super::bar_drag::paint_places(&painter, &selected, &target, colors, copy);
+                        // The bars themselves hang on the pointer, half transparent.
+                        let by = drag.offset(origin, scale, pointer);
+                        for rect in &selected {
+                            let hang = rect.translate(by);
+                            let shown = hang.intersect(ui.clip_rect());
+                            if !shown.is_positive() {
+                                continue;
+                            }
+                            let mut carried = painter.with_clip_rect(shown);
+                            carried.rect_filled(hang, 2.0, paper.gamma_multiply(0.85));
+                            carried.rect_filled(hang, 2.0, selection_ink.gamma_multiply(0.2));
+                            carried.set_opacity(0.8);
+                            canvas::paint(
+                                &carried,
+                                origin + by,
+                                &layout,
+                                &arrangement,
+                                theme,
+                                zoom,
+                                shown,
+                                canvas::Surface::Screen,
+                                music,
+                            );
+                            let edge = egui::Stroke::new(1.5, selection_ink);
+                            carried.rect_stroke(hang, 2.0, edge, egui::StrokeKind::Inside);
+                        }
+                        if let Some((_, rects, right)) = &beside {
+                            super::bar_drag::paint_gap(&painter, rects, *right, selection_ink);
+                        }
+                    } else {
+                        if super::grid::carry::let_go(&response) {
+                            bars_dropped = drag.dropped();
+                        }
+                        tab.bar_drag = None;
+                    }
+                }
                 // Step entry: a press writes a note, also when the pointer moves before it is
                 // let go. Up or down from a string changes the fret; nothing is selected.
                 if writes
@@ -1355,6 +1474,7 @@ impl GuitarScoreApp {
                 if !designing
                     && !practice
                     && tab.drag_edge.is_none()
+                    && tab.bar_drag.is_none()
                     && tab.held_note.is_none()
                     && tab.fret_drag.is_none()
                     && response.drag_started()
@@ -1584,6 +1704,9 @@ impl GuitarScoreApp {
         }
         if let Some(spot) = note_click {
             self.click_note(spot, None, ui.ctx());
+        }
+        if let Some(drop) = bars_dropped {
+            self.drop_bars(drop);
         }
         let dragged = fret_dragged.map(|(cursor, fret)| {
             let spot = super::voices::Spot { cursor, step: None };

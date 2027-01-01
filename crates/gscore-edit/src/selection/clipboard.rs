@@ -246,7 +246,7 @@ impl TabEditor {
 
     /// The bars of the section that starts at `start`: to the bar before the next section,
     /// or the song's last bar. `None` if no section starts there.
-    fn section_span(&self, start: MeasureIndex) -> Option<(usize, usize)> {
+    pub(super) fn section_span(&self, start: MeasureIndex) -> Option<(usize, usize)> {
         let song = self.song();
         let count = song.measure_count();
         if start.get() >= count || song.section(start).is_none() {
@@ -261,7 +261,7 @@ impl TabEditor {
     /// Swaps two runs of bars that do not overlap, `(a_start, a_end)` and
     /// `(b_start, b_end)`, in every track, as one undo step; the bars of `a` are selected
     /// where they went, and the cursor goes to their first bar.
-    fn swap_spans(
+    pub(super) fn swap_spans(
         &mut self,
         (a_start, a_end): (usize, usize),
         (b_start, b_end): (usize, usize),
@@ -601,6 +601,7 @@ impl TabEditor {
                     on_source,
                     (&staves, &automation, &pedals),
                     track,
+                    PasteOptions::default(),
                 )?;
                 let mut cursor = Cursor {
                     measure: first,
@@ -669,7 +670,14 @@ impl TabEditor {
                         bar = Some(at.measure);
                         let (staves, track) = self.to_paste_track(staves.clone());
                         let clip = (&staves[..], automation, pedals);
-                        run = bars_at(&song, at.measure, false, clip, track)?;
+                        run = bars_at(
+                            &song,
+                            at.measure,
+                            false,
+                            clip,
+                            track,
+                            PasteOptions::default(),
+                        )?;
                     }
                 }
                 Clip::Empty | Clip::Pieces { .. } => return Err(EditError::NothingToPaste),
@@ -772,7 +780,7 @@ impl TabEditor {
     }
 
     /// Reads `selection` from the song.
-    fn clipboard_from(&self, selection: Selection) -> Result<Clip, EditError> {
+    pub(super) fn clipboard_from(&self, selection: Selection) -> Result<Clip, EditError> {
         let song = self.song();
         match selection {
             Selection::Beats {
@@ -1053,12 +1061,13 @@ fn beats_at(
 
 /// The commands that put copied bars at bar `first`: over the bars there, or before them
 /// when `insert`. `track` is the one track they go into, if it is one.
-fn bars_at(
+pub(super) fn bars_at(
     song: &Song,
     first: MeasureIndex,
     insert: bool,
     (staves, automation, pedals): (&[StaffClip], &Automation, &Pedals),
     track: Option<TrackIndex>,
+    options: PasteOptions,
 ) -> Result<Vec<Command>, EditError> {
     let count = staves.first().map_or(0, |(_, _, measures)| measures.len());
     // Bars go in before the paste when it duplicates them after the selection
@@ -1079,12 +1088,7 @@ fn bars_at(
         let _ = insert.apply(&mut target).map_err(EditError::Model)?;
         commands.push(insert);
     }
-    commands.extend(paste_measures(
-        &target,
-        first,
-        staves,
-        PasteOptions::default(),
-    )?);
+    commands.extend(paste_measures(&target, first, staves, options)?);
     let place = Place {
         start: first.get(),
         count,

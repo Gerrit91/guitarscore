@@ -15,10 +15,13 @@ use crate::state::MeasureSelection;
 
 use super::super::page::SELECTION_ALPHA;
 use super::MasterWave;
+use gscore_model::TrackIndex;
+
 use super::carry::{self, Carry, Drop, SectionClick};
 use super::lane::{LaneKind, LaneOwner, Lanes, row_menu};
 use super::rows::{TrackRow, color32};
 use super::{CELL_PADDING, GridAction, GridView, MEASURE_WIDTH, ROW_HEIGHT, RULER_HEIGHT, mixer};
+use crate::app::bar_drag::{BarDrop, How, copies, cursor_icon};
 
 /// The width of the lines between the grid's tiles.
 const GRID_LINE_WIDTH: f32 = 1.0;
@@ -351,7 +354,8 @@ fn sections(
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         response.clone().on_hover_text(
             "Click to go to the section\nDouble-click to select it (every track), triple-click \
-             for the whole song\nDrag it onto another section to swap their bars",
+             for the whole song\nDrag it onto another section to swap their bars, with Ctrl to \
+             copy it there, with Ctrl+Shift to insert a copy",
         );
     }
     // The drag may start only after the pointer has left the section's name, so the
@@ -387,13 +391,30 @@ fn sections(
     if response.dragged() {
         carried.drop = Drop::Swap(target);
         carried.store(ui.ctx());
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        ui.ctx().set_cursor_icon(cursor_icon(copies(ui.ctx())));
     } else {
+        let gap = carried.gap_before(ui, grid, view, left);
         if carry::let_go(response)
+            && let Some(at) = gap
+        {
+            actions.push(GridAction::InsertSections {
+                first: carried.start,
+                last: carried.end(),
+                at,
+            });
+        } else if carry::let_go(response)
             && let Some((to, _)) = target
         {
             let from = carried.start;
-            actions.push(GridAction::SwapSections { from, to });
+            actions.push(if copies(ui.ctx()) {
+                GridAction::CopySections {
+                    first: from,
+                    last: carried.end(),
+                    to,
+                }
+            } else {
+                GridAction::SwapSections { from, to }
+            });
         }
         Carry::clear(ui.ctx());
     }
@@ -627,7 +648,7 @@ pub(super) fn matrix(
         );
         response.clone().on_hover_text(text);
     }
-    handle_matrix_clicks(ui, &response, rect, view, cell, rows.len(), actions);
+    handle_matrix_clicks(ui, &response, rect, grid, view, cell, rows.len(), actions);
     menu.show(ui, &response, rect, rows, lanes, view, actions);
     for lane in &lanes.open {
         let strip = Rect::from_min_size(
@@ -782,6 +803,7 @@ fn drag_selected_bars(
     ui: &egui::Ui,
     response: &Response,
     rect: Rect,
+    grid: &GridData,
     view: GridView,
     track_count: usize,
     at: Option<usize>,
@@ -819,9 +841,11 @@ fn drag_selected_bars(
     let Some((mut carry, grab, to)) = moved else {
         if !response.dragged() && response.hover_pos().is_some_and(on_selection) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-            response
-                .clone()
-                .on_hover_text("Drag the selected bars to move them (in every track)");
+            response.clone().on_hover_text(
+                "Drag the selected bars to move them (in every track)\nWith Ctrl, a copy of \
+                     what is selected goes over the bars there\nWith Ctrl+Shift, it goes \
+                     in between",
+            );
         }
         return false;
     };
@@ -838,14 +862,23 @@ fn drag_selected_bars(
             carry.drop = Drop::Move { grab, to };
             carry.store(ui.ctx());
         }
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        ui.ctx().set_cursor_icon(cursor_icon(copies(ui.ctx())));
         return true;
     }
-    if carry::let_go(response) && to != carry.start {
-        actions.push(GridAction::MoveBars {
-            from: carry.start,
-            count: carry.count,
-            to,
+    let gap = carry.gap_before(ui, grid, view, rect.left());
+    if carry::let_go(response) && (to != carry.start || gap.is_some()) {
+        let (from, count) = (carry.start, carry.count);
+        actions.push(if copies(ui.ctx()) {
+            let track = view.shown_selection().and_then(|selection| selection.track);
+            GridAction::DropBars(BarDrop {
+                from,
+                count,
+                to: gap.unwrap_or(to),
+                track: track.map(TrackIndex::new),
+                how: How::now(ui.ctx()),
+            })
+        } else {
+            GridAction::MoveBars { from, count, to }
         });
     }
     Carry::clear(ui.ctx());
@@ -1016,6 +1049,7 @@ fn handle_matrix_clicks(
     ui: &egui::Ui,
     response: &Response,
     rect: Rect,
+    grid: &GridData,
     view: GridView,
     cell: Option<(usize, usize)>,
     track_count: usize,
@@ -1045,7 +1079,17 @@ fn handle_matrix_clicks(
     if pressed_in_master {
         return;
     }
-    if drag_selected_bars(ui, response, rect, view, track_count, at, &at_x, actions) {
+    if drag_selected_bars(
+        ui,
+        response,
+        rect,
+        grid,
+        view,
+        track_count,
+        at,
+        &at_x,
+        actions,
+    ) {
         return;
     }
     // A drag starts once the pointer has moved a little: at the bar and row it was

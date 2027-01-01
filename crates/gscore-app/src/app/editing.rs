@@ -163,13 +163,13 @@ impl GuitarScoreApp {
         {
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         }
-        // Or puts bars back that are carried in the grid, or sections in the Song tab; the
+        // Or puts bars back that are carried in the grid or the score, or sections in the Song tab; the
         // selection stays.
         if super::grid::carry::carrying(ctx)
             || self
                 .tabs
                 .get(self.active)
-                .is_some_and(|tab| tab.track_panel.carries_section())
+                .is_some_and(|tab| tab.bar_drag.is_some() || tab.track_panel.carries_section())
         {
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         }
@@ -1869,47 +1869,61 @@ impl GuitarScoreApp {
     }
 
     /// Swaps the bars of the two sections that start at `from` and `to` (a drag in the
-    /// grid's master row), with the effects a structural edit has.
+    /// grid's master row).
     pub(super) fn swap_sections(&mut self, from: usize, to: usize) {
-        let swapped = self.document_mut().map(|document| {
-            document
-                .editor_mut()
-                .swap_sections(MeasureIndex::new(from), MeasureIndex::new(to))
+        self.edit_bars(|editor| {
+            editor.swap_sections(MeasureIndex::new(from), MeasureIndex::new(to))
         });
-        match swapped {
-            Some(Ok(_)) => self.after_bars_edit(),
-            Some(Err(error)) => self.notice = Some(error.to_string()),
-            None => {}
-        }
     }
 
     /// Swaps the run of whole sections from bar `first` to bar `last` with the section that
-    /// starts at `to` (several sections dragged together in the Song tab), with the effects
-    /// a structural edit has.
+    /// starts at `to` (several sections dragged together in the Song tab).
     pub(super) fn swap_section_run(&mut self, first: usize, last: usize, to: usize) {
-        let swapped = self.document_mut().map(|document| {
-            document.editor_mut().swap_section_run(
-                MeasureIndex::new(first),
-                MeasureIndex::new(last),
-                MeasureIndex::new(to),
-            )
-        });
-        match swapped {
-            Some(Ok(_)) => self.after_bars_edit(),
-            Some(Err(error)) => self.notice = Some(error.to_string()),
-            None => {}
-        }
+        let [first, last, to] = [first, last, to].map(MeasureIndex::new);
+        self.edit_bars(|editor| editor.swap_section_run(first, last, to));
+    }
+
+    /// Makes the section that starts at `to` a copy of the whole sections from bar `first` to
+    /// bar `last` (dragged with Ctrl).
+    pub(super) fn copy_sections(&mut self, first: usize, last: usize, to: usize) {
+        let [first, last, to] = [first, last, to].map(MeasureIndex::new);
+        self.edit_bars(|editor| editor.copy_sections_over(first, last, to));
     }
 
     /// Moves the `count` bars starting at `from` so they start at `to`, in every track
-    /// (dragging the grid's bar selection), with the effects a structural edit has.
+    /// (dragging the grid's bar selection).
     pub(super) fn move_bars(&mut self, from: usize, count: usize, to: usize) {
-        let moved = self.document_mut().map(|document| {
-            document
-                .editor_mut()
-                .move_bars(MeasureIndex::new(from), count, MeasureIndex::new(to))
+        let [from, to] = [from, to].map(MeasureIndex::new);
+        self.edit_bars(|editor| editor.move_bars(from, count, to));
+    }
+
+    /// Bars dropped on others: they trade places, or a copy goes there or in between.
+    pub(super) fn drop_bars(&mut self, drop: super::bar_drag::BarDrop) {
+        use super::bar_drag::How;
+        let [from, to] = [drop.from, drop.to].map(MeasureIndex::new);
+        self.edit_bars(|editor| match drop.how {
+            How::Swap => editor.swap_bars(from, drop.count, to, drop.track),
+            How::Copy => editor.copy_bars_over(from, drop.count, to, drop.track),
+            How::Insert => editor.insert_bars(from, drop.count, to, drop.track),
         });
-        match moved {
+    }
+
+    /// Puts a copy of the whole sections from bar `first` to bar `last` in before bar `at`
+    /// (dragged with Ctrl and Shift).
+    pub(super) fn insert_sections(&mut self, first: usize, last: usize, at: usize) {
+        let [first, last, at] = [first, last, at].map(MeasureIndex::new);
+        self.edit_bars(|editor| editor.insert_sections(first, last, at));
+    }
+
+    /// Runs an edit of whole bars, with the effects a structural edit has.
+    fn edit_bars(
+        &mut self,
+        edit: impl FnOnce(&mut gscore_edit::TabEditor) -> Result<Outcome, gscore_edit::EditError>,
+    ) {
+        match self
+            .document_mut()
+            .map(|document| edit(document.editor_mut()))
+        {
             Some(Ok(_)) => self.after_bars_edit(),
             Some(Err(error)) => self.notice = Some(error.to_string()),
             None => {}

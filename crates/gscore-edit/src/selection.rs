@@ -11,6 +11,7 @@ use gscore_model::{
 };
 
 mod automation;
+mod carry;
 mod clipboard;
 pub(crate) mod graces;
 mod paste;

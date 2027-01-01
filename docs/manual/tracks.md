@@ -15,6 +15,8 @@
 | Copy bars | Right-click them, a bar number or a section |
 | Swap two sections | Drag one's name onto the other; `Escape` puts it back |
 | Move the selected bars | Drag them; `Escape` puts them back |
+| Copy a section or bars over others | Drag with `Ctrl` |
+| Insert a copy in between | Drag with `Ctrl+Shift` |
 | See the next section | The double arrows above the grid; the cursor stays |
 | Go to another track | `Ctrl+↑` `Ctrl+↓` |
 
