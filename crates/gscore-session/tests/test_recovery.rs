@@ -639,3 +639,35 @@ fn any_damage_leaves_a_state_the_song_really_had() {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+/// A program started at the moment a lock is given up inherits it for an instant: closing
+/// the file alone would leave the folder "in use" until then.
+#[test]
+fn a_folder_is_free_at_once_while_other_programs_start() {
+    let root = temp_dir("free");
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    let mut child = Process::new(std::env::current_exe().unwrap())
+                        .args(["--exact", "no such test"])
+                        .stdout(Stdio::null())
+                        .spawn()
+                        .unwrap();
+                    let _ = child.wait();
+                }
+            });
+        }
+        let mut journal = Journal::start(&root, None, &base_bytes()).unwrap();
+        let mut editor = TabEditor::new(base_song(), TrackIndex::new(0));
+        edit(&mut editor, &mut journal, 1);
+        drop(journal);
+        let session = find_sessions(&root).into_iter().next();
+        let refused = (0..300)
+            .filter(|_| session.as_ref().is_none_or(|own| recover(own).is_err()))
+            .count();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(refused, 0, "times the folder was in use");
+    });
+}

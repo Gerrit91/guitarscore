@@ -13899,3 +13899,6 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
   goes on. Drum hits and notes with less than a thirty-second left are not struck. On the
   SoundFont and a MIDI port a moving note's borrowed channel is set up first, which a jump used
   to skip.
+- A recovery folder's lock is given up explicitly. Closing its file was not enough while another
+  program was being started (a plugin's process): that one inherited the lock for an instant, and
+  recovery said the folder was in use by another window.

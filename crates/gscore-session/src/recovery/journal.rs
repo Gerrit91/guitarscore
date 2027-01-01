@@ -16,8 +16,9 @@ use gscore_sound_state::state::for_saving;
 
 use super::restore::Recovered;
 use super::{
-    BASE, JOURNAL, LOCK, MADE_FROM, MADE_FROM_NAMES, META, PLACE, PLACE_EVERY, PLACE_MAX, SAVED,
-    SNAPSHOT_EVERY, SNAPSHOT_INFO, SNAPSHOT_INTERVAL, SNAPSHOT_SONG, checksum, journal_line,
+    BASE, FolderLock, JOURNAL, LOCK, MADE_FROM, MADE_FROM_NAMES, META, PLACE, PLACE_EVERY,
+    PLACE_MAX, SAVED, SNAPSHOT_EVERY, SNAPSHOT_INFO, SNAPSHOT_INTERVAL, SNAPSHOT_SONG, checksum,
+    journal_line,
 };
 
 /// Jobs queued before entries wait in the journal's own buffer.
@@ -201,12 +202,13 @@ impl Journal {
         base: &[u8],
         known_file: &str,
         made_from: Option<FileFormat>,
-    ) -> Result<(File, File), String> {
+    ) -> Result<(FolderLock, File), String> {
         let failed = |what: &str, e: std::io::Error| format!("recovery journal: {what}: {e}");
         std::fs::create_dir_all(dir).map_err(|e| failed("cannot create the folder", e))?;
         let lock = File::create(dir.join(LOCK)).map_err(|e| failed("cannot create the lock", e))?;
         lock.try_lock()
             .map_err(|e| format!("recovery journal: cannot lock {}: {e}", dir.display()))?;
+        let lock = FolderLock(lock);
         let mut meta = meta_text(source, known_file);
         if let Some((_, name)) = MADE_FROM_NAMES
             .iter()
@@ -235,7 +237,7 @@ impl Journal {
     fn spawn(
         dir: PathBuf,
         options: RecoveryOptions,
-        initialize: impl FnOnce(&Path) -> Result<(File, File), String> + Send + 'static,
+        initialize: impl FnOnce(&Path) -> Result<(FolderLock, File), String> + Send + 'static,
     ) -> Result<Self, String> {
         let (jobs, receiver) = mpsc::sync_channel(QUEUE);
         let error = Arc::new(Mutex::new(None));
@@ -509,7 +511,7 @@ impl Writer<'_> {
     }
 
     /// The writer thread. It holds the folder's lock until it ends.
-    fn run(&self, lock: File, mut journal: File, jobs: &Receiver<JobBox>) {
+    fn run(&self, lock: FolderLock, mut journal: File, jobs: &Receiver<JobBox>) {
         // A place waiting for its turn, and when one was last written.
         let mut place: Option<String> = None;
         let mut place_written: Option<Instant> = None;
@@ -537,7 +539,6 @@ impl Writer<'_> {
                     // The files are closed before the folder goes (Windows cannot remove a
                     // folder with open files).
                     drop(journal);
-                    let _ = lock.unlock();
                     drop(lock);
                     if let Err(e) = std::fs::remove_dir_all(self.dir) {
                         self.report(format!("cannot remove {}: {e}", self.dir.display()));

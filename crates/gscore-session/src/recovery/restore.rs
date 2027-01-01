@@ -10,8 +10,8 @@ use gscore_model::{Song, TrackIndex};
 use gscore_sound_state::state::for_editing;
 
 use super::{
-    BASE, JOURNAL, LOCK, MADE_FROM, MADE_FROM_NAMES, META, PLACE, PLACE_MAX, SAVED, SNAPSHOT_INFO,
-    SNAPSHOT_SONG, checksum, journal_entries,
+    BASE, FolderLock, JOURNAL, LOCK, MADE_FROM, MADE_FROM_NAMES, META, PLACE, PLACE_MAX, SAVED,
+    SNAPSHOT_INFO, SNAPSHOT_SONG, checksum, journal_entries,
 };
 
 /// How old a recovery folder without its metadata must be to count as left half made by a
@@ -292,7 +292,7 @@ fn half_made_long_ago(dir: &Path) -> bool {
 
 /// The folder's lock, if no running GuitarScore holds it. A folder without a lock file
 /// (a crash before it was created) counts as free.
-fn lock(dir: &Path) -> Option<Option<File>> {
+fn lock(dir: &Path) -> Option<Option<FolderLock>> {
     let path = dir.join(LOCK);
     let file = match File::options().read(true).write(true).open(&path) {
         Ok(file) => file,
@@ -300,7 +300,7 @@ fn lock(dir: &Path) -> Option<Option<File>> {
         Err(_) => return None,
     };
     match file.try_lock() {
-        Ok(()) => Some(Some(file)),
+        Ok(()) => Some(Some(FolderLock(file))),
         Err(TryLockError::WouldBlock) => None,
         // A failed lock cannot tell us whether another writer is active.
         Err(TryLockError::Error(_)) => None,
