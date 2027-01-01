@@ -1,9 +1,8 @@
-//! The practice view's mixer on a small screen (narrower than [`super::NARROW`]): one row
-//! per track, a finger's height, with only what a rehearsal needs: the track's colour and
-//! name, its volume, mute and solo; then the click (its volume, and M switching it off)
-//! and the master's volume. Pan, the sends, the meters and the sound chain stay in the
-//! full interface's mixer (a wider practice view shows that one); the shown track's sound
-//! is the drawer's Sound tile.
+//! The practice view's mixer, a page of the drawer: one row per track, a finger's height,
+//! with only what a rehearsal needs: the track's colour and name, its volume, mute and solo;
+//! then the click (its volume, and M switching it off) and the master's volume. Pan, the
+//! sends, the meters and the sound chain stay in the full interface's mixer; the shown
+//! track's sound is the drawer's Sound row.
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, vec2};
 use gscore_edit::Command;
@@ -19,9 +18,6 @@ use crate::app::style;
 const ROW_GAP: f32 = 4.0;
 /// The room for a row's name.
 const NAME_WIDTH: f32 = 96.0;
-/// The rows after the tracks: the click and the master.
-pub(super) const EXTRA_ROWS: usize = 2;
-
 /// What a row is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -57,8 +53,8 @@ struct Asked {
     solo: bool,
 }
 
-/// How tall `rows` rows are together, without the panel's margins.
-pub(super) fn rows_height(rows: usize) -> f32 {
+/// How tall `rows` rows are together.
+fn rows_height(rows: usize) -> f32 {
     rows as f32 * (TARGET + ROW_GAP) - ROW_GAP.min(rows as f32 * ROW_GAP)
 }
 
@@ -72,8 +68,8 @@ fn click_volume(value: u8) -> f32 {
 }
 
 impl GuitarScoreApp {
-    /// The simple mixer's rows, scrolling when they do not all fit.
-    pub(super) fn practice_simple_mixer(&mut self, ui: &mut egui::Ui) {
+    /// The mixer's rows, scrolling when `most` is too low for them all.
+    pub(super) fn practice_mixer(&mut self, ui: &mut egui::Ui, most: f32) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
@@ -127,9 +123,13 @@ impl GuitarScoreApp {
             muted: None,
             soloed: None,
         });
+        let high = most.min(rows_height(rows.len()));
         let mut asked = Vec::new();
         egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
+            .id_salt("practice_mixer")
+            .max_height(high)
+            .min_scrolled_height(high)
+            .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = ROW_GAP;
                 for (index, row) in rows.iter().enumerate() {

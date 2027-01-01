@@ -203,18 +203,17 @@ pub(super) fn show(
     actions
 }
 
-/// The logo at the top.
-fn logo(ui: &mut egui::Ui, state: &mut RecentFiles) {
+/// The logo, this high.
+pub(super) fn logo(ui: &mut egui::Ui, state: &mut RecentFiles, height: f32) {
     let logo = state
         .logo
         .get_or_insert_with(|| Logo(super::about::png_texture(ui.ctx(), "logo", crate::LOGO)));
     if let Some(texture) = &logo.0 {
         ui.add(
-            egui::Image::new((texture.id(), LOGO_SIZE))
+            egui::Image::new((texture.id(), LOGO_SIZE * (height / LOGO_SIZE.y)))
                 .uv(LOGO_PART)
                 .alt_text("GuitarScore logo"),
         );
-        ui.add_space(24.0);
     }
 }
 
@@ -229,7 +228,8 @@ fn content(
     actions: &mut RecentActions,
     music: MusicFontChoice,
 ) {
-    logo(ui, state);
+    logo(ui, state, LOGO_SIZE.y);
+    ui.add_space(24.0);
     ui.heading("Open a song");
     ui.add_space(4.0);
     ui.label(

@@ -14,11 +14,15 @@ mod controls;
 mod drawer;
 mod header;
 mod mixer;
+mod rows;
 mod sections;
+mod start;
 mod tiles;
 mod widgets;
 
-use egui::{FontFamily, FontId, Rect, RichText, vec2};
+use egui::Rect;
+
+use crate::app::media_video::HeardSource;
 
 use super::GuitarScoreApp;
 use super::style;
@@ -109,9 +113,6 @@ pub(super) struct PracticeState {
     /// Whether the drawer is pulled up (the loop, the speed, the count-in, the click, mute
     /// and solo, the transposition, the score's size, the tuner, settings, saving).
     pub(super) drawer: bool,
-    /// Whether the mixer shows between the score and the player (the drawer's Mixer tile,
-    /// F3); the full interface's own choice of grid or mixer stays as it was.
-    pub(super) mixer: bool,
     /// What a window drawn as a sheet may cover this frame (everything but the drawer),
     /// and how much of its bottom the floating drawer hides.
     pub(super) cover: Option<(Rect, f32)>,
@@ -164,6 +165,17 @@ impl GuitarScoreApp {
         self.practice.cover.filter(|_| self.practice.shown)
     }
 
+    /// How much room the notes get in the practice view: as chosen there, else what suits the
+    /// screen.
+    fn practice_note_spacing(&self, ctx: &egui::Context) -> gscore_layout::NoteSpacing {
+        let chosen = self.settings.practice_note_spacing.as_str();
+        if chosen.is_empty() {
+            suited_spacing(ctx.content_rect().size())
+        } else {
+            gscore_layout::NoteSpacing::from_id(chosen)
+        }
+    }
+
     /// Zooms the score that is shown (Ctrl+plus, Ctrl+minus, Ctrl+0): the practice view
     /// keeps a size of its own, apart from the full interface's.
     pub(super) fn zoom_score(&mut self, change: impl FnOnce(&mut crate::state::ViewState)) {
@@ -208,10 +220,10 @@ impl GuitarScoreApp {
             .map(|(_, state)| self.heard_media(&state))
             .unwrap_or_default();
         if !show && heard.video && !heard.song {
-            self.hear_only(false);
+            self.hear_only(HeardSource::Score);
             self.practice.video_sound_kept = true;
         } else if show && std::mem::take(&mut self.practice.video_sound_kept) {
-            self.hear_only(true);
+            self.hear_only(HeardSource::Video);
         }
     }
 
@@ -303,14 +315,6 @@ impl GuitarScoreApp {
                 .rect
                 .bottom();
         }
-        // Without a song there is nothing to play: a header says what the view is for. With
-        // one the score reaches the top, the track's chip floating over it.
-        if !has_song {
-            egui::Panel::top("practice_header")
-                .resizable(false)
-                .frame(style::chrome_frame(&ctx, 6))
-                .show(ui, |ui| self.practice_header(ui));
-        }
         // From a tablet's width on, the drawer floats over the score's corner, with the
         // player in it; on a phone both are in the bar at the bottom.
         let floating = ctx.content_rect().width() >= drawer::FLOATING;
@@ -330,12 +334,9 @@ impl GuitarScoreApp {
             egui::pos2(ctx.content_rect().left(), top),
             egui::pos2(ctx.content_rect().right(), bottom),
         );
-        if has_song && self.practice.mixer {
-            bottom = self.practice_mixer(ui, bottom);
-        }
         let mut hidden = 0.0;
-        // What the video keeps clear of: the bottom bar (with an open drawer in it) or the
-        // mixer, the floating drawer's card and the track's chip.
+        // What the video keeps clear of: the bottom bar (with an open drawer in it), the
+        // floating drawer's card and the track's chip.
         let screen = ctx.content_rect();
         let mut taken = Vec::new();
         if bottom < screen.bottom() {
@@ -367,61 +368,9 @@ impl GuitarScoreApp {
             .show(ui, |ui| self.practice_page(ui));
     }
 
-    /// The mixer strips in a panel above `bottom` (the bottom bar's top, or the screen's
-    /// bottom), as the full interface's mixer view draws them; a strip's sound button opens
-    /// the Sound chain window. Returns the panel's top.
-    fn practice_mixer(&mut self, ui: &mut egui::Ui, bottom: f32) -> f32 {
-        let ctx = ui.ctx().clone();
-        // The score keeps at least a third of what is left above the panel.
-        let room = (bottom - ctx.content_rect().top()) * 2.0 / 3.0;
-        // On a small screen only the tracks' volumes, mutes and solos, a row each, then
-        // the click and the master.
-        if ctx.content_rect().width() < NARROW {
-            let rows = self
-                .document()
-                .map_or(0, |document| document.song().track_count())
-                + mixer::EXTRA_ROWS;
-            let margin = egui::Margin::symmetric(12, 8);
-            let height =
-                (mixer::rows_height(rows) + margin.sum().y).min(room.max(TARGET + margin.sum().y));
-            return egui::Panel::bottom("practice_simple_mixer")
-                .resizable(false)
-                .exact_size(height)
-                .frame(style::panel_frame(&ctx).inner_margin(margin))
-                .show(ui, |ui| self.practice_simple_mixer(ui))
-                .response
-                .rect
-                .top();
-        }
-        let max = room.clamp(super::grid::MIXER_MIN_HEIGHT, super::grid::MIXER_MAX_HEIGHT);
-        let kept = self.view.grid_mixer;
-        self.view.grid_mixer = true;
-        // On a small screen the strips are compact: no meter scale, the sends behind a
-        // button.
-        let compact = ctx.content_rect().width() < drawer::FLOATING;
-        if let Some(tab) = self.tabs.get_mut(self.active) {
-            tab.mixer.compact = compact;
-        }
-        let panel = egui::Panel::bottom("practice_mixer")
-            .resizable(true)
-            .min_size(super::grid::MIXER_MIN_HEIGHT)
-            .max_size(max)
-            .default_size(super::grid::MIXER_HEIGHT.min(max))
-            .frame(style::panel_frame(&ctx))
-            .show(ui, |ui| {
-                egui::Frame::new()
-                    .inner_margin(egui::Margin::symmetric(8, 4))
-                    .show(ui, |ui| self.track_grid(ui));
-            });
-        self.view.grid_mixer = kept;
-        if let Some(tab) = self.tabs.get_mut(self.active) {
-            tab.mixer.compact = false;
-        }
-        panel.response.rect.top()
-    }
-
     /// The score as the practice view shows it: one endless surface as wide as the
-    /// screen, at the practice view's own zoom (a pinch changes only that), with the
+    /// screen, at the practice view's own zoom (a pinch changes only that) and note
+    /// spacing, with the
     /// design mode's handles left out.
     fn practice_page(&mut self, ui: &mut egui::Ui) {
         if self.practice.songs.is_some()
@@ -434,7 +383,9 @@ impl GuitarScoreApp {
             self.view.score_view,
             self.view.zoom(),
             self.view.design_mode,
+            self.view.note_spacing,
         );
+        self.view.note_spacing = self.practice_note_spacing(ui.ctx());
         self.view.score_view = ScoreView::ScreenVertical;
         self.view.set_zoom(self.settings.practice_zoom);
         self.view.design_mode = false;
@@ -443,141 +394,42 @@ impl GuitarScoreApp {
         self.view.score_view = kept.0;
         self.view.set_zoom(kept.1);
         self.view.design_mode = kept.2;
+        self.view.note_spacing = kept.3;
         if drawn.is_err() {
             self.notice =
                 Some("Drawing the page failed unexpectedly; a crash report was written".to_owned());
         }
     }
+}
 
-    /// No song open, or the start called up over the one open: the way back to that song,
-    /// the recent songs as large rows (the browser keeps copies of them, so they open
-    /// without the file picker, also offline), and the way to open another.
-    fn practice_start(&mut self, ui: &mut egui::Ui) {
-        let tokens = style::tokens(ui);
-        let ctx = ui.ctx().clone();
-        let recent = self.settings.recent_songs();
-        // The song the start was called up over, by its name.
-        let current = self
-            .practice
-            .songs
-            .and_then(|_| self.tabs.get(self.active))
-            .map(|tab| {
-                let path = tab.document.path();
-                path.file_name().map_or_else(
-                    || path.display().to_string(),
-                    |name| name.to_string_lossy().into_owned(),
-                )
-            });
-        let mut open = None;
-        let mut pick = false;
-        let mut link = false;
-        let mut back = false;
-        egui::ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                egui::Frame::new()
-                    .inner_margin(egui::Margin::symmetric(16, 16))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 10.0;
-                        if let Some(name) = &current {
-                            let row = ui.add_sized(
-                                vec2(ui.available_width(), 52.0),
-                                egui::Button::new(
-                                    RichText::new(format!("Back to {name}"))
-                                        .size(15.0)
-                                        .color(tokens.on_accent),
-                                )
-                                .fill(tokens.accent)
-                                .corner_radius(8.0)
-                                .truncate(),
-                            );
-                            if row.clicked() {
-                                back = true;
-                            }
-                            ui.add_space(6.0);
-                        }
-                        ui.label(
-                            RichText::new("Recent songs")
-                                .font(FontId::new(
-                                    18.0,
-                                    FontFamily::Name(crate::fonts::BOLD.into()),
-                                ))
-                                .color(tokens.text),
-                        );
-                        if recent.is_empty() {
-                            ui.label(
-                                RichText::new(
-                                    "Songs you open are kept on this device, so they open again \
-                                 here without looking for the file.",
-                                )
-                                .color(tokens.text_weak),
-                            );
-                        }
-                        for path in &recent {
-                            let name = path.file_name().map_or_else(
-                                || path.display().to_string(),
-                                |name| name.to_string_lossy().into_owned(),
-                            );
-                            let row = ui.add_sized(
-                                vec2(ui.available_width(), 52.0),
-                                egui::Button::new(RichText::new(&name).size(15.0))
-                                    .fill(tokens.panel)
-                                    .corner_radius(8.0)
-                                    .truncate(),
-                            );
-                            if row.clicked() {
-                                open = Some(path.clone());
-                            }
-                        }
-                        let button = ui.add_sized(
-                            vec2(ui.available_width(), 48.0),
-                            egui::Button::new(RichText::new("Open a song…").size(15.0))
-                                .corner_radius(8.0),
-                        );
-                        if button.clicked() {
-                            pick = true;
-                        }
-                        let button = ui.add_sized(
-                            vec2(ui.available_width(), 48.0),
-                            egui::Button::new(RichText::new("Open a link…").size(15.0))
-                                .corner_radius(8.0),
-                        );
-                        if button.clicked() {
-                            link = true;
-                        }
-                        // Without a song there is no drawer: the way back to the full
-                        // interface stays here.
-                        let full = ui.add_sized(
-                            vec2(ui.available_width(), 44.0),
-                            egui::Button::new(RichText::new("Full interface (editing)").size(15.0))
-                                .frame(false),
-                        );
-                        if full.clicked() {
-                            self.practice.songs = None;
-                            self.set_practice_view(PracticeChoice::Off);
-                        }
-                    });
-            });
-        if back {
-            self.show_practice_songs(false);
-        }
-        if let Some(path) = open {
-            // The song open already comes back at once; another shows once it is open.
-            self.show_practice_songs(false);
-            self.open(path, &ctx);
-        }
-        if pick {
-            self.ask_open(&ctx);
-        }
-        if link {
-            self.ask_open_share_link();
-        }
+/// The note spacing that suits a screen of `size`: a phone, upright or sideways, has the notes
+/// dense, so that two bars fit a line.
+fn suited_spacing(size: egui::Vec2) -> gscore_layout::NoteSpacing {
+    /// A screen whose shorter side is below this is a phone's.
+    const PHONE: f32 = 600.0;
+    if size.min_elem() < PHONE {
+        gscore_layout::NoteSpacing::Dense
+    } else {
+        gscore_layout::NoteSpacing::Normal
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_phone_has_the_notes_dense_however_it_is_held() {
+        use gscore_layout::NoteSpacing;
+        for (width, height, suits) in [
+            (390.0, 760.0, NoteSpacing::Dense),
+            (932.0, 430.0, NoteSpacing::Dense),
+            (744.0, 1133.0, NoteSpacing::Normal),
+            (1180.0, 820.0, NoteSpacing::Normal),
+        ] {
+            assert_eq!(suited_spacing(egui::vec2(width, height)), suits);
+        }
+    }
 
     /// The practice view on a song of `measures` empty bars.
     fn practising(measures: usize) -> GuitarScoreApp {

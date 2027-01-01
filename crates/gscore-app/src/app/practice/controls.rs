@@ -16,7 +16,10 @@ use crate::app::icons::Icon;
 
 use super::widgets::{icon_button, play_button, readout};
 
-pub(super) const GAP: f32 = 6.0;
+pub(super) const GAP: f32 = 8.0;
+/// Play is the widest of the player's buttons.
+const PLAY_WIDTH: f32 = 68.0;
+const STEP_WIDTH: f32 = 52.0;
 pub(super) const GROUP_GAP: f32 = 18.0;
 /// The position.
 const TIME_WIDTH: f32 = 56.0;
@@ -37,9 +40,10 @@ enum Control {
 impl Control {
     fn width(self) -> f32 {
         match self {
-            Control::Play => PLAY,
+            Control::Play => PLAY_WIDTH,
             Control::Time => TIME_WIDTH,
-            Control::Previous | Control::Next | Control::Drawer => TARGET,
+            Control::Previous | Control::Next => STEP_WIDTH,
+            Control::Drawer => TARGET,
         }
     }
 }
@@ -107,12 +111,6 @@ fn control_height(control: Control) -> f32 {
 }
 
 impl GuitarScoreApp {
-    /// The header while no song is open: what the view is for.
-    pub(super) fn practice_header(&mut self, ui: &mut egui::Ui) {
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), TARGET), Sense::hover());
-        self.practice_title_block(ui, row.with_min_x(row.left() + 6.0));
-    }
-
     /// The bar at the bottom (where the drawer does not float): the drawer's tiles while
     /// it is open, then the player.
     pub(super) fn practice_controls(&mut self, ui: &mut egui::Ui) {
@@ -155,7 +153,7 @@ impl GuitarScoreApp {
                     "Previous bar{}",
                     self.key_hint(gscore_edit::ActionId::PreviousMeasure)
                 );
-                if icon_button(ui, rect, Icon::PreviousBar, "Previous bar", &tip, None).clicked() {
+                if icon_button(ui, rect, Icon::PreviousBar, "Previous bar", &tip).clicked() {
                     self.previous_bar();
                 }
             }
@@ -164,7 +162,7 @@ impl GuitarScoreApp {
                     "Next bar{}",
                     self.key_hint(gscore_edit::ActionId::NextMeasure)
                 );
-                if icon_button(ui, rect, Icon::NextBar, "Next bar", &tip, None).clicked() {
+                if icon_button(ui, rect, Icon::NextBar, "Next bar", &tip).clicked() {
                     self.next_bar();
                 }
             }

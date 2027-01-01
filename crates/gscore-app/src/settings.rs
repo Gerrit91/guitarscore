@@ -539,6 +539,9 @@ pub struct Settings {
     /// The score's zoom in the practice view (its own, so a pinch there leaves the
     /// editor's zoom alone).
     pub practice_zoom: f32,
+    /// How much room the notes get in the practice view ([`gscore_layout::NoteSpacing::id`]),
+    /// apart from the full interface's; empty until chosen: it suits the screen then.
+    pub practice_note_spacing: String,
     /// Whether the browser keeps the screen on while a song plays (Screen Wake Lock).
     pub keep_screen_on: bool,
     /// Seconds between recovery snapshots; 0 means only by edit count.
@@ -727,6 +730,7 @@ impl Default for Settings {
             flowing_cursor: true,
             practice_view: "auto".to_owned(),
             practice_zoom: 1.0,
+            practice_note_spacing: String::new(),
             keep_screen_on: true,
             autosave_seconds: DEFAULT_AUTOSAVE_SECONDS,
             metronome_volume: 1.0,
@@ -1007,6 +1011,13 @@ impl Settings {
             self.zoom = 1.0;
         }
         self.zoom = self.zoom.clamp(ZOOM_RANGE.0, ZOOM_RANGE.1);
+        // A step this build does not know counts as none chosen.
+        if !gscore_layout::NoteSpacing::ALL
+            .iter()
+            .any(|step| step.id() == self.practice_note_spacing)
+        {
+            self.practice_note_spacing.clear();
+        }
         if !self.practice_zoom.is_finite() {
             self.practice_zoom = 1.0;
         }

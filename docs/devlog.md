@@ -13798,3 +13798,20 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
   handed over, and goes on at its place (`Playback::play_on`), playing or paused.
 - How often a repeat is played ("x3") is bold and larger than the bar numbers; so are the numbers of
   the endings, a little.
+
+## 2027-01-01 — The practice view's start and drawer in cards
+
+- The start is made of cards of rows (`practice/rows.rs`), as a phone's lists look: the logo, the
+  song that is open, the ways to open another, the recent songs. The ways to open come first.
+- The drawer keeps tiles for what is switched while playing (loop, speed, trainer, count-in, click,
+  return on Stop, mute, solo, video); everything else is a named row in the cards under them.
+- The cards scroll: the drawer leaves 40 % of a phone's screen to the score, and fits a phone held
+  sideways.
+- What is heard is one choice: Score, Audio (the recording), YouTube, those the song has. Before, a
+  song with only a recording had no way back to the score, and with both, "Score" left the
+  recording playing.
+- The mixer is a page of the drawer on every screen (F3 opens it); the strips of the full
+  interface are not shown in the practice view any more.
+- Play, the bar buttons, the drawer's button and the track's chip have the tiles' round corners.
+- The practice view has a note spacing of its own (`practice_note_spacing`), as it has a zoom:
+  until one is chosen, Dense on a phone (two bars a line instead of one), Normal on larger screens.

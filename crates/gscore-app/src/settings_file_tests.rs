@@ -389,11 +389,18 @@ fn the_note_spacing_is_remembered_and_an_unknown_one_is_the_normal_one() {
     }
     let dir = temp_dir("spacing");
     let path = dir.join(gscore_session::SETTINGS_FILE);
-    std::fs::write(&path, "schema_version = 1\nnote_spacing = \"airy\"\n").unwrap();
+    std::fs::write(
+        &path,
+        "schema_version = 1\nnote_spacing = \"airy\"\npractice_note_spacing = \"airy\"\n",
+    )
+    .unwrap();
     let (store, _) = open_in(&dir);
     let mut view = crate::state::ViewState::default();
     store.get().apply_to_view(&mut view);
     assert_eq!(view.note_spacing, NoteSpacing::Normal);
+    let mut settings = store.get().clone();
+    settings.sanitize();
+    assert!(settings.practice_note_spacing.is_empty(), "none chosen");
     drop(store);
     let _ = std::fs::remove_dir_all(&dir);
 }

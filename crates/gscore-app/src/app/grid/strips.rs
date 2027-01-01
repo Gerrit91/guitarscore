@@ -21,11 +21,6 @@ const STRIP_WIDTH: f32 = 140.0;
 /// A drum part's strip, narrower than a track's (its fader still fits: the fixed parts of
 /// the fader take 100 points).
 const PART_STRIP_WIDTH: f32 = 116.0;
-/// A strip's width in the compact mixer (the practice view on a small screen): no meter
-/// scale, and only the pan knob on top, the sends behind a button.
-const COMPACT_STRIP_WIDTH: f32 = 96.0;
-/// A knob row narrower than this shows the pan knob and a button for the sends.
-const COMPACT_KNOBS: f32 = 110.0;
 /// A fader area narrower than this has no meter scale.
 const COMPACT_FADER: f32 = 100.0;
 /// Height of the knob row at the top of a strip (pan, the sends and their labels).
@@ -61,23 +56,12 @@ pub(crate) struct MixerState {
     pub(super) reset_fader: Option<usize>,
     /// The drum tracks whose part strips are open.
     open_parts: std::collections::BTreeSet<usize>,
-    /// The compact strips (set by the view that draws them, each frame).
-    pub(crate) compact: bool,
 }
 
 impl MixerState {
     /// Whether the part strips of `track` are open.
     fn parts_open(&self, track: usize) -> bool {
         self.open_parts.contains(&track)
-    }
-
-    /// A strip's width: `wide`, or the compact one.
-    fn width(&self, wide: f32) -> f32 {
-        if self.compact {
-            COMPACT_STRIP_WIDTH.min(wide)
-        } else {
-            wide
-        }
     }
 
     /// Opens or closes the part strips of `track`.
@@ -235,8 +219,7 @@ fn track_strip(
     } = *extras;
     // The strip's background is the track's: clicking it selects the track, as the track's
     // row in the song grid does (the cursor moves there and the track panel shows it).
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(state.width(STRIP_WIDTH), height), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(STRIP_WIDTH, height), Sense::click());
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(format!("Track {}: {}", index.saturating_add(1), row.name));
         node.set_role(egui::Role::Button);
@@ -419,8 +402,7 @@ fn media_strip(
     actions: &mut Vec<GridAction>,
 ) {
     let id = kind.id();
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(state.width(STRIP_WIDTH), height), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(STRIP_WIDTH, height), Sense::hover());
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(format!("{} strip", kind.label()));
         node.set_role(egui::Role::Group);
@@ -569,7 +551,7 @@ fn master_strip(
     state: &mut MixerState,
     actions: &mut Vec<GridAction>,
 ) {
-    let (rect, _) = ui.allocate_exact_size(vec2(state.width(STRIP_WIDTH), height), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(STRIP_WIDTH, height), Sense::hover());
     let visuals = ui.visuals().clone();
     ui.painter().line_segment(
         [rect.left_top(), rect.left_bottom()],
@@ -707,7 +689,7 @@ fn bus_strip(
         meter,
         height,
     } = strip;
-    let (rect, _) = ui.allocate_exact_size(vec2(state.width(STRIP_WIDTH), height), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(STRIP_WIDTH, height), Sense::hover());
     let visuals = ui.visuals().clone();
     ui.painter().line_segment(
         [rect.left_top(), rect.left_bottom()],
@@ -966,8 +948,7 @@ fn part_strip(
     actions: &mut Vec<GridAction>,
 ) {
     let id = part_id(track, part.part);
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(state.width(PART_STRIP_WIDTH), height), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(PART_STRIP_WIDTH, height), Sense::hover());
     // A block dragged from a chain board onto this part's strip goes into its chain.
     if let Some(drag) = response.dnd_release_payload::<DraggedBlock>() {
         actions.push(GridAction::PasteBlock {
@@ -1272,7 +1253,7 @@ fn input_strip(
     /// The id of the input's controls, past the other fixed strips' (master, metronome,
     /// buses, media rows: `usize::MAX` down to `usize::MAX - 6`).
     const INPUT: usize = usize::MAX - 7;
-    let (rect, _) = ui.allocate_exact_size(vec2(state.width(STRIP_WIDTH), height), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(STRIP_WIDTH, height), Sense::hover());
     let visuals = ui.visuals().clone();
     ui.painter().line_segment(
         [rect.left_top(), rect.left_bottom()],
@@ -1422,7 +1403,7 @@ fn metronome_strip(
 ) {
     /// The id of the metronome's controls (the master's is `usize::MAX`).
     const METRONOME: usize = usize::MAX - 1;
-    let (rect, _) = ui.allocate_exact_size(vec2(state.width(STRIP_WIDTH), height), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(STRIP_WIDTH, height), Sense::hover());
     let visuals = ui.visuals().clone();
     ui.painter().line_segment(
         [rect.left_top(), rect.left_bottom()],
@@ -1586,11 +1567,6 @@ fn knobs(
     name: &str,
     actions: &mut Vec<GridAction>,
 ) {
-    // Too narrow for the sends: the pan knob, and a button that shows the whole row.
-    if sends.is_some() && area.width() < COMPACT_KNOBS {
-        compact_knobs(ui, area, index, pan, sends, room, name, actions);
-        return;
-    }
     let knob_y = area.top() + KNOB_SIZE / 2.0 + 2.0;
     let at = |dx: f32| {
         Rect::from_center_size(
@@ -1745,55 +1721,6 @@ fn knobs(
             value: comp,
         });
     }
-}
-
-/// [`knobs`] in a narrow strip: the pan knob, and a button whose popup holds the whole row
-/// (pan and the sends).
-#[allow(clippy::too_many_arguments)]
-fn compact_knobs(
-    ui: &mut egui::Ui,
-    area: Rect,
-    index: usize,
-    pan: u8,
-    sends: Option<(u8, u8, u8)>,
-    room: Option<u8>,
-    name: &str,
-    actions: &mut Vec<GridAction>,
-) {
-    let half = Rect::from_min_max(area.min, pos2(area.center().x, area.bottom()));
-    knobs(ui, half, index, pan, None, None, name, actions);
-    let button = Rect::from_center_size(
-        pos2(
-            area.right() - KNOB_SIZE / 2.0 - 4.0,
-            area.top() + KNOB_SIZE / 2.0 + 2.0,
-        ),
-        vec2(KNOB_SIZE + 4.0, KNOB_SIZE),
-    );
-    let response = ui.interact(button, ui.scope_id().with(("sends", index)), Sense::click());
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Sends {name}"))
-    });
-    let response = response.on_hover_text("The sends: reverb, chorus and comp (a kit's room)");
-    let visuals = ui.style().interact(&response);
-    ui.painter().rect_filled(button, 4.0, visuals.weak_bg_fill);
-    icons::paint(
-        ui.painter(),
-        button.shrink(3.0),
-        visuals.fg_stroke.color,
-        icons::Icon::Mixer,
-    );
-    ui.painter().text(
-        pos2(button.center().x, button.bottom() + 2.0),
-        Align2::CENTER_TOP,
-        "Sends",
-        FontId::proportional(8.0),
-        ui.visuals().weak_text_color(),
-    );
-    egui::Popup::menu(&response).show(|ui| {
-        let width = if room.is_some() { 132.0 } else { 124.0 };
-        let (row, _) = ui.allocate_exact_size(vec2(width, TOP_HEIGHT), Sense::hover());
-        knobs(ui, row, index, pan, sends, room, name, actions);
-    });
 }
 
 /// How a fader's value change continues the undo history.
