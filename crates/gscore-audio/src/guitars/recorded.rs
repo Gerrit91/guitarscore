@@ -334,6 +334,7 @@ mod tests {
             velocity: 79,
             start: 0,
             end: 960,
+            written_end: 960,
             onset: 0,
             attack: Attack::Picked,
             stroke: None,

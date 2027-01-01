@@ -52,6 +52,7 @@ fn heard(song: &Song) -> Vec<String> {
             if struck.get(&((note.track, note.string), note.onset)) != Some(&1) {
                 note.end = note.start;
             }
+            note.written_end = note.written_end.min(note.end);
             let mut text = format!("{:06} {:06} {note:?}", note.start, note.end);
             // A bent note's pitch lasts as long as the note does.
             if note.stroke.is_some()

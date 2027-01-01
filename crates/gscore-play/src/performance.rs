@@ -199,6 +199,9 @@ pub struct PlayedNote {
     /// end is where the string is released or struck again.
     pub start: u64,
     pub end: u64,
+    /// Where its written length ends, ties included; let ring or the sustain pedal may hold
+    /// it longer ([`PlayedNote::end`]).
+    pub written_end: u64,
     /// Where its beat starts (a stroke or a grace note moves the note itself).
     pub onset: u64,
     /// How it is set going.
@@ -229,6 +232,22 @@ pub struct PlayedNote {
 /// thirty-second note): less would be a click, not a note.
 pub const RESTRIKE_LEAST: u64 = PPQ as u64 / 8;
 
+/// Which of the notes that began before a place are struck when playback begins or goes on
+/// there: those whose written length reaches over it, and of the notes from `since` on also
+/// those that only ring on, by let ring or the pedal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Held {
+    /// Where playback began, when it goes on after a pause: what started from there on
+    /// sounded until the pause ended it.
+    pub since: u64,
+}
+
+impl Held {
+    /// Playback begins there (a seek, a loop's next pass): what only rings on is not written
+    /// there.
+    pub const WRITTEN: Held = Held { since: u64::MAX };
+}
+
 impl PlayedNote {
     /// Whether the note sounds on at `tick`, having started before it, so that it is struck
     /// again when playback resumes there. Dead notes and pick scrapes are over as soon as
@@ -240,11 +259,31 @@ impl PlayedNote {
             && self.attack != Attack::Scrape
     }
 
+    /// Whether the note is struck when playback begins at `tick`, having started before it.
+    pub fn struck_at(&self, tick: u64, held: Held) -> bool {
+        self.held_at(tick)
+            && (self.start >= held.since || self.written_end >= tick.saturating_add(RESTRIKE_LEAST))
+    }
+
+    /// The rest of the note from `tick` on, struck there: its pitch goes on where it was, and
+    /// it has no fade (that was for the whole note).
+    pub(crate) fn rest_from(self, tick: u64) -> Self {
+        let over = tick.saturating_sub(self.start);
+        PlayedNote {
+            start: tick,
+            onset: tick,
+            pitch: self.pitch.map(|shape| shape.rest_from(over)),
+            fade: None,
+            ..self.restruck()
+        }
+    }
+
     /// The note `ticks` later: as it comes in a loop's next pass.
     pub fn later(self, ticks: u64) -> Self {
         PlayedNote {
             start: self.start.saturating_add(ticks),
             end: self.end.saturating_add(ticks),
+            written_end: self.written_end.saturating_add(ticks),
             onset: self.onset.saturating_add(ticks),
             ..self
         }
@@ -255,6 +294,7 @@ impl PlayedNote {
         PlayedNote {
             start: self.start.saturating_sub(ticks),
             end: self.end.saturating_sub(ticks),
+            written_end: self.written_end.saturating_sub(ticks),
             onset: self.onset.saturating_sub(ticks),
             ..self
         }

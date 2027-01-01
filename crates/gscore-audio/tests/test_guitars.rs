@@ -338,14 +338,13 @@ fn stopping_and_seeking_silence_the_strings() {
     engine.stop();
     let stopped = render(&mut engine, 0.5);
     assert!(rms(seconds(&stopped, 0.2, 0.5)) < 1e-4, "stopped: silent");
-    // Seeking past the note's start does not strike it.
+    // Playing from inside the note strikes it there.
     engine.seek(u64::from(PPQ));
     engine.play();
-    let after_seek = render(&mut engine, 0.5);
-    assert!(
-        rms(&after_seek) < 1e-4,
-        "a note that began earlier is not struck again"
-    );
+    assert!(rms(&render(&mut engine, 0.3)[4_800..]) > 0.01);
+    // So does a seek while it plays; past its end, all is silent.
+    engine.seek(2 * u64::from(PPQ));
+    assert!(rms(&render(&mut engine, 0.3)[4_800..]) > 0.01);
     // Playing from the start strikes it again.
     engine.stop();
     engine.play();
@@ -865,7 +864,7 @@ fn a_note_held_at_a_pause_is_struck_again_on_resume() {
         let after = power(&render(&mut engine, 0.3), 220.0);
         assert!(after < 0.05 * resumed, "{after} vs {resumed}");
 
-        // A seek while paused goes to a place of its own: nothing is struck again there.
+        // After a seek while paused, what is written over that place is struck.
         engine.stop();
         engine.play();
         let _ = render(&mut engine, 0.4);
@@ -874,7 +873,49 @@ fn a_note_held_at_a_pause_is_struck_again_on_resume() {
         let _ = render(&mut engine, 2.0);
         engine.play();
         let sought = power(&render(&mut engine, 0.3), 220.0);
-        assert!(sought < 0.01 * resumed, "{sought} vs {resumed}");
+        assert!(sought > 0.1 * resumed, "{sought} vs {resumed}");
+        // In the rest nothing is.
+        engine.pause();
+        engine.seek(u64::from(PPQ) * 5 / 2);
+        let _ = render(&mut engine, 2.0);
+        engine.play();
+        let rest = power(&render(&mut engine, 0.3), 220.0);
+        assert!(rest < 0.01 * resumed, "{rest} vs {resumed}");
+    }
+}
+
+/// A loop that starts inside a held note strikes it in every pass, on the strings and on the
+/// SoundFont.
+#[test]
+fn a_loop_inside_a_held_note_strikes_it_in_every_pass() {
+    // A half note (A3) then a rest; the loop is the note's second quarter and the rest.
+    let song = testing::song_with_notes(&[(2, &[TestNote::new(3, 2)]), (2, &[])]).unwrap();
+    for sequence in [
+        Sequence::new(&song, None).unwrap(),
+        Sequence::new(&song, None).unwrap().with_modelled_guitars(),
+    ] {
+        let mut engine = SynthEngine::new(&bank(), RATE).unwrap();
+        engine.load(Arc::new(sequence));
+        let quarter = u64::from(PPQ);
+        engine.set_loop(Some((quarter, 4 * quarter)));
+        engine.seek(quarter);
+        engine.play();
+        // Half a second of note, a second of rest.
+        let mut passes = Vec::new();
+        for _ in 0..3 {
+            let note = power(&render(&mut engine, 0.4), 220.0);
+            let _ = render(&mut engine, 0.7);
+            let rest = power(&render(&mut engine, 0.4), 220.0);
+            assert!(rest < 0.01 * note, "{rest} vs {note}");
+            passes.push(note);
+        }
+        assert!(engine.loop_passes() >= 2);
+        for pass in &passes {
+            assert!(
+                *pass > 0.5 * passes[0] && *pass < 2.0 * passes[0],
+                "{passes:?}"
+            );
+        }
     }
 }
 

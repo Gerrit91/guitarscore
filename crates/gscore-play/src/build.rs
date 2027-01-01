@@ -606,6 +606,9 @@ pub(crate) fn collect(
 
     effects::one_note_per_string(&mut notes);
     sounding::apply_slide_targets(&mut notes);
+    for note in &mut notes {
+        note.written_end = note.end;
+    }
     effects::let_ring(&mut notes);
     if let Some(keep) = keep {
         notes.retain(|note| keep(note));

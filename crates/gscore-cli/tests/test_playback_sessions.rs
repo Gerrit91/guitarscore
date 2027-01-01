@@ -19,7 +19,7 @@ use std::sync::Arc;
 use gscore_audio::{SoundBank, SynthEngine};
 use gscore_edit::TabEditor;
 use gscore_model::{Song, TrackIndex};
-use gscore_play::{Click, MidiEvent, Scheduler, Sequence, TimedEvent};
+use gscore_play::{Click, Held, MidiEvent, Scheduler, Sequence, TimedEvent};
 
 /// Changes that make a song hard to play from the middle. Those a song has no place for
 /// are left out.
@@ -180,6 +180,62 @@ fn every_note_is_sent_once_whatever_is_changed_on_the_way() {
 fn modelled(song: &Song, click: Option<Click>) -> Arc<Sequence> {
     let sequence = Sequence::with_click(song, None, click).unwrap();
     Arc::new(sequence.with_modelled_guitars())
+}
+
+/// Beginning at any bar, and in the middle of any, the notes written over the place are
+/// struck, each on a channel set up as it is when playback comes there from the start.
+#[test]
+fn notes_written_over_the_place_playback_begins_are_struck_as_they_sound_there() {
+    let mut all = 0;
+    for (name, song) in songs() {
+        let sequence = Arc::new(Sequence::new(&song, None).unwrap());
+        let performance = &sequence.performance;
+        let middles = sequence
+            .measures
+            .iter()
+            .map(|bar| (bar.start + bar.end) / 2);
+        let starts = sequence.measures.iter().map(|bar| bar.start);
+        for start in starts.chain(middles) {
+            let mut straight = Channels::new();
+            for timed in sequence.events.iter().filter(|timed| timed.tick < start) {
+                let _ = take(&mut straight, timed.event);
+            }
+            let mut scheduler = Scheduler::new(Arc::clone(&sequence));
+            let mut sent = scheduler.seek(start, 0);
+            scheduler.restrike(Held::WRITTEN, |timed| sent.push(*timed));
+            let struck = heard(Channels::new(), &sent);
+            for (timed, channel) in &struck {
+                let MidiEvent::NoteOn { channel: own, .. } = timed.event else {
+                    panic!("a note");
+                };
+                for &(kind, value) in channel {
+                    let there = straight.get(&(own.get(), kind));
+                    assert_eq!(there, Some(&value), "{name}, {start}: {timed:?}, {kind}");
+                }
+                for (&(_, kind), _) in straight.iter().filter(|((c, _), _)| *c == own.get()) {
+                    let set = channel.iter().any(|(k, _)| *k == kind);
+                    assert!(set, "{name}, {start}: {timed:?} without {kind}");
+                }
+            }
+            let written = performance
+                .notes
+                .iter()
+                .filter(|note| !performance.tracks[note.track].sound.percussion)
+                .filter(|note| note.struck_at(start, Held::WRITTEN));
+            // A palm mute is over early on the SoundFont; the strings play its length.
+            let written: Vec<_> = written.copied().collect();
+            let (muted, whole): (Vec<_>, Vec<_>) =
+                written.into_iter().partition(|note| note.palm_mute);
+            assert!(
+                (whole.len()..=whole.len() + muted.len()).contains(&struck.len()),
+                "{name}, {start}: {} struck, {} written",
+                struck.len(),
+                whole.len()
+            );
+            all += struck.len();
+        }
+    }
+    assert!(all > 50, "{all} notes struck in all songs");
 }
 
 /// Some seconds of `song` from its first note after two bars, with `change` called now and

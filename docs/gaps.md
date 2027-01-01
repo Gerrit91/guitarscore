@@ -134,9 +134,8 @@ open-string tunings. Separate guitar presets are unavailable.
    plugin instruments and single-sound SoundFont tracks. A drum kit has a
    Send for the whole kit, not for single parts (those have the kit's room). Multiple
    SoundFont sounds share one stream.
-   Resuming after a pause strikes the held notes again (2026-12-23), but starting or
-   seeking into the middle of a note does not, and a track unmuted while playing comes in with
-   its next note. A bent note on the SoundFont can end early when another track is muted (its
+   Starting inside a note strikes it there (2027-01-01), but a track unmuted while playing
+   comes in with its next note. A bent note on the SoundFont can end early when another track is muted (its
    lent MIDI channel may change), and with more than 15 melodic tracks a plain one too
    (2026-12-24). Stopping `gscore-cli play --port` with Ctrl+C can leave notes hanging in an external
    synth. The output device can be chosen since 2026-11-26 (on Linux from PulseAudio's

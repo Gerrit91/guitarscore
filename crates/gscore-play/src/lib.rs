@@ -78,9 +78,9 @@ pub use order::playback_order;
 // model.
 pub use gscore_model::{Fade, HarmonicKind, InstrumentKind, StrokeDirection};
 pub use performance::{
-    Attack, MAX_LANES, Performance, PerformanceLane, PerformanceLevelChange, PerformanceMixChange,
-    PerformanceSoundChange, PerformanceTrack, PerformanceWahChange, PlayedNote, RESTRIKE_LEAST,
-    StringKind, TrackEngine,
+    Attack, Held, MAX_LANES, Performance, PerformanceLane, PerformanceLevelChange,
+    PerformanceMixChange, PerformanceSoundChange, PerformanceTrack, PerformanceWahChange,
+    PlayedNote, RESTRIKE_LEAST, StringKind, TrackEngine,
 };
 pub use pitch::PitchShape;
 pub use player::{LiveNote, PlayError, PlayState, Player, Replaced, Scheduler, TEMPO_SCALE_RANGE};

@@ -1099,9 +1099,9 @@ impl Sink for SynthSink<'_> {
         }
     }
 
-    fn restrike(&mut self) {
-        self.2.restrike();
-        self.3.restrike();
+    fn restrike(&mut self, held: gscore_play::Held) {
+        self.2.restrike(held);
+        self.3.restrike(held);
     }
 
     fn send_timed(&mut self, event: &TimedEvent) {

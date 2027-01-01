@@ -2,7 +2,7 @@
 //! is in a performance's notes: which ones are due, once each, also when the performance is
 //! swapped for a rebuilt one while it plays. Nothing here allocates.
 
-use gscore_play::{Performance, PlayedNote};
+use gscore_play::{Held, Performance, PlayedNote};
 
 /// The next note to start, in the order of `Performance::by_start`.
 #[derive(Debug)]
@@ -13,8 +13,8 @@ pub(crate) struct NoteCursor {
     from: Option<u64>,
     /// `next` must be found again.
     lost: bool,
-    /// Whether the notes held where playback resumes are struck again.
-    restrike: bool,
+    /// Which notes held where playback begins or goes on are struck there.
+    restrike: Option<Held>,
     /// How many notes the performance has (`None` after a stop: places mean nothing then).
     notes: Option<usize>,
 }
@@ -24,8 +24,8 @@ pub(crate) struct NoteCursor {
 pub(crate) struct Found {
     /// Places in `by_start` kept from before mean other notes now.
     pub(crate) moved: bool,
-    /// The notes held at the position are to be struck again.
-    pub(crate) restrike: bool,
+    /// The notes held at the position that are to be struck.
+    pub(crate) restrike: Option<Held>,
 }
 
 impl NoteCursor {
@@ -34,7 +34,7 @@ impl NoteCursor {
             next: 0,
             from: None,
             lost: true,
-            restrike: false,
+            restrike: None,
             notes: None,
         }
     }
@@ -48,7 +48,7 @@ impl NoteCursor {
     pub(crate) fn silence(&mut self) {
         self.from = None;
         self.lost = true;
-        self.restrike = false;
+        self.restrike = None;
         self.notes = None;
     }
 
@@ -69,10 +69,10 @@ impl NoteCursor {
         moved
     }
 
-    /// Playback resumes after a pause: held notes are struck again.
-    pub(crate) fn restrike(&mut self) {
+    /// Playback begins or goes on at the position: the notes `held` there are struck.
+    pub(crate) fn restrike(&mut self, held: Held) {
         self.lost = true;
-        self.restrike = true;
+        self.restrike = Some(held);
     }
 
     /// Another performance is played from here on, without a stop.
@@ -87,7 +87,7 @@ impl NoteCursor {
         if !std::mem::take(&mut self.lost) {
             return Found {
                 moved: false,
-                restrike: false,
+                restrike: None,
             };
         }
         self.next = performance.by_start.partition_point(|&index| {
@@ -100,7 +100,7 @@ impl NoteCursor {
         let notes = Some(performance.by_start.len());
         Found {
             moved: std::mem::replace(&mut self.notes, notes) != notes,
-            restrike: std::mem::take(&mut self.restrike),
+            restrike: self.restrike.take(),
         }
     }
 

@@ -11,7 +11,7 @@ use gscore_guitar::StringModel;
 
 use crate::chains::ChainKnobs;
 
-use gscore_play::{MidiEvent, PlayState, Scheduler, Sequence, StringKind, TimedEvent};
+use gscore_play::{Held, MidiEvent, PlayState, Scheduler, Sequence, StringKind, TimedEvent};
 
 /// A command for a backend.
 #[derive(Debug)]
@@ -132,9 +132,10 @@ pub(crate) trait Sink {
     /// setup (program, volume, pan) reaches its own tracks.
     fn follow(&mut self, _sequence: &Arc<Sequence>) {}
 
-    /// Playback resumes after a pause: a backend that plays the performance's notes itself
-    /// strikes the held ones again (their events come through [`Sink::send_timed`]).
-    fn restrike(&mut self) {}
+    /// Playback begins or goes on in the middle of the song: a backend that plays the
+    /// performance's notes itself strikes those `held` there (their events come through
+    /// [`Sink::send_timed`]).
+    fn restrike(&mut self, _held: Held) {}
 }
 
 /// A sequence being played, paused or stopped.
@@ -142,9 +143,11 @@ pub(crate) trait Sink {
 pub(crate) struct Transport {
     scheduler: Option<Scheduler>,
     state: PlayState,
-    /// A pause ended the sounding notes and nothing moved since: resuming strikes the held
-    /// ones again.
-    held: bool,
+    /// Which notes held at the position are struck when playback goes on there: all that a
+    /// pause ended, or the written ones after a seek.
+    held: Option<Held>,
+    /// Where playback last began: at the start, where a seek went or where a loop starts over.
+    began: u64,
     /// The ticks played over and over, and how often it started over.
     looped: Option<(u64, u64)>,
     passes: u64,
@@ -182,7 +185,8 @@ impl Default for Transport {
         Transport {
             scheduler: None,
             state: PlayState::Stopped,
-            held: false,
+            held: None,
+            began: 0,
             looped: None,
             passes: 0,
             begins: None,
@@ -234,7 +238,8 @@ impl Transport {
                     out.send_timed(event);
                 }
             }
-            self.held = false;
+            self.held = None;
+            self.began = 0;
             self.begins = Some(begins);
             self.state = PlayState::Playing;
         }
@@ -320,7 +325,7 @@ impl Transport {
         match command {
             Command::Load(sequence) => {
                 self.silence(out);
-                self.held = false;
+                self.held = None;
                 self.looped = None;
                 self.begins = None;
                 let old = self.scheduler.replace(Scheduler::new(sequence));
@@ -339,14 +344,14 @@ impl Transport {
                         // From the start: the setup (programs, volume, pan) comes with the
                         // first events.
                         s.jump(0, now);
+                        self.began = 0;
                     } else {
                         s.resume(now);
-                        if self.held {
-                            out.restrike();
-                            s.restrike(|event| out.send_timed(event));
+                        if let Some(held) = self.held {
+                            strike(s, held, out);
                         }
                     }
-                    self.held = false;
+                    self.held = None;
                     self.state = PlayState::Playing;
                 }
             }
@@ -354,12 +359,12 @@ impl Transport {
                 if self.state == PlayState::Playing {
                     self.silence(out);
                     self.state = PlayState::Paused;
-                    self.held = true;
+                    self.held = Some(Held { since: self.began });
                 }
             }
             Command::Stop => {
                 self.silence(out);
-                self.held = false;
+                self.held = None;
                 self.begins = None;
                 if let Some(s) = &mut self.scheduler {
                     s.jump(0, now);
@@ -385,10 +390,11 @@ impl Transport {
             },
             Command::Seek(tick) => {
                 self.silence(out);
-                self.held = false;
+                self.held = None;
                 self.begins = None;
                 if let Some(s) = &mut self.scheduler {
                     s.jump(tick, now);
+                    self.began = s.position();
                     if s.position() > 0 {
                         // The setup is the sequence's own: its channels are its tracks'.
                         out.follow(s.sequence());
@@ -396,7 +402,10 @@ impl Transport {
                             out.send(event.event);
                         }
                     }
-                    if self.state == PlayState::Stopped {
+                    if self.state == PlayState::Playing {
+                        strike(s, Held::WRITTEN, out);
+                    } else {
+                        self.held = Some(Held::WRITTEN);
                         self.state = PlayState::Paused;
                     }
                 }
@@ -469,9 +478,11 @@ impl Transport {
                 }
                 out.wrap(s.sequence(), (start, end));
                 s.jump(start, reached);
+                self.began = start;
                 for event in s.setup().filter(|_| start > 0) {
                     out.send(event.event);
                 }
+                strike(s, Held::WRITTEN, out);
                 self.passes = self.passes.saturating_add(1);
             }
         }
@@ -494,6 +505,12 @@ impl Transport {
             out.silence(s.sequence());
         }
     }
+}
+
+/// Strikes the notes `held` where `scheduler` is.
+fn strike(scheduler: &Scheduler, held: Held, out: &mut impl Sink) {
+    out.restrike(held);
+    scheduler.restrike(held, |event| out.send_timed(event));
 }
 
 /// A live note as the MIDI message an output without strings plays.

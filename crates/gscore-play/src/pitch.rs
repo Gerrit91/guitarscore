@@ -47,6 +47,9 @@ pub struct PitchShape {
     pub(crate) bend: Option<Curve>,
     pub(crate) whammy: Option<Curve>,
     pub(crate) length: u64,
+    /// How much of the movement is over when the note starts, in ticks: of a note struck
+    /// again for its rest.
+    pub(crate) over: u64,
 }
 
 /// A vibrato: how far the pitch swings either way (cents), how long one swing takes and
@@ -81,6 +84,7 @@ impl PitchShape {
             bend: None,
             whammy: None,
             length: 0,
+            over: 0,
         }
     }
 
@@ -95,6 +99,7 @@ impl PitchShape {
             bend: None,
             whammy: None,
             length: 0,
+            over: 0,
         }
     }
 
@@ -111,6 +116,7 @@ impl PitchShape {
             bend: None,
             whammy: None,
             length: 0,
+            over: 0,
         }
     }
 
@@ -125,6 +131,7 @@ impl PitchShape {
             bend: None,
             whammy: None,
             length: 0,
+            over: 0,
         }
     }
 
@@ -145,6 +152,7 @@ impl PitchShape {
             bend: None,
             whammy: None,
             length: 0,
+            over: 0,
         }
     }
 
@@ -159,6 +167,7 @@ impl PitchShape {
             bend: None,
             whammy: None,
             length: 0,
+            over: 0,
         }
     }
 
@@ -263,12 +272,21 @@ impl PitchShape {
 }
 
 impl PitchShape {
+    /// The movement of a note struck again when `ticks` of it are over.
+    pub(crate) fn rest_from(self, ticks: u64) -> Self {
+        PitchShape {
+            over: self.over.saturating_add(ticks),
+            ..self
+        }
+    }
+
     /// The offset from the note's own pitch in cents, `offset` ticks after the note starts.
     /// It follows the same shape the pitch bend messages are taken from: the ramp from the
     /// start offset to the target, the bend and whammy curves spread over the note, and the
     /// vibrato's sine. With no curves and no vibrato it moves in a straight line (the MIDI
     /// path approximates that line in a few steps).
     pub fn cents_at(&self, offset: u64) -> f64 {
+        let offset = offset.saturating_add(self.over);
         let cents_per_quarter_tone = 50.0_f64;
         let sampled = self.vibrato.is_some() || self.bend.is_some() || self.whammy.is_some();
         let progress = if self.ramp == 0 {

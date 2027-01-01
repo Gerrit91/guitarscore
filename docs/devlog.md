@@ -13892,3 +13892,10 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
 - With the cursor alone, a note effect goes on the note under it and no longer on its whole
   chord, so a plain bass note can sit under a harmonic. A selected beat, or a cursor on a
   string the chord does not use, still means every note.
+- Playback that begins inside a note strikes it there: from the cursor, after a click while it
+  plays, behind a count-in, and in every pass of a loop. Meant are notes whose written length,
+  ties included, reaches over the place (`PlayedNote::written_end`, `Held`); what only rings on
+  from before, by let ring or the sustain pedal, stays silent, also when playback is paused and
+  goes on. Drum hits and notes with less than a thirty-second left are not struck. On the
+  SoundFont and a MIDI port a moving note's borrowed channel is set up first, which a jump used
+  to skip.

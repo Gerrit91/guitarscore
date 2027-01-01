@@ -9,7 +9,6 @@ What does not work yet, or not as you might expect.
 | Topic | Limitation |
 |---|---|
 | **Guitar sound** | Some steel and electric notes still have audible flaws in pitch, buzz or balance |
-| **Starting mid-note** | A long note is not heard when playback starts in the middle of it |
 | **Crowded music** | Signs can touch in very full bars. Move them in [design mode](page.md#move-signs-by-hand) |
 | **Recording** | Notes can be entered with a MIDI instrument step by step, not in real time |
 | **MusicXML** | At most four voices per staff are read |
