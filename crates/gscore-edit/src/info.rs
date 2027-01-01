@@ -35,6 +35,13 @@ const TRACK: ParamInfo = ParamInfo {
     help: "Track, 1-based",
 };
 
+const CLEF_LAST: ParamInfo = ParamInfo {
+    name: "last",
+    required: false,
+    default: Some("until the next clef change"),
+    help: "The last measure it changes, 1-based",
+};
+
 const MEASURE: ParamInfo = ParamInfo {
     name: "measure",
     required: true,
@@ -1947,8 +1954,9 @@ pub(crate) const SET_CLEF: CommandInfo = CommandInfo {
     id: "set_clef",
     aliases: &[],
     label: "Set the clef",
-    help: "Sets the clef of one track's standard-notation staff at a measure.",
-    params: &[TRACK, MEASURE, CLEF],
+    help: "Sets the clef of one track's standard-notation staff from a measure on, until \
+           the next clef change.",
+    params: &[TRACK, MEASURE, CLEF, CLEF_LAST],
 };
 
 pub(crate) const SET_PICKUP: CommandInfo = CommandInfo {

@@ -40,6 +40,8 @@ pub(super) struct Target {
     pub(super) dialog: Dialog,
     pub(super) measure: MeasureIndex,
     pub(super) track: TrackIndex,
+    /// The last of several selected bars, for a clef: it changes exactly those.
+    pub(super) last: Option<MeasureIndex>,
 }
 
 /// What the staff tiles keep between frames.
@@ -68,6 +70,8 @@ pub(super) struct StaffState {
     pub(super) endings: u8,
     pub(super) feel: Feel,
     pub(super) fermata: Option<Fermata>,
+    /// Whether the beat has one, which the window can remove.
+    had_fermata: bool,
     /// Where in the bar the fermata goes: the cursor's beat (whole notes in).
     pub(super) fermata_at: gscore_model::Duration,
     /// The bar's jumps and codas.
@@ -104,6 +108,7 @@ impl Default for StaffState {
             endings: 0,
             feel: Feel::None,
             fermata: None,
+            had_fermata: false,
             fermata_at: gscore_model::Duration::ZERO,
             directions: Vec::new(),
             directions_elsewhere: Vec::new(),
@@ -127,10 +132,15 @@ impl StaffState {
 
     /// Takes the drafts from `snapshot` and opens `dialog` on the cursor's bar.
     pub(super) fn open_dialog(&mut self, dialog: Dialog, snapshot: &PaletteSnapshot) {
+        let bars = snapshot
+            .selection
+            .map(|own| (own.first_measure(), own.last_measure()))
+            .filter(|(first, last)| dialog == Dialog::Clef && first != last);
         self.open = Some(Target {
             dialog,
-            measure: snapshot.measure,
+            measure: bars.map_or(snapshot.measure, |(first, _)| first),
             track: snapshot.cursor.track,
+            last: bars.map(|(_, last)| last),
         });
         self.pos = None;
         self.focus_title = true;
@@ -163,7 +173,8 @@ impl StaffState {
         self.repeat_count = snapshot.repeat.end_repeats.unwrap_or(1).max(1);
         self.endings = snapshot.repeat.endings;
         self.feel = snapshot.feel;
-        self.fermata = snapshot.fermata;
+        self.fermata = snapshot.fermata.or(Some(Fermata::Medium));
+        self.had_fermata = snapshot.fermata.is_some();
         self.fermata_at = snapshot.fermata_at;
         self.directions.clone_from(&snapshot.directions);
         self.directions_elsewhere
@@ -219,6 +230,16 @@ impl StaffState {
                                     |text: &str| egui::Button::new(text).min_size(vec2(84.0, 28.0));
                                 if ui.add(button("Cancel")).clicked() {
                                     outcome = Outcome::Cancel;
+                                }
+                                if target.dialog == Dialog::Fermata
+                                    && ui
+                                        .add_enabled(self.had_fermata, button("Remove"))
+                                        .on_hover_text("No fermata")
+                                        .on_disabled_hover_text("This beat has no fermata")
+                                        .clicked()
+                                {
+                                    self.fermata = None;
+                                    outcome = Outcome::Ok;
                                 }
                                 let tokens = style::tokens(ui);
                                 let ok =
@@ -285,6 +306,7 @@ impl StaffState {
             Dialog::Clef => Command::SetClef {
                 track: target.track,
                 measure: target.measure,
+                last: target.last,
                 clef: self.clef,
             },
             Dialog::Section => {

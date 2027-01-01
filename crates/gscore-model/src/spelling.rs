@@ -4,6 +4,7 @@
 
 use gscore_gp::{KeptPitch, SpelledPitch};
 
+use crate::effects::OctaveSign;
 use crate::error::ModelError;
 use crate::song::Song;
 use crate::views::{NoteKind, NoteView, TrackView};
@@ -185,13 +186,19 @@ fn key_alters(letter: usize, key: i8) -> i32 {
 /// The lines and spaces of the staff, counted as steps of the written scale: `octave * 7 +
 /// letter`, so C4 is 28 and the D above it 29.
 impl TrackView<'_> {
-    /// The step `note` is written on in a bar where the song has `key` sharps; `None` for a
-    /// drum and for a note without a pitch.
-    pub fn written_step(&self, note: &NoteView<'_>, key: i8) -> Option<i32> {
+    /// The step `note` is written on in a bar where the song has `key` sharps, in a beat under
+    /// `octave` (see [`crate::Song::octave_at`]); `None` for a drum and for a note without a
+    /// pitch.
+    pub fn written_step(
+        &self,
+        note: &NoteView<'_>,
+        key: i8,
+        octave: Option<OctaveSign>,
+    ) -> Option<i32> {
         let accidental = self.spelling(note, key)?.accidental;
         let written = i32::from(self.written_pitch(note).ok()?.get());
         let natural = written
-            .saturating_add(self.staff_shift())
+            .saturating_add(self.staff_shift_under(octave))
             .saturating_sub(accidental.semitones());
         let class = natural.rem_euclid(12);
         let letter = LETTERS.iter().position(|(_, own)| *own == class)?;
@@ -204,8 +211,9 @@ impl TrackView<'_> {
     }
 
     /// The pitch ([`Self::written_pitch`]) of a note written on `step` without an accidental
-    /// in a bar where the song has `key` sharps; `None` outside MIDI's range and for drums.
-    pub fn pitch_on_step(&self, step: i32, key: i8) -> Option<Pitch> {
+    /// in a bar where the song has `key` sharps, in a beat under `octave`; `None` outside
+    /// MIDI's range and for drums.
+    pub fn pitch_on_step(&self, step: i32, key: i8, octave: Option<OctaveSign>) -> Option<Pitch> {
         if self.is_percussion() {
             return None;
         }
@@ -217,7 +225,7 @@ impl TrackView<'_> {
             .saturating_mul(12)
             .saturating_add(*class)
             .saturating_add(key_alters(letter, self.shown_key(key)));
-        let pitch = written.saturating_sub(self.staff_shift());
+        let pitch = written.saturating_sub(self.staff_shift_under(octave));
         Pitch::new(u8::try_from(pitch).ok()?).ok()
     }
 

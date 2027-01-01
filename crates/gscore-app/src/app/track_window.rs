@@ -1066,7 +1066,7 @@ impl Choices {
             commands.push(Command::SetTrackStaves { track, staves });
         }
         if let Some(clef) = self.clef.filter(|_| !drums) {
-            commands.extend(clefs(track, clef, bars));
+            commands.push(clefs(track, clef, bars));
         }
         if self.grand && !before.grand && !drums {
             commands.push(Command::SetGrandStaff { track, on: true });
@@ -1147,7 +1147,7 @@ impl Choices {
                 commands.push(Command::SetTrackInstrument { track, instrument });
             }
             if let Some(clef) = self.clef {
-                commands.extend(clefs(track, clef, song.measure_count()));
+                commands.push(clefs(track, clef, song.measure_count()));
             }
         }
         commands.push(Command::SetTrackStaves {
@@ -1166,13 +1166,14 @@ impl Choices {
     }
 }
 
-/// The commands that write `track` in `clef`, in each of its `bars`: every bar has its own.
-fn clefs(track: TrackIndex, clef: Clef, bars: usize) -> impl Iterator<Item = Command> {
-    (0..bars).map(move |bar| Command::SetClef {
+/// The command that writes `track` in `clef`, in all of its `bars`.
+fn clefs(track: TrackIndex, clef: Clef, bars: usize) -> Command {
+    Command::SetClef {
         track,
-        measure: MeasureIndex::new(bar),
+        measure: MeasureIndex::new(0),
+        last: Some(MeasureIndex::new(bars.saturating_sub(1))),
         clef,
-    })
+    }
 }
 
 /// The commands that tune the strings of `track` to `strings`, the lowest first.

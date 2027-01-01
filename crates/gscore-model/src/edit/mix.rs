@@ -34,24 +34,53 @@ impl Song {
         Ok(change)
     }
 
-    /// Sets the clef a measure's standard-notation staff uses.
+    /// Sets the clef of a track's standard-notation staff from a measure on, until the next
+    /// clef change, or in exactly the measures up to `last`. (Guitar Pro stores a clef in every
+    /// bar.)
     pub fn set_clef(
         &mut self,
         track: TrackIndex,
         measure: crate::position::MeasureIndex,
+        last: Option<crate::position::MeasureIndex>,
         clef: crate::style::Clef,
     ) -> Result<Change, ModelError> {
-        self.edit_measure(track, measure, |m| {
-            let previous = (clef_of(m), m.has_clef);
-            m.clef = clef.to_gp();
-            m.has_clef = true;
-            Ok(Change {
-                kind: ChangeKind::Clef {
-                    track,
-                    measure,
-                    previous,
-                },
-            })
+        let shown = |view: &crate::TrackView<'_>, index: usize| {
+            view.shown_clef(crate::position::MeasureIndex::new(index))
+        };
+        let first = measure.get();
+        let count = self.measure_count();
+        if last.is_some_and(|last| last < measure || last.get() >= count) {
+            return Err(ModelError::Invalid(format!(
+                "the last measure of a clef must be between its first one and {count}"
+            )));
+        }
+        // The bars that were drawn in the same clef as the first one follow it.
+        let end = self.track(track).map_or(first, |view| {
+            if let Some(last) = last {
+                return last.get();
+            }
+            let old = shown(&view, first);
+            (first.saturating_add(1)..view.measures().len())
+                .take_while(|index| old != Some(clef) && shown(&view, *index) == old)
+                .last()
+                .unwrap_or(first)
+        });
+        let mut previous = Vec::new();
+        for index in first..=end {
+            let bar = crate::position::MeasureIndex::new(index);
+            previous.push(self.edit_measure(track, bar, |m| {
+                let previous = (clef_of(m), m.has_clef);
+                m.clef = clef.to_gp();
+                m.has_clef = true;
+                Ok(previous)
+            })?);
+        }
+        Ok(Change {
+            kind: ChangeKind::Clef {
+                track,
+                measure,
+                previous,
+            },
         })
     }
 

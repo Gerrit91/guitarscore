@@ -1168,7 +1168,14 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         Command::SetClef {
             track: TrackIndex::new(1),
             measure: MeasureIndex::new(2),
+            last: None,
             clef: Clef::Tenor,
+        },
+        Command::SetClef {
+            track: TrackIndex::new(0),
+            measure: MeasureIndex::new(0),
+            last: Some(MeasureIndex::new(3)),
+            clef: Clef::Bass,
         },
         Command::SetPickup { pickup: true },
         Command::SetFreeTime {

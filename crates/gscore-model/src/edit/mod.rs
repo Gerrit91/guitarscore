@@ -601,11 +601,12 @@ enum ChangeKind {
         measure: MeasureIndex,
         previous: bool,
     },
-    /// A measure's clef changed; `previous` is the clef and whether the file stored one.
+    /// The clef changed from a measure on; `previous` is the clef of each of the bars it
+    /// changed in and whether the file stored one.
     Clef {
         track: TrackIndex,
         measure: MeasureIndex,
-        previous: (crate::style::Clef, bool),
+        previous: Vec<(crate::style::Clef, bool)>,
     },
     /// A measure's bar-repetition (simile) mark changed; `previous` is its stored value.
     SimileMark {
@@ -883,8 +884,10 @@ impl Change {
             | ChangeKind::Feel { .. }
             | ChangeKind::Pickup { .. }
             | ChangeKind::FreeTime { .. }
-            | ChangeKind::Clef { .. }
             | ChangeKind::SimileMark { .. } => 0,
+            ChangeKind::Clef { previous, .. } => previous
+                .len()
+                .saturating_mul(size_of::<(crate::style::Clef, bool)>()),
             ChangeKind::Directions { previous, .. } => previous.len(),
             ChangeKind::ScoreViews { previous } => {
                 previous
@@ -1853,11 +1856,16 @@ impl Song {
                 track,
                 measure,
                 previous,
-            } => self.edit_measure(*track, *measure, |m| {
-                m.clef = previous.0.to_gp();
-                m.has_clef = previous.1;
+            } => {
+                for (index, (clef, stored)) in (measure.get()..).zip(previous) {
+                    self.edit_measure(*track, MeasureIndex::new(index), |m| {
+                        m.clef = clef.to_gp();
+                        m.has_clef = *stored;
+                        Ok(())
+                    })?;
+                }
                 Ok(())
-            }),
+            }
             ChangeKind::SimileMark {
                 track,
                 measure,

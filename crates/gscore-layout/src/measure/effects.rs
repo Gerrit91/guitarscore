@@ -380,6 +380,7 @@ impl MeasureLayout {
                 *slot = last && joined(next, |(first, _)| first);
             }
         }
+        (joins.octave_from_previous, joins.octave_to_next) = super::octaves::joins(line, offset);
         let lines = measure
             .columns
             .iter()
@@ -519,7 +520,7 @@ impl MeasureLayout {
 /// palm-mute and let-ring runs (in [`UnderRow::ALL`]'s order), and its bend arrows (bits
 /// by string line, see [`super::held_bends::bend_over_barline`]; the barline's link draws
 /// those).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct UnderJoins {
     pub(crate) from_previous: [bool; 2],
     pub(crate) to_next: [bool; 2],
@@ -528,6 +529,10 @@ pub(crate) struct UnderJoins {
     /// The strings (see `held_bends::string_bit`) whose last note's bend goes on, on the
     /// notation staff, over the barline to the next measure's first note.
     pub(crate) notation_bend_to_next: u32,
+    /// The octave sign's line that comes in from the measure before and the one that goes on
+    /// into the next: how far out of the staff it has to stand for the notes there.
+    pub(crate) octave_from_previous: Option<f32>,
+    pub(crate) octave_to_next: Option<f32>,
 }
 
 /// A row of marks below the staff.

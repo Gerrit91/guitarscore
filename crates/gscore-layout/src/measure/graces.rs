@@ -5,7 +5,7 @@
 //! stem and flag. On the tab it is a smaller fret number. The group sits left of the main
 //! note's own left edge (its accidental included), so the two never overlap.
 
-use gscore_model::{Grace as ModelGrace, NoteKind, NoteView};
+use gscore_model::{Grace as ModelGrace, NoteKind, NoteView, OctaveSign};
 
 use super::{Column, Tops};
 use crate::Context;
@@ -53,7 +53,13 @@ pub(super) struct Grace {
 }
 
 /// A grace note from a GP6/GP7 grace beat: the note itself carries string and fret.
-pub(super) fn from_note(note: NoteView<'_>, ctx: &Context<'_>, key: i8) -> Option<Grace> {
+/// `octave` is the sign it is written under.
+pub(super) fn from_note(
+    note: NoteView<'_>,
+    octave: Option<OctaveSign>,
+    ctx: &Context<'_>,
+    key: i8,
+) -> Option<Grace> {
     let string = note.string().ok()?;
     let effect = note.grace();
     let dead = note.kind() == NoteKind::Dead || effect.is_some_and(|grace| grace.dead);
@@ -62,7 +68,8 @@ pub(super) fn from_note(note: NoteView<'_>, ctx: &Context<'_>, key: i8) -> Optio
             return None;
         }
         let pitch = notation.track.written_pitch(&note).ok()?;
-        Some(notation.clef.place_grace(pitch.get(), key, notation.shift))
+        let shift = notation.under(octave).shift;
+        Some(notation.clef.place_grace(pitch.get(), key, shift))
     });
     let fret = note.fret().ok().map(|fret| fret.get());
     let text = if dead {
@@ -82,10 +89,11 @@ pub(super) fn from_note(note: NoteView<'_>, ctx: &Context<'_>, key: i8) -> Optio
     ))
 }
 
-/// A grace note attached to a normal note.
+/// A grace note attached to a normal note, in a beat under `octave`.
 pub(super) fn from_effect(
     note: NoteView<'_>,
     effect: ModelGrace,
+    octave: Option<OctaveSign>,
     ctx: &Context<'_>,
     key: i8,
 ) -> Option<Grace> {
@@ -99,7 +107,8 @@ pub(super) fn from_effect(
             .written_pitch_at(string, effect.fret)
             .or_else(|_| notation.track.written_pitch(&note))
             .ok()?;
-        Some(notation.clef.place_grace(pitch.get(), key, notation.shift))
+        let shift = notation.under(octave).shift;
+        Some(notation.clef.place_grace(pitch.get(), key, shift))
     });
     let text = if effect.dead {
         "x".to_owned()

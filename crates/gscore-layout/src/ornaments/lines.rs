@@ -47,7 +47,7 @@ const LABEL_GAP: f32 = 0.3;
 /// Dash and gap lengths of the under-staff lines.
 const DASH: (f32, f32) = (0.5, 0.3);
 /// Thickness of the under-staff rows; heavier than slurs so they read as text rows.
-const ANNOTATION_THICKNESS: f32 = 0.2;
+pub(crate) const ANNOTATION_THICKNESS: f32 = 0.2;
 /// Safety cap for the dash loop.
 const MAX_DASHES: usize = 4096;
 

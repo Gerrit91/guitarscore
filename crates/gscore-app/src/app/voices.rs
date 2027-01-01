@@ -189,9 +189,13 @@ pub(super) fn spot(
     // The note of a beat on the line, or right beside it.
     let note = |at: Cursor| {
         let beat = song.beat(at.position())?;
+        let octave = song.octave_at(at.position());
         beat.notes()
             .filter(|note| note.kind() != gscore_model::NoteKind::Rest)
-            .filter_map(|note| Some((staff.written_step(&note, key)?, note.string().ok()?)))
+            .filter_map(|note| {
+                let step = staff.written_step(&note, key, octave)?;
+                Some((step, note.string().ok()?))
+            })
             .filter(|(step, _)| step.abs_diff(line.step) <= u32::from(near))
             .min_by_key(|(step, _)| step.abs_diff(line.step))
     };

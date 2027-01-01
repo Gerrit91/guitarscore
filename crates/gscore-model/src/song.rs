@@ -458,6 +458,21 @@ impl Song {
             .beat(position.beat)
     }
 
+    /// The octave sign the notes of a beat are written under: its own or, for a grace note,
+    /// that of the beat it leads to.
+    pub fn octave_at(&self, position: BeatPosition) -> Option<crate::OctaveSign> {
+        let voice = self
+            .staff(position.track, position.staff)?
+            .measure(position.measure)?
+            .voice(position.voice)?;
+        for beat in voice.beats().skip(position.beat.get()) {
+            if beat.octave().is_some() || !beat.is_grace() {
+                return beat.octave();
+            }
+        }
+        None
+    }
+
     /// Problems that do not prevent opening or editing: measures that are not completely
     /// filled, notes on strings the track lacks, several notes on one string, odd frets.
     /// Empty if there are none.

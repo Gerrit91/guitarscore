@@ -6,7 +6,7 @@ use gscore_model::{Fret, Grace, GraceSpeed};
 
 use super::harmonic_editor::{buttons, keys};
 use super::shape_editor::Outcome;
-use super::staff_widgets::{choice, glyph_in};
+use super::staff_widgets::{choice, sign_in};
 use super::style;
 
 /// Width of the dialog's content.
@@ -194,7 +194,7 @@ impl GraceEditor {
                 name,
                 detail,
                 |painter, rect, ink| {
-                    glyph_in(painter, rect, sign, 34.0, 8.0, ink);
+                    sign_in(painter, rect, sign, 24.0, ink);
                 },
             )
             .clicked()
@@ -214,7 +214,7 @@ impl GraceEditor {
                 name,
                 detail,
                 |painter, rect, ink| {
-                    glyph_in(painter, rect, &sign, 30.0, 6.0, ink);
+                    sign_in(painter, rect, &sign, 26.0, ink);
                 },
             )
             .clicked()

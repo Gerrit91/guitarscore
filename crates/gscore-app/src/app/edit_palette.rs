@@ -134,7 +134,7 @@ pub(super) struct PaletteSnapshot {
     pub(super) key: Option<gscore_model::KeySignature>,
     /// The score shows the sounding notes (the page setup's).
     pub(super) concert_tone: bool,
-    /// The clef of the cursor's measure (treble when the file stores none).
+    /// The clef of the cursor's measure (treble for a drum kit).
     pub(super) clef: gscore_model::Clef,
     /// Whether the cursor's measure is in free time.
     pub(super) free_time: bool,
@@ -474,8 +474,7 @@ impl PaletteSnapshot {
             key: song.key_signature(measure),
             concert_tone: song.page_setup().concert_tone,
             clef: track
-                .and_then(|track| track.measure(measure))
-                .and_then(|measure| measure.clef())
+                .and_then(|track| track.shown_clef(measure))
                 .unwrap_or(gscore_model::Clef::Treble),
             free_time: song.free_time(measure).unwrap_or(false),
             similes: track.map_or_else(Vec::new, |track| {

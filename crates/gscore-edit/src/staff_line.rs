@@ -328,7 +328,8 @@ impl TabEditor {
             step = step.saturating_add(by);
         }
         let staff = song.staff(at.track, at.staff);
-        let to = staff.and_then(|staff| staff.pitch_on_step(step, key));
+        let octave = song.octave_at(at);
+        let to = staff.and_then(|staff| staff.pitch_on_step(step, key, octave));
         let pitch = staff.zip(song.beat(at)).and_then(|(staff, beat)| {
             let note = beat.notes().find(|note| note.string().ok() == Some(string));
             staff.written_pitch(&note?).ok()
@@ -361,7 +362,8 @@ impl TabEditor {
         let song = self.editor.song();
         let track = song.track(self.cursor.track);
         let staff = song.staff(self.cursor.track, self.cursor.staff);
-        let pitch = staff.and_then(|staff| staff.pitch_on_step(step, key));
+        let octave = song.octave_at(self.cursor.position());
+        let pitch = staff.and_then(|staff| staff.pitch_on_step(step, key, octave));
         if !pitch.is_some_and(|pitch| PITCHES.contains(&pitch.get())) {
             return Outcome::Nothing;
         }
@@ -441,7 +443,7 @@ impl TabEditor {
             .staff(at.track, at.staff)
             .ok_or(FingeringError::NoStrings)?;
         let pitch = staff
-            .pitch_on_step(step, self.key())
+            .pitch_on_step(step, self.key(), song.octave_at(at))
             .ok_or(FingeringError::NoStrings)?;
         let neck = written_neck(staff)?;
         let beside = self.notes_at(at);
@@ -474,9 +476,13 @@ impl TabEditor {
         if beat.kind() != BeatKind::Normal {
             return Vec::new();
         }
+        let octave = song.octave_at(at);
         beat.notes()
             .filter(|note| note.kind() != NoteKind::Rest)
-            .filter_map(|note| Some((staff.written_step(&note, key)?, note.string().ok()?)))
+            .filter_map(|note| {
+                let step = staff.written_step(&note, key, octave)?;
+                Some((step, note.string().ok()?))
+            })
             .collect()
     }
 
@@ -494,8 +500,9 @@ impl TabEditor {
         let near = staff
             .and_then(|staff| written_neck(staff).ok())
             .map_or(i16::from(MIDDLE_C), |neck| self.reference_pitch(&neck));
+        let octave = song.octave_at(self.cursor.position());
         let away = |step: &i32| {
-            let pitch = staff.and_then(|staff| staff.pitch_on_step(*step, key));
+            let pitch = staff.and_then(|staff| staff.pitch_on_step(*step, key, octave));
             pitch.map_or(u16::MAX, |pitch| i16::from(pitch.get()).abs_diff(near))
         };
         (0..70).min_by_key(away).unwrap_or(28)

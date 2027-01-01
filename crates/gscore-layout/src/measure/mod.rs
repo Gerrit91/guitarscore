@@ -13,6 +13,7 @@ mod gaps;
 mod grace_marks;
 mod graces;
 mod held_bends;
+mod octaves;
 pub(crate) use held_bends::{HeldIn, HeldStarts, ReleaseSpan, held_into_next, string_bit};
 mod raise;
 mod rest_run;
@@ -22,7 +23,7 @@ pub(crate) use align::align;
 pub(crate) use draw::{TIE_IN_ROOM, draw_barline_links};
 pub(crate) use effects::UnderJoins;
 pub(crate) use raise::raise;
-pub(crate) use settle::{mark_area, move_op, settle_links};
+pub(crate) use settle::{level_octaves, mark_area, move_op, numbers_over_octaves, settle_links};
 
 use gscore_model::{
     BeatIndex, BeatView, Duration, Dynamic, MeasureIndex, MeasureView, TabRhythm, TimeSignature,
@@ -557,6 +558,8 @@ impl MeasureLayout {
         // The hairpin each voice is under and the barre it holds, by voice.
         let mut hairpins = std::collections::BTreeMap::new();
         let mut barres = std::collections::BTreeMap::new();
+        // The octave sign of the beat that sounds, with its voice.
+        let mut under_octave: Option<(usize, gscore_model::OctaveSign)> = None;
         for (column_index, (onset, beats)) in starts.onsets.iter().enumerate() {
             let next = starts
                 .onsets
@@ -593,7 +596,12 @@ impl MeasureLayout {
                 .iter()
                 .filter(|beat| beat.kind() != gscore_model::BeatKind::Empty)
                 .find_map(|beat| beat.note_value().ok()?.tuplet());
-            data.octave = plain.iter().find_map(BeatView::octave);
+            let sign = |&(voice, beat): &(usize, BeatView<'_>)| Some((voice, beat.octave()?));
+            // A beat of another voice that starts under a signed one is under its sign too.
+            under_octave = beats.iter().find_map(sign).or_else(|| {
+                under_octave.filter(|(own, _)| beats.iter().all(|(voice, _)| voice != own))
+            });
+            data.octave = under_octave.map(|(_, sign)| sign);
             data.chord = beats.iter().find_map(|&(voice, beat)| {
                 Some((VoiceIndex::new(voice), beat.index(), beat.chord_diagram()?))
             });
@@ -608,10 +616,13 @@ impl MeasureLayout {
             let mut group = 0_usize;
             for voice in 0..voice_count {
                 if let Some(grace_beats) = starts.graces.get(&(voice, *onset)) {
+                    let main = beats.iter().find(|(own, _)| *own == voice);
+                    let main = main.and_then(|(_, beat)| beat.octave());
                     for grace_beat in grace_beats {
+                        let octave = grace_beat.octave().or(main);
                         let mut drew = false;
                         for note in grace_beat.notes() {
-                            if let Some(grace) = graces::from_note(note, ctx, key) {
+                            if let Some(grace) = graces::from_note(note, octave, ctx, key) {
                                 data.graces.push(Grace { group, ..grace });
                                 drew = true;
                             }
@@ -626,7 +637,8 @@ impl MeasureLayout {
             for &(_, beat) in beats {
                 for note in beat.notes() {
                     if let Some(grace) = note.grace()
-                        && let Some(grace) = graces::from_effect(note, grace, ctx, key)
+                        && let Some(grace) =
+                            graces::from_effect(note, grace, beat.octave(), ctx, key)
                     {
                         data.graces.push(Grace { group, ..grace });
                         group = group.saturating_add(1);

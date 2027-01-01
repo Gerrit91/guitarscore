@@ -94,9 +94,10 @@ fn lines(harness: &App, at: usize) -> Vec<i32> {
     let song = editor(harness).song();
     let track = song.track(TrackIndex::new(0)).unwrap();
     let notes = song.beat(beat(at).position()).unwrap();
+    let octave = song.octave_at(beat(at).position());
     let mut lines: Vec<_> = notes
         .notes()
-        .filter_map(|note| track.written_step(&note, 0))
+        .filter_map(|note| track.written_step(&note, 0, octave))
         .collect();
     lines.sort_unstable();
     lines

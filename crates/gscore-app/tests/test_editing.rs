@@ -4028,3 +4028,71 @@ fn the_ends_of_a_selection_are_dragged() {
     assert_eq!(bars.first_measure(), first.measure);
     assert_eq!(bars.last_measure(), measure(first.measure.get() + 1));
 }
+
+#[test]
+fn a_clef_changes_every_selected_bar_and_else_holds_until_the_next_one() {
+    use gscore_edit::Selection;
+    use gscore_model::Clef::{Bass, Treble};
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let track = TrackIndex::new(0);
+    let choose = |harness: &mut Harness<'_, GuitarScoreApp>, clef: &str| {
+        harness.get_by_label("Clef").scroll_to_me();
+        harness.run();
+        harness.get_by_label("Clef").click();
+        harness.run();
+        harness.get_by_label(clef).click();
+        harness.get_by_label("OK").click();
+        harness.run();
+        let song = harness.state().document().unwrap().song();
+        let view = song.track(track).unwrap();
+        (0..song.measure_count())
+            .map(|bar| view.shown_clef(MeasureIndex::new(bar)).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let count = harness.state().document().unwrap().song().measure_count();
+    assert!(count > 3);
+    let select = |harness: &mut Harness<'_, GuitarScoreApp>, last: usize| {
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor.set_selection(Some(Selection::Measures {
+            anchor: MeasureIndex::new(0),
+            focus: MeasureIndex::new(last),
+            track: Some(track),
+        }));
+        harness.run();
+    };
+    select(&mut harness, count - 1);
+    assert_eq!(choose(&mut harness, "Bass clef"), vec![Bass; count]);
+    select(&mut harness, 1);
+    let clefs = choose(&mut harness, "Treble clef");
+    assert_eq!(clefs[..3], [Treble, Treble, Bass]);
+    assert!(clefs[2..].iter().all(|clef| *clef == Bass));
+}
+
+#[test]
+fn the_fermata_window_offers_one_and_takes_it_off_again() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let measure = harness
+        .state()
+        .document()
+        .unwrap()
+        .editor()
+        .cursor()
+        .measure;
+    let steps = [
+        ("OK", Some(gscore_model::Fermata::Medium)),
+        // It shows the one that is there, and can take it off.
+        ("OK", Some(gscore_model::Fermata::Medium)),
+        ("Remove", None),
+    ];
+    for (button, expected) in steps {
+        harness.get_by_label("Fermata").scroll_to_me();
+        harness.run();
+        harness.get_by_label("Fermata").click();
+        harness.run();
+        harness.get_by_label(button).click();
+        harness.run();
+        let song = harness.state().document().unwrap().song();
+        let there = song.fermata_at(measure, gscore_model::Duration::ZERO);
+        assert_eq!(there, expected);
+    }
+}

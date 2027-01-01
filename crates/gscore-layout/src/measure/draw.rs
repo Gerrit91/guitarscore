@@ -992,26 +992,14 @@ impl MeasureLayout {
             ctx.staff.height()
         };
         let octaves = ops.len();
-        for (index, column) in self.columns.iter().enumerate() {
-            let Some(octave) = column.octave else {
-                continue;
-            };
-            let Some(&at) = xs.get(index) else {
-                continue;
-            };
-            draw_octave(
-                at,
-                span_end(index),
-                octave_top,
-                octave_height,
-                octave,
-                tops.notation
-                    .and_then(|_| self.octave_reach(index))
-                    .map(|(_, reach)| reach),
-                ctx,
-                ops,
-            );
-        }
+        self.draw_octaves(
+            &xs,
+            (x, right),
+            (octave_top, octave_height),
+            tops.notation.is_some(),
+            joins,
+            ops,
+        );
         if tops.notation.is_none() {
             over_rhythm(ops, octaves);
         }
@@ -1859,39 +1847,15 @@ impl MeasureLayout {
             below = below.max(self.column_depth(index).unwrap_or(0.0));
             match self.octave_reach(index) {
                 Some((true, reach)) => below = below.max(reach),
-                Some((false, reach)) => above = above.max(reach),
+                // A measure number at either end of the bar stands over the sign.
+                Some((false, reach)) => {
+                    let number = self.number_height + super::settle::OCTAVE_NUMBER_GAP;
+                    above = above.max(reach + number);
+                }
                 None => {}
             }
         }
         (above, below)
-    }
-
-    /// Whether the octave sign of column `index` goes below the notation staff, and how far
-    /// out of the staff its outer edge is, clear of the column's notes.
-    fn octave_reach(&self, index: usize) -> Option<(bool, f32)> {
-        /// The usual distance, and the sign's height with the gap to a note.
-        const USUAL: (f32, f32) = (1.3, 2.15);
-        const ROOM: f32 = 0.95;
-        const STEM: f32 = 3.5;
-        let column = self.columns.get(index)?;
-        if column.octave?.below() {
-            let notes = self.column_depth(index).unwrap_or(0.0);
-            return Some((true, USUAL.0.max(notes + ROOM)));
-        }
-        let notes = column.notation.iter().flatten().filter_map(|item| {
-            let NotationItem::Chord(chord) = item else {
-                return None;
-            };
-            let high = chord.heads.last()?;
-            let stem = chord.stem_up() && chord.value >= 2;
-            let reach = match (stem, high.accidental) {
-                (true, _) => STEM,
-                (false, Some(_)) => 1.76,
-                (false, None) => 0.5,
-            };
-            Some(high.position.saturating_sub(8) as f32 / 2.0 + reach)
-        });
-        Some((false, USUAL.1.max(notes.fold(0.0, f32::max) + ROOM)))
     }
 
     /// How far below the notation staff's bottom line the lowest ink of column `index`
@@ -2003,50 +1967,6 @@ fn moved_rest(item: &NotationItem) -> Option<(i32, i32)> {
     };
     let (low, high) = notation::rest_span(*glyph);
     (*shift != 0).then(|| (low.saturating_add(*shift), high.saturating_add(*shift)))
-}
-
-/// An octave sign over or under the staff: "8va", "8vb", "15ma" or "15mb" and a line to the
-/// end of the column's space; its outer edge is `reach` out of the staff.
-#[allow(clippy::too_many_arguments)]
-fn draw_octave(
-    x: f32,
-    end: f32,
-    top: f32,
-    staff_height: f32,
-    octave: gscore_model::OctaveSign,
-    reach: Option<f32>,
-    ctx: &Context<'_>,
-    ops: &mut Vec<DrawOp>,
-) {
-    let below = octave.below();
-    let y = if below {
-        top + staff_height + reach.unwrap_or(1.4)
-    } else {
-        top - reach.map_or(1.5, |reach| reach - 0.65)
-    };
-    let label = octave.label();
-    let drawn = ops.len();
-    ops.push(DrawOp::Text {
-        text: label.to_owned(),
-        at: Point::new(x, y),
-        size: 0.9,
-        font: TextFont::Regular,
-        anchor: TextAnchor::Start,
-        color: ColorToken::Annotation,
-    });
-    let width = ctx.fonts.text.width(label, 0.9);
-    let line_y = if below { y - 0.9 } else { y + 0.35 };
-    let from = x + width + 0.25;
-    let to = end.max(from);
-    if to > from {
-        ops.push(DrawOp::Line {
-            from: Point::new(from, line_y),
-            to: Point::new(to, line_y),
-            thickness: 0.08,
-            color: ColorToken::Annotation,
-        });
-    }
-    movable::tag(ops, drawn, MarkKind::Octave, None, x, top);
 }
 
 /// A large cross across a staff for a dead slapped beat, centered on `x`.

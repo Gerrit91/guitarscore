@@ -8,9 +8,12 @@
 
 use std::ops::Range;
 
+use gscore_model::MarkKind;
+
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
 use crate::glyph::Glyph;
+use crate::movable::{MarkTag, Shape};
 
 /// How far two boxes must reach into each other to run into each other: font boxes are a
 /// little generous.
@@ -21,6 +24,8 @@ const GAP: f32 = 0.18;
 const MOST: f32 = 14.0;
 /// How far a mark may be lifted over what crosses a barline: the room usually kept free.
 const LEAST_ROOM: f32 = 3.0;
+/// The gap between an octave sign and a measure number.
+pub(crate) const OCTAVE_NUMBER_GAP: f32 = 0.35;
 /// How many times one mark is lifted at most, each time over another obstacle.
 const TRIES: usize = 64;
 /// Straight pieces a curve is looked at in.
@@ -138,16 +143,7 @@ pub(crate) fn settle_links(ops: &mut Vec<DrawOp>, start: usize, ctx: &Context<'_
     }
     let mut marks = marks(ops, 0, &[], None, ctx);
     for (index, op) in ops.iter().enumerate() {
-        if let DrawOp::Text {
-            text,
-            size,
-            anchor: TextAnchor::Start,
-            color: ColorToken::Annotation,
-            ..
-        } = op
-            && (*size - ctx.options.measure_number_size).abs() < f32::EPSILON
-            && text.chars().all(|c| c.is_ascii_digit())
-        {
+        if is_bar_number(op, ctx) {
             marks.push(Mark {
                 ops: index..index.saturating_add(1),
                 area: area_of(op, ctx),
@@ -175,6 +171,100 @@ pub(crate) fn settle_links(ops: &mut Vec<DrawOp>, start: usize, ctx: &Context<'_
         .filter(|other| near(&other.area))
         .collect();
     let _ = lift_clear(ops, marks, all, None, LEAST_ROOM);
+}
+
+/// Whether `op` is a measure number.
+fn is_bar_number(op: &DrawOp, ctx: &Context<'_>) -> bool {
+    matches!(op, DrawOp::Text {
+        text,
+        size,
+        anchor: TextAnchor::Start,
+        color: ColorToken::Annotation,
+        ..
+    } if (*size - ctx.options.measure_number_size).abs() < f32::EPSILON
+        && text.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// Puts the measure numbers that an octave sign runs into, or nearly does, over it.
+pub(crate) fn numbers_over_octaves(ops: &mut [DrawOp], ctx: &Context<'_>) {
+    let signs: Vec<Area> = ops
+        .iter()
+        .enumerate()
+        .filter_map(|(index, op)| match op {
+            DrawOp::Mark(tag) if tag.kind == MarkKind::Octave => {
+                let drawn = ops.get(index.saturating_sub(tag.ops)..index)?.iter();
+                Some(drawn.fold(Area::NONE, |area, op| area.with(area_of(op, ctx))))
+            }
+            _ => None,
+        })
+        .collect();
+    for op in ops.iter_mut().filter(|op| is_bar_number(op, ctx)) {
+        let own = area_of(op, ctx);
+        let over = signs
+            .iter()
+            .filter(|sign| {
+                own.left < sign.right + OCTAVE_NUMBER_GAP
+                    && own.right > sign.left - OCTAVE_NUMBER_GAP
+                    && own.top < sign.bottom + OCTAVE_NUMBER_GAP
+                    && own.bottom > sign.top - OCTAVE_NUMBER_GAP
+            })
+            .map(|sign| own.bottom - sign.top + OCTAVE_NUMBER_GAP)
+            .reduce(f32::max);
+        if let Some(by) = over {
+            lift(op, by);
+        }
+    }
+}
+
+/// Puts the parts of an octave sign's line in several bars back on one height, where some of
+/// them gave way: that of the one furthest from the staff.
+pub(crate) fn level_octaves(ops: &mut [DrawOp]) {
+    struct Part {
+        ops: Range<usize>,
+        y: f32,
+    }
+    let mut lines: Vec<(MarkTag, Vec<Part>)> = Vec::new();
+    for (index, op) in ops.iter().enumerate() {
+        let DrawOp::Mark(tag) = op else { continue };
+        let (MarkKind::Octave, Shape::Run(goes_on, _)) = (tag.kind, tag.shape) else {
+            continue;
+        };
+        let own = index.saturating_sub(tag.ops)..index;
+        // The dashes; a hook stands upright.
+        let level = ops.get(own.clone()).unwrap_or_default().iter();
+        let y = level.rev().find_map(|op| match op {
+            DrawOp::Line { from, to, .. } if from.y.to_bits() == to.y.to_bits() => Some(from.y),
+            _ => None,
+        });
+        let Some(y) = y else { continue };
+        let part = Part { ops: own, y };
+        let staff = |tag: &MarkTag| tag.bar.map(|(track, staff, _)| (track, staff));
+        let before = lines
+            .iter_mut()
+            .rev()
+            .find(|(last, _)| staff(last) == staff(tag))
+            .filter(|(last, _)| goes_on && matches!(last.shape, Shape::Run(_, true)));
+        match before {
+            Some((last, parts)) => {
+                *last = tag.clone();
+                parts.push(part);
+            }
+            None => lines.push((tag.clone(), vec![part])),
+        }
+    }
+    for (last, parts) in lines {
+        let heights = parts.iter().map(|part| part.y);
+        let furthest = if last.edge < parts.first().map_or(f32::MIN, |part| part.y) {
+            heights.fold(f32::MIN, f32::max)
+        } else {
+            heights.fold(f32::MAX, f32::min)
+        };
+        for part in &parts {
+            for op in ops.get_mut(part.ops.clone()).unwrap_or_default() {
+                lift(op, part.y - furthest);
+            }
+        }
+    }
 }
 
 /// Moves each of `marks` that runs into one of `all` up until it is clear, by `most` at
@@ -310,6 +400,7 @@ fn marks(
             });
         }
     };
+    let mut hanging: Vec<usize> = Vec::new();
     for stack in stacks {
         add(stack.clone(), None);
     }
@@ -373,13 +464,20 @@ fn marks(
                     .filter(|&before| before >= start)
                     .and_then(|before| ops.get(before))
                     .is_some_and(|before| matches!(before, DrawOp::Polygon { .. }));
-                // An octave sign over the staff, with its line.
-                if matches!(text.as_str(), "8va" | "15ma") {
-                    let after = index.saturating_add(1);
-                    let line = matches!(ops.get(after), Some(DrawOp::Line { .. }));
-                    add(index..after.saturating_add(usize::from(line)), None);
-                } else if arrow || text == "full" || text.contains('/') {
+                if arrow || text == "full" || text.contains('/') {
                     add(one, None);
+                }
+            }
+            // An octave sign with its line; one under the staff gives way downwards.
+            DrawOp::Mark(tag) if tag.kind == MarkKind::Octave => {
+                let own = index.saturating_sub(tag.ops)..index;
+                if own.start >= start {
+                    let drawn = ops.get(own.clone()).unwrap_or_default().iter();
+                    let under = drawn.fold(Area::NONE, |area, op| area.with(area_of(op, ctx)));
+                    if under.top > tag.edge {
+                        hanging.push(own.start);
+                    }
+                    add(own, None);
                 }
             }
             _ => {}
@@ -392,6 +490,9 @@ fn marks(
                 && mark.area.top > line
                 && !stacks.iter().any(|stack| stack.contains(&mark.ops.start));
         }
+    }
+    for mark in &mut marks {
+        mark.hangs |= hanging.contains(&mark.ops.start);
     }
     marks
 }
