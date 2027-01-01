@@ -3923,8 +3923,8 @@ fn the_midi_lights_are_always_shown() {
         harness.get_by_label(name);
     }
     let settings = gscore_app::Settings {
+        // No input: a machine without MIDI, as the CI's, would say so over the picture.
         midi_device_port: Some("No such device".to_owned()),
-        midi_input_port: Some("No such input".to_owned()),
         ..gscore_app::Settings::default()
     };
     let mut harness = app_with_settings(testdata("basic/note_lengths.gp"), settings);
