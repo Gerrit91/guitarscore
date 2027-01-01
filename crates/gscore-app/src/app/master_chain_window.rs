@@ -56,6 +56,13 @@ impl GuitarScoreApp {
         self.set_song_master_chain(chain);
     }
 
+    /// A click on its stomp box: opens the window, or closes it.
+    pub(super) fn toggle_master_chain_window(&mut self) {
+        if self.master_chain_window.take().is_none() {
+            self.open_master_chain_window();
+        }
+    }
+
     /// The master's sound chain window, while it is open.
     pub(super) fn show_master_chain_window(&mut self, ctx: &egui::Context) {
         let Some(mut window) = self.master_chain_window.take() else {

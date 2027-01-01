@@ -683,7 +683,9 @@ fn track_header(
     );
     instrument::paint(&painter, icon, row.instrument, ink);
     // The sound chain's stomp box, left of mute and solo (the mixer strip has one too).
+    // Blue while the chain's window is open, which also says whose it is.
     let stomp = mixer::stomp_rect(rect);
+    let chain_open = view.chains.of_track(index);
     let stomp_response = ui.interact(
         stomp,
         ui.scope_id().with(("track_stomp", index)),
@@ -692,14 +694,19 @@ fn track_header(
     ui.ctx().accesskit_node_builder(stomp_response.id, |node| {
         node.set_label(format!("Sound chain for {}", row.name));
         node.set_role(egui::Role::Button);
+        node.set_toggled(chain_open.into());
     });
-    if stomp_response.hovered() || stomp_response.has_focus() {
+    if chain_open {
+        painter.rect_filled(stomp, 4.0, style::tokens(ui).accent);
+    } else if stomp_response.hovered() || stomp_response.has_focus() {
         painter.rect_filled(stomp, 4.0, visuals.widgets.hovered.weak_bg_fill);
     }
     icons::paint(
         &painter,
         stomp.shrink(1.5),
-        if audible {
+        if chain_open {
+            style::tokens(ui).on_accent
+        } else if audible {
             visuals.text_color()
         } else {
             visuals.weak_text_color()
@@ -710,7 +717,7 @@ fn track_header(
         .on_hover_text("Open this track's sound chain: its blocks, its strings and the tone")
         .clicked()
     {
-        actions.push(GridAction::OpenSoundChain { track: index });
+        actions.push(GridAction::ToggleSoundChain { track: index });
     }
     // The loudspeaker, left of the stomp box (desktop): hear the input through this
     // track's chain. Every row keeps its place, so the eyes stay in one column.

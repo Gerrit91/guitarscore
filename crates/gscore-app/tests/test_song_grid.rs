@@ -100,6 +100,51 @@ fn every_track_row_has_the_sound_chain_stomp_box_before_mute_and_solo() {
     }
 }
 
+/// A track's stomp box is on while its Sound chain window is open, which says whose window it
+/// is; another track's takes the window over, and a second click closes it.
+#[test]
+fn the_stomp_box_shows_whose_sound_chain_is_open_and_closes_it() {
+    use egui::accesskit::Toggled;
+    use egui_kittest::kittest::NodeT;
+    let mut harness = wide_song(2);
+    let labels: Vec<String> = {
+        let song = harness.state().document().unwrap().song();
+        song.tracks()
+            .map(|track| format!("Sound chain for {}", track.name()))
+            .collect()
+    };
+    let on = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<bool> {
+        let toggled = |label: &String| {
+            let node = harness.get_by_label(label);
+            node.accesskit_node().toggled() == Some(Toggled::True)
+        };
+        labels.iter().map(toggled).collect()
+    };
+    let panel = |harness: &Harness<'static, GuitarScoreApp>| {
+        let node = harness.get_by_label("Sound chain");
+        node.accesskit_node().toggled() == Some(Toggled::True)
+    };
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).click_accesskit();
+        harness.run();
+        harness.run();
+    };
+    assert_eq!(on(&harness), [false, false]);
+    click(&mut harness, &labels[0]);
+    assert_eq!(on(&harness), [true, false]);
+    assert!(panel(&harness), "the track panel shows the first track");
+    click(&mut harness, &labels[1]);
+    assert_eq!(on(&harness), [false, true]);
+    assert!(!panel(&harness), "the window is another track's now");
+    click(&mut harness, &labels[1]);
+    assert_eq!(on(&harness), [false, false]);
+    // The track panel's button does the same.
+    click(&mut harness, "Sound chain");
+    assert_eq!(on(&harness), [true, false]);
+    click(&mut harness, "Sound chain");
+    assert_eq!(on(&harness), [false, false]);
+}
+
 /// The song grid's horizontal scroll bar: a wide scroll bar below the grid's top, across
 /// its columns.
 fn horizontal_bar(harness: &Harness<'static, GuitarScoreApp>) -> egui::Rect {

@@ -654,18 +654,21 @@ impl GuitarScoreApp {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 let keymap = &self.keymap;
                 let hint = |action: ActionId| key_hint(keymap, action);
-                mode = score_tiles(ui, step_entry, self.view.design_mode, &hint);
+                let layouts = self.score_views.is_some();
+                mode = score_tiles(ui, step_entry, self.view.design_mode, layouts, &hint);
+                let open_text = tab.edit_palette.effects.open_text();
                 let beat_text = edit_staff::section(
                     ui,
                     &mut tab.edit_palette.staff,
+                    open_text,
                     &snapshot,
                     &hint,
                     &mut commands,
                 );
                 if beat_text == Some(ActionId::EditBeatText) {
-                    tab.edit_palette.effects.open_beat_text(&snapshot);
+                    tab.edit_palette.effects.toggle_beat_text(&snapshot);
                 } else if beat_text == Some(ActionId::EditLyrics) {
-                    tab.edit_palette.effects.open_lyrics(&snapshot);
+                    tab.edit_palette.effects.toggle_lyrics(&snapshot);
                 }
                 style::section(ui, "note_input", "Note input", |ui| {
                     note_length(ui, &mut tab.edit_palette, &snapshot, &hint, &mut commands);
@@ -707,6 +710,7 @@ impl GuitarScoreApp {
                 let ctx = ui.ctx().clone();
                 self.perform_action(gscore_edit::Action::Plain(id), &ctx);
             }
+            Some(ModeTile::Layouts) if self.score_views.is_some() => self.score_views = None,
             Some(ModeTile::Layouts) => self.open_score_views(),
             None => {}
         }
@@ -1159,8 +1163,12 @@ fn note_length(
             "Tuplet…: any number of notes in the time of another{}",
             hint(ActionId::TupletOther)
         );
-        if tiles::wide_tile(ui, face, other.is_some(), true, "Tuplet…", &tip).clicked() {
-            state.tuplet_dialog = Some(TupletDialog::new(state.tuplet));
+        let on = other.is_some() || state.tuplet_dialog.is_some();
+        if tiles::wide_tile(ui, face, on, true, "Tuplet…", &tip).clicked() {
+            state.tuplet_dialog = match state.tuplet_dialog {
+                Some(_) => None,
+                None => Some(TupletDialog::new(state.tuplet)),
+            };
         }
     });
 }
@@ -1404,7 +1412,7 @@ fn note_value_name(value: u16) -> String {
 enum ModeTile {
     /// Switches a mode on or off.
     Switch(ActionId),
-    /// Opens the views and layouts.
+    /// Opens the views and layouts, or closes them.
     Layouts,
 }
 
@@ -1413,6 +1421,7 @@ fn score_tiles(
     ui: &mut egui::Ui,
     step_entry: bool,
     design_mode: bool,
+    layouts: bool,
     hint: &dyn Fn(ActionId) -> String,
 ) -> Option<ModeTile> {
     let mut clicked = None;
@@ -1442,7 +1451,8 @@ fn score_tiles(
             }
             let tip = "Views and layouts: which tracks each view shows, and how many bars its \
                        lines hold, for the whole song and for each section";
-            if tiles::dialog_tile(ui, Face::Bars, false, true, "Views and layouts", tip).clicked() {
+            let label = "Views and layouts";
+            if tiles::window_tile(ui, Face::Bars, false, layouts, true, label, tip).clicked() {
                 clicked = Some(ModeTile::Layouts);
             }
         });
@@ -1471,10 +1481,11 @@ fn beat_buttons(
             commands.extend(rest_commands(state, snapshot));
         }
         // A fermata holds the cursor's beat: next to the rest, which it often sits on.
-        if tiles::dialog_tile(
+        if tiles::window_tile(
             ui,
             Face::Fermata,
             snapshot.fermata.is_some(),
+            state.staff.shows(edit_staff::Dialog::Fermata),
             true,
             "Fermata",
             "Put a fermata over this beat",
@@ -1483,7 +1494,7 @@ fn beat_buttons(
         {
             state
                 .staff
-                .open_dialog(edit_staff::Dialog::Fermata, snapshot);
+                .toggle_dialog(edit_staff::Dialog::Fermata, snapshot);
         }
         let tip = format!(
             "Tie the note to the last one on its string, across rests and bars{}",
@@ -1787,7 +1798,8 @@ fn voice_tiles(
     ] {
         let face = Face::ToVoice { swap };
         let enabled = swap || snapshot.has_notes_to_move();
-        let tile = tiles::dialog_tile(ui, face, false, enabled, label, tip);
+        let open = tiles::menu_open(ui);
+        let tile = tiles::dialog_tile(ui, face, open, enabled, label, tip);
         egui::Popup::menu(&tile).show(|ui| {
             voice_entries(ui, snapshot, swap, &|to| to != own, hint, commands);
         });

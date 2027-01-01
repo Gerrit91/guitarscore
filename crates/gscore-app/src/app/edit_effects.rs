@@ -166,6 +166,8 @@ pub(super) struct EffectsState {
     stroke: Option<dialogs::StrokeEditor>,
     /// What the lyrics dialog asks of the score this frame.
     lyrics_preview: Option<LyricsPreview>,
+    /// The lyrics tile was clicked while the dialog is open: it closes as with Cancel.
+    lyrics_closing: bool,
     /// A finger chosen with a key while a fingering window is open (`Some(None)`: none).
     finger_key: Option<Option<Finger>>,
 }
@@ -889,7 +891,8 @@ pub(super) fn highlight_tile(
 ) {
     let on = HIGHLIGHT_ITEMS
         .iter()
-        .any(|item| is_on_for_targets(item.fx, snapshot));
+        .any(|item| is_on_for_targets(item.fx, snapshot))
+        || tiles::menu_open(ui);
     let tip = "Highlight: a color behind the note under the cursor or the selected beats, also \
                in print";
     let tile = tiles::dialog_tile(ui, Face::Palette, on, true, "Highlight", tip);
@@ -1427,7 +1430,8 @@ impl EffectsState {
                                 | Fx::Rasgueado
                         );
                     let response = if opens {
-                        tiles::dialog_tile(ui, item.face, on, enabled, label, &tip)
+                        let open = self.shows(item.fx);
+                        tiles::window_tile(ui, item.face, on, open, enabled, label, &tip)
                     } else {
                         tiles::tile(ui, item.face, on, enabled, label, &tip)
                     };
@@ -1474,6 +1478,7 @@ impl EffectsState {
             super::edit_palette::string_tiles(ui, snapshot, shown, hint, commands);
         });
         match open {
+            Some(fx) if self.shows(fx) => self.close(fx),
             Some(Fx::Bend) => self.open_bend(snapshot),
             Some(Fx::Whammy) => self.open_whammy(snapshot),
             Some(Fx::AnyHarmonic) => self.open_harmonic(snapshot),

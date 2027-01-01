@@ -1877,7 +1877,7 @@ fn the_track_panel_names_the_tone_and_marks_a_change() {
     harness.run();
     harness.run();
     assert_eq!(tone_name(&harness), format!("{built_in} (changed)"));
-    open_sound_chain(&mut harness);
+    // Its window is open already, at the new block.
     assert_eq!(preset_shown(&harness), format!("{built_in} (changed)"));
 }
 

@@ -130,6 +130,20 @@ impl StaffState {
         self.open.is_some()
     }
 
+    /// Whether `dialog` is the one that is open.
+    pub(super) fn shows(&self, dialog: Dialog) -> bool {
+        self.open.is_some_and(|target| target.dialog == dialog)
+    }
+
+    /// A click on the tile of `dialog`: opens it, or closes it without a change.
+    pub(super) fn toggle_dialog(&mut self, dialog: Dialog, snapshot: &PaletteSnapshot) {
+        if self.shows(dialog) {
+            self.open = None;
+        } else {
+            self.open_dialog(dialog, snapshot);
+        }
+    }
+
     /// Takes the drafts from `snapshot` and opens `dialog` on the cursor's bar.
     pub(super) fn open_dialog(&mut self, dialog: Dialog, snapshot: &PaletteSnapshot) {
         let bars = snapshot
@@ -493,11 +507,19 @@ enum StaffTile<'a> {
     },
 }
 
+/// Which windows of the Staff section's text tiles are open (they belong to the effects).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct OpenText {
+    pub(super) beat_text: bool,
+    pub(super) lyrics: bool,
+}
+
 /// The Staff section: icon tiles, each opening a dialog. Returns the palette action of a
 /// tile that has no staff dialog of its own (the beat text editor is one of the effects).
 pub(super) fn section(
     ui: &mut egui::Ui,
     state: &mut StaffState,
+    open_text: OpenText,
     snapshot: &PaletteSnapshot,
     hint: &dyn Fn(ActionId) -> String,
     commands: &mut Vec<Command>,
@@ -606,8 +628,9 @@ pub(super) fn section(
                         tip,
                         on,
                     } => {
-                        if tiles::dialog_tile(ui, face, on, true, label, tip).clicked() {
-                            state.open_dialog(dialog, snapshot);
+                        let open = state.shows(dialog);
+                        if tiles::window_tile(ui, face, on, open, true, label, tip).clicked() {
+                            state.toggle_dialog(dialog, snapshot);
                         }
                     }
                     StaffTile::BeatText => {
@@ -617,10 +640,11 @@ pub(super) fn section(
                              text{}",
                             hint(ActionId::EditBeatText)
                         );
-                        let beat_text = tiles::dialog_tile(
+                        let beat_text = tiles::window_tile(
                             ui,
                             Face::BeatText,
                             !snapshot.beat_text.is_empty(),
+                            open_text.beat_text,
                             true,
                             "Beat text…",
                             &tip,
@@ -636,10 +660,11 @@ pub(super) fn section(
                             "Lyrics: five lines of syllables under the staff{}",
                             hint(ActionId::EditLyrics)
                         );
-                        let lyrics = tiles::dialog_tile(
+                        let lyrics = tiles::window_tile(
                             ui,
                             Face::TextMore("Ly"),
                             !snapshot.lyric_lines.is_empty(),
+                            open_text.lyrics,
                             true,
                             "Lyrics…",
                             &tip,

@@ -132,22 +132,40 @@ pub(super) fn strips(
                                     .copied()
                                     .unwrap_or_default(),
                                 height,
+                                view.chains.track == Some((index, Some(part.part))),
                                 state,
                                 actions,
                             );
                         }
                     }
                 }
-                reverb_strip(ui, buses.reverb, readings.bus, height, state, actions);
+                reverb_strip(
+                    ui,
+                    buses.reverb,
+                    readings.bus,
+                    height,
+                    view.chains.reverb,
+                    state,
+                    actions,
+                );
                 compressor_strip(
                     ui,
                     buses.compressor,
                     readings.compressor,
                     height,
+                    view.chains.compressor,
                     state,
                     actions,
                 );
-                chorus_strip(ui, buses.chorus, readings.chorus, height, state, actions);
+                chorus_strip(
+                    ui,
+                    buses.chorus,
+                    readings.chorus,
+                    height,
+                    view.chains.chorus,
+                    state,
+                    actions,
+                );
                 // The media's strips come before the master, as their rows do.
                 if let Some(media) = media {
                     let heard = view.media_heard;
@@ -181,6 +199,7 @@ pub(super) fn strips(
                     master,
                     readings.master,
                     height,
+                    view.chains.master,
                     media,
                     view.song_heard,
                     state,
@@ -338,6 +357,7 @@ fn track_strip(
             rect,
             ("plugin-editor", index),
             icons::Icon::WindowRestore,
+            None,
             &format!("Open the plugin editor for {}", row.name),
             "The plugin's own window (or bring it to the front): what it offers is kept \
              with the tone",
@@ -354,10 +374,11 @@ fn track_strip(
         stomp,
         ("stomp", index),
         icons::Icon::StompBox,
+        Some(view.chains.of_track(index)),
         &format!("Sound chain for {}", row.name),
         "Open this track's sound chain: its blocks, its strings and the tone",
     ) {
-        actions.push(GridAction::OpenSoundChain { track: index });
+        actions.push(GridAction::ToggleSoundChain { track: index });
     }
     let (red, green, blue) = row.color.parts();
     labels(
@@ -546,6 +567,7 @@ fn master_strip(
     master: MasterMix,
     level: Reading,
     height: f32,
+    chain_open: bool,
     media: Option<&MediaState>,
     song_heard: bool,
     state: &mut MixerState,
@@ -620,10 +642,11 @@ fn master_strip(
         stomp,
         ("stomp", usize::MAX),
         icons::Icon::StompBox,
+        Some(chain_open),
         "Sound chain for the master",
         "Open the master's sound chain (after the tracks and buses)",
     ) {
-        actions.push(GridAction::OpenMasterChain);
+        actions.push(GridAction::ToggleMasterChain);
     }
     labels(
         &mut strip,
@@ -670,6 +693,8 @@ struct BusStrip<'a> {
     muted: bool,
     meter: Reading,
     height: f32,
+    /// Its window is open.
+    open: bool,
 }
 
 /// A bus's strip: the way into its window, its fader, its level field and its mute. The
@@ -688,6 +713,7 @@ fn bus_strip(
         muted,
         meter,
         height,
+        open,
     } = strip;
     let (rect, _) = ui.allocate_exact_size(vec2(STRIP_WIDTH, height), Sense::hover());
     let visuals = ui.visuals().clone();
@@ -752,6 +778,7 @@ fn bus_strip(
         stomp,
         ("stomp", id),
         icons::Icon::StompBox,
+        Some(open),
         &format!("Sound chain for the {} bus", name.to_lowercase()),
         edit_tip,
     ) {
@@ -776,6 +803,7 @@ fn reverb_strip(
     bus: ReverbBus,
     meter: Reading,
     height: f32,
+    open: bool,
     state: &mut MixerState,
     actions: &mut Vec<GridAction>,
 ) {
@@ -792,6 +820,7 @@ fn reverb_strip(
             muted: bus.muted,
             meter,
             height,
+            open,
         },
         state,
         &mut changes,
@@ -799,7 +828,7 @@ fn reverb_strip(
     for change in changes {
         let mut bus = bus.clone();
         let action = match change {
-            BusChange::Edit => GridAction::OpenReverbBus,
+            BusChange::Edit => GridAction::ToggleReverbBus,
             BusChange::Level { level } => {
                 bus.level = level;
                 GridAction::ReverbBus { bus }
@@ -820,6 +849,7 @@ fn compressor_strip(
     bus: CompressorBus,
     meter: Reading,
     height: f32,
+    open: bool,
     state: &mut MixerState,
     actions: &mut Vec<GridAction>,
 ) {
@@ -836,6 +866,7 @@ fn compressor_strip(
             muted: bus.muted,
             meter,
             height,
+            open,
         },
         state,
         &mut changes,
@@ -843,7 +874,7 @@ fn compressor_strip(
     for change in changes {
         let mut bus = bus.clone();
         let action = match change {
-            BusChange::Edit => GridAction::OpenCompressorBus,
+            BusChange::Edit => GridAction::ToggleCompressorBus,
             BusChange::Level { level } => {
                 bus.level = level;
                 GridAction::CompressorBus { bus }
@@ -864,6 +895,7 @@ fn chorus_strip(
     bus: ChorusBus,
     meter: Reading,
     height: f32,
+    open: bool,
     state: &mut MixerState,
     actions: &mut Vec<GridAction>,
 ) {
@@ -880,6 +912,7 @@ fn chorus_strip(
             muted: bus.muted,
             meter,
             height,
+            open,
         },
         state,
         &mut changes,
@@ -887,7 +920,7 @@ fn chorus_strip(
     for change in changes {
         let mut bus = bus.clone();
         let action = match change {
-            BusChange::Edit => GridAction::OpenChorusBus,
+            BusChange::Edit => GridAction::ToggleChorusBus,
             BusChange::Level { level } => {
                 bus.level = level;
                 GridAction::ChorusBus { bus }
@@ -944,6 +977,7 @@ fn part_strip(
     part: &PartRow,
     level: Reading,
     height: f32,
+    chain_open: bool,
     state: &mut MixerState,
     actions: &mut Vec<GridAction>,
 ) {
@@ -1110,13 +1144,14 @@ fn part_strip(
         stomp,
         ("stomp", id),
         icons::Icon::StompBox,
+        Some(chain_open),
         &format!(
             "Sound chain for the {} part",
             part.part.label().to_lowercase()
         ),
         "Open this part's sound chain: its blocks, before the kit's",
     ) {
-        actions.push(GridAction::OpenSoundChainPart {
+        actions.push(GridAction::ToggleSoundChainPart {
             track,
             part: part.part,
         });
@@ -1490,6 +1525,7 @@ fn strip_icon(
     rect: Rect,
     id: (&'static str, usize),
     icon: icons::Icon,
+    open: Option<bool>,
     label: &str,
     tip: &str,
 ) -> bool {
@@ -1497,17 +1533,22 @@ fn strip_icon(
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(label);
         node.set_role(egui::Role::Button);
+        if let Some(open) = open {
+            node.set_toggled(open.into());
+        }
     });
     let visuals = ui.style().interact(&response);
-    if response.hovered() || response.has_focus() {
-        ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
-    }
-    icons::paint(
-        ui.painter(),
-        rect.shrink(1.0),
-        visuals.fg_stroke.color,
-        icon,
-    );
+    let tokens = style::tokens(ui);
+    let ink = if open == Some(true) {
+        ui.painter().rect_filled(rect, 4.0, tokens.accent);
+        tokens.on_accent
+    } else {
+        if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
+        }
+        visuals.fg_stroke.color
+    };
+    icons::paint(ui.painter(), rect.shrink(1.0), ink, icon);
     response.on_hover_text(tip).clicked()
 }
 
