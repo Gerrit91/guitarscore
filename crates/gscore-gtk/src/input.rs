@@ -13,6 +13,7 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 
 use crate::app::Input;
+use crate::coast;
 
 /// Installs the key controller and the GTK input method context.
 ///
@@ -218,6 +219,7 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
                 log::info!("pointer move {position:?}");
             }
             input.pointer = Some(position);
+            input.coast.pointer_at(position);
             input.push(egui::Event::PointerMoved(position));
         }
     });
@@ -226,6 +228,7 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
         move |_motion| {
             let mut input = input.borrow_mut();
             input.pointer = None;
+            input.coast.stop();
             input.push(egui::Event::PointerGone);
         }
     });
@@ -264,11 +267,6 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
         let input = Rc::clone(input);
         move |controller, dx, dy| {
             let mut input = input.borrow_mut();
-            let unit = if controller.unit() == gdk::ScrollUnit::Surface {
-                egui::MouseWheelUnit::Point
-            } else {
-                egui::MouseWheelUnit::Line
-            };
             // The event's own modifier state, not the last key event's: a stuck Ctrl from a
             // pinch would turn every later scroll into a zoom.
             let modifiers = gdk_modifiers(controller.current_event_state());
@@ -276,14 +274,36 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
             if std::env::var_os("GSCORE_DEBUG_POINTER").is_some() {
                 log::info!("scroll dx={dx} dy={dy} modifiers={modifiers:?}");
             }
-            input.push(egui::Event::MouseWheel {
-                unit,
-                delta: egui::vec2(-dx as f32, -dy as f32),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                modifiers,
-            });
+            let delta = egui::vec2(-dx as f32, -dy as f32);
+            if controller.unit() == gdk::ScrollUnit::Surface {
+                let delta = coast::finger_way(delta, modifiers);
+                input.coast.moved(controller.current_event_time(), delta);
+                for event in coast::smooth(delta, egui::MouseWheelSource::Unknown, modifiers) {
+                    input.push(event);
+                }
+            } else {
+                input.coast.stop();
+                input.push(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta,
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers,
+                });
+            }
             glib::Propagation::Stop
+        }
+    });
+    scroll.connect_scroll_end({
+        let input = Rc::clone(input);
+        move |controller| {
+            let mut input = input.borrow_mut();
+            let (pointer, modifiers) = (input.pointer, input.modifiers);
+            let time = controller.current_event_time();
+            input
+                .coast
+                .lifted(time, std::time::Instant::now(), pointer, modifiers);
+            input.wake();
         }
     });
     area.add_controller(scroll);
@@ -422,6 +442,17 @@ fn event_modifiers(gesture: &gtk4::GestureClick, fallback: egui::Modifiers) -> e
 /// Keeps the tracked modifier state current from the events that carry one: the pointer's have
 /// the state as it is now, a key's the state before it (see [`key_modifiers`]).
 fn sync_event_modifiers(input: &Rc<RefCell<Input>>, event: &gdk::Event) {
+    // A key, a click or fingers put on the trackpad stop a view that is still going.
+    if matches!(
+        event.event_type(),
+        gdk::EventType::KeyPress
+            | gdk::EventType::ButtonPress
+            | gdk::EventType::TouchBegin
+            | gdk::EventType::TouchpadHold
+            | gdk::EventType::TouchpadPinch
+    ) {
+        input.borrow_mut().coast.stop();
+    }
     if !matches!(
         event.event_type(),
         gdk::EventType::KeyPress

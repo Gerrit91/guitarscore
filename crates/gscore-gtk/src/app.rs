@@ -41,6 +41,8 @@ pub(crate) struct Input {
     pub(crate) modifiers: egui::Modifiers,
     pub(crate) pointer: Option<egui::Pos2>,
     pub(crate) held: HashSet<u32>,
+    /// The trackpad's scrolling, which goes on after the fingers lifted.
+    pub(crate) coast: crate::coast::Coast,
     pub(crate) focused: bool,
     /// The user asked the window to close; the app answers with Close or CancelClose.
     pub(crate) close_requested: bool,
@@ -129,7 +131,7 @@ impl Input {
         self.wake = Some(wake);
     }
 
-    fn wake(&self) {
+    pub(crate) fn wake(&self) {
         if let Some(wake) = &self.wake {
             wake();
         }
@@ -145,6 +147,7 @@ impl Default for Input {
             modifiers: egui::Modifiers::NONE,
             pointer: None,
             held: HashSet::new(),
+            coast: crate::coast::Coast::default(),
             focused: true,
             close_requested: false,
             allow_close: false,
@@ -578,6 +581,11 @@ fn render(area: &gtk4::GLArea, window: &gtk4::ApplicationWindow, state: &Rc<RefC
         .viewport_output
         .get(&egui::ViewportId::ROOT)
         .map_or(Duration::from_secs(1), |viewport| viewport.repaint_delay);
+    let delay = if state.borrow().input.borrow().coast.is_going() {
+        Duration::ZERO
+    } else {
+        delay
+    };
     schedule_repaint(area, state, delay);
 }
 
@@ -605,6 +613,9 @@ fn build_raw_input(
     };
     let size = size / zoom;
     let mut input = input.borrow_mut();
+    if take_input && let Some(scroll) = input.coast.step(Instant::now()) {
+        input.events.extend(scroll.map(Queued::Event));
+    }
     let (events, dropped) = if take_input {
         (
             input

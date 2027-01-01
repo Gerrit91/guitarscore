@@ -248,6 +248,10 @@ fn apply_metrics(style: &mut egui::Style) {
     spacing.interact_size = vec2(24.0, 24.0);
     spacing.slider_rail_height = 4.0;
     spacing.combo_width = 120.0;
+    // The GTK window's trackpad scrolling stops at the ends, as in other GTK windows.
+    if cfg!(target_os = "linux") {
+        spacing.scroll.kinetic.rubber_band = false;
+    }
     style.text_styles.insert(
         TextStyle::Heading,
         FontId::new(15.0, FontFamily::Name(BOLD.into())),

@@ -177,7 +177,14 @@ fn band_handle(
         }
     }
     if response.hovered() && shape == BandShape::Bell {
-        let scroll = ui.input(|input| input.smooth_scroll_delta.y);
+        // Only what the fingers do: a view may coast on after them, a value not.
+        let scroll = ui.input(|input| {
+            if input.scroll_source() == Some(egui::MouseWheelSource::Momentum) {
+                0.0
+            } else {
+                input.smooth_scroll_delta.y
+            }
+        });
         if scroll.abs() > f32::EPSILON {
             let new =
                 (*q * (scroll / 200.0).exp()).clamp(knob_ranges::BAND_Q.0, knob_ranges::BAND_Q.1);

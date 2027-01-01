@@ -14,6 +14,7 @@
 #![allow(unsafe_code)]
 
 mod app;
+mod coast;
 mod egl;
 mod host;
 mod input;
