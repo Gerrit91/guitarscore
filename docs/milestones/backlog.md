@@ -39,3 +39,21 @@ None needs the layout arranger, unless it says so.
 - Rare collisions: a slur with a *pp*, a flag down with another voice's eighth rest (tenor clef),
   a tempo mark with a beat text's note sign, a bar number with lyrics, two "let ring" side by side
   in a narrow even grid.
+
+## Talked about, not planned (2027-01-01)
+
+Wishes from the Guitar Pro community, kept here so that they need not be thought through again.
+
+- **Condensed view**: the shown track's repeated bars folded, although another track does not
+  repeat there. Measured on 153 tracks of 26 songs, against a score with multi-bar rests: folding
+  equal bars that follow each other leaves 79 % of the bars, with two endings 73 %, with returning
+  passages written by name 62 % (20 % of the tracks at least halved). A folded bar also stands for
+  several places in the song: cursor, loops, lyrics, sync and editing. If ever, only equal bars in
+  a row with "x4", to look at, in the practice view.
+- **Chord sheet** (only chord names in bars): without a generated accompaniment there is nothing
+  to practise with, and that is a project of its own.
+- **Setlists** (scores and recordings one after another): a list of songs with "next song" in the
+  practice view would do, the next one loaded while the current one plays. The maintainer would
+  not use it.
+- **Writing books** (master pages, text, images, excerpts of scores, engraving details): a layout
+  program's work; scores are exported for one as SVG, PDF or images.
