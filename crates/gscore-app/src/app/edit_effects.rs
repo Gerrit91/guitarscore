@@ -12,7 +12,7 @@ use gscore_edit::{ActionId, Command, VoiceAction};
 use gscore_model::{
     AccentKind, Accidental, Barre, BeamJoin, BeatEffect, BeatPosition, BeatView, BendKind,
     BendPoint, BendShape, Fade, Finger, Golpe, Grace, Hairpin, Hand, Harmonic, HarmonicKind,
-    Legato, NoteEffect, NoteView, OctaveSign, Ornament, Rasgueado, SlapKind, SlideKind,
+    Highlight, Legato, NoteEffect, NoteView, OctaveSign, Ornament, Rasgueado, SlapKind, SlideKind,
     StringNumber, Stroke, StrokeDirection, StrokeKind, TremoloSpeed, Trill, TrillSpeed, Vibrato,
     Wah, WhammyShape,
 };
@@ -23,6 +23,7 @@ use super::edit_effects::dialogs::{TremoloEditor, TrillEditor};
 use super::edit_palette::PaletteSnapshot;
 use super::grace_editor::GraceEditor;
 use super::harmonic_editor::HarmonicEditor;
+use super::icons::{self, Icon};
 use super::lyrics_editor::LyricsEditor;
 use super::shape_editor::ShapeEditor;
 use super::style;
@@ -55,6 +56,7 @@ pub(super) struct NoteState {
     spelling: Option<(gscore_model::Spelling, i32)>,
     /// The note's fret (0 when it has none), for the harmonic and grace note editors.
     fret: u8,
+    highlight: Option<Highlight>,
 }
 
 impl NoteState {
@@ -87,6 +89,7 @@ impl NoteState {
                 Some((staff.spelling(note, key)?, pitch))
             }),
             fret: note.fret().map_or(0, |fret| fret.get()),
+            highlight: note.highlight(),
         }
     }
 }
@@ -105,6 +108,7 @@ pub(super) struct BeatState {
     wah: Option<Wah>,
     barre: Option<Barre>,
     golpe: Option<Golpe>,
+    highlight: Option<Highlight>,
     slashed: bool,
     timer: bool,
     stem_up: Option<bool>,
@@ -129,6 +133,7 @@ impl BeatState {
             wah: beat.wah(),
             barre: beat.barre(),
             golpe: beat.golpe(),
+            highlight: beat.highlight(),
             slashed: beat.is_slashed(),
             timer: beat.has_timer(),
             stem_up: beat.user_stem_up(),
@@ -213,6 +218,10 @@ pub(super) enum Fx {
     Wah(Wah),
     /// A barre: the tile opens the barre window.
     Barre,
+    /// The color behind the selected beats, or behind the note under the cursor.
+    Highlight(Highlight),
+    /// Takes that color away.
+    NoHighlight,
     /// The sign of a golpe.
     Golpe(Golpe),
     /// The beat is written as a slash.
@@ -652,6 +661,45 @@ const WRITING_ITEMS: &[FxItem] = &[
     item(ActionId::ToggleTimer, Face::Text("0:00"), Fx::Timer),
 ];
 
+/// The colors to lay behind beats and notes.
+const HIGHLIGHT_ITEMS: &[FxItem] = &[
+    item(
+        ActionId::HighlightYellow,
+        Face::Highlight(Some(Highlight::Yellow)),
+        Fx::Highlight(Highlight::Yellow),
+    ),
+    item(
+        ActionId::HighlightOrange,
+        Face::Highlight(Some(Highlight::Orange)),
+        Fx::Highlight(Highlight::Orange),
+    ),
+    item(
+        ActionId::HighlightRed,
+        Face::Highlight(Some(Highlight::Red)),
+        Fx::Highlight(Highlight::Red),
+    ),
+    item(
+        ActionId::HighlightGreen,
+        Face::Highlight(Some(Highlight::Green)),
+        Fx::Highlight(Highlight::Green),
+    ),
+    item(
+        ActionId::HighlightBlue,
+        Face::Highlight(Some(Highlight::Blue)),
+        Fx::Highlight(Highlight::Blue),
+    ),
+    item(
+        ActionId::HighlightPurple,
+        Face::Highlight(Some(Highlight::Purple)),
+        Fx::Highlight(Highlight::Purple),
+    ),
+    item(
+        ActionId::RemoveHighlight,
+        Face::Highlight(None),
+        Fx::NoHighlight,
+    ),
+];
+
 /// The accidental a note is written with, its pitch unchanged.
 const ACCIDENTAL_ITEMS: &[FxItem] = &[
     item(
@@ -806,6 +854,12 @@ fn effect_tiles(
     for item in items {
         let label = item.action.label();
         let mut tip = format!("{label}{}", hint(item.action));
+        if let Fx::Highlight(_) = item.fx {
+            tip.push_str(
+                "\nMarks the note under the cursor, or all of the selected beats. \
+                 Also in print; a second click takes it away.",
+            );
+        }
         if let Fx::Octave(sign) = item.fx {
             tip.push('\n');
             tip.push_str(octave_tip(sign));
@@ -814,7 +868,13 @@ fn effect_tiles(
             tip.push_str("\nPut the cursor on a beat first.");
         }
         let on = is_on_for_targets(item.fx, snapshot);
-        if tiles::tile(ui, item.face, on, enabled, label, &tip).clicked() {
+        let tile = if matches!(item.face, Face::Highlight(_)) {
+            // Narrower: the colors and their switch share one row.
+            tiles::color_tile(ui, item.face, on, enabled, label, &tip)
+        } else {
+            tiles::tile(ui, item.face, on, enabled, label, &tip)
+        };
+        if tile.clicked() {
             commands.extend(fx_commands(item.fx, snapshot));
         }
     }
@@ -831,6 +891,7 @@ pub(super) fn faces() -> Vec<Face<'static>> {
         BEAT_ITEMS,
         WRITING_ITEMS,
         ACCIDENTAL_ITEMS,
+        HIGHLIGHT_ITEMS,
         HAIRPIN_ITEMS,
         FADE_ITEMS,
         OCTAVE_ITEMS,
@@ -855,6 +916,7 @@ pub(super) fn fx_item(action: ActionId) -> Option<&'static FxItem> {
         BEAT_ITEMS,
         WRITING_ITEMS,
         ACCIDENTAL_ITEMS,
+        HIGHLIGHT_ITEMS,
     ]
     .into_iter()
     .flatten()
@@ -886,6 +948,7 @@ fn no_beat() -> BeatState {
         wah: None,
         barre: None,
         golpe: None,
+        highlight: None,
         slashed: false,
         timer: false,
         stem_up: None,
@@ -938,6 +1001,8 @@ fn is_on(fx: Fx, note: Option<&NoteState>, beat: &BeatState) -> bool {
         Fx::Wah(wah) => beat.wah == Some(wah),
         Fx::Barre => beat.barre.is_some(),
         Fx::Golpe(golpe) => beat.golpe == Some(golpe),
+        Fx::Highlight(color) => note.map_or(beat.highlight, |note| note.highlight) == Some(color),
+        Fx::NoHighlight => false,
         Fx::Slashed => beat.slashed,
         Fx::Timer => beat.timer,
         Fx::Stem(up) => beat.stem_up == Some(up),
@@ -1036,7 +1101,7 @@ fn is_on_for_targets(fx: Fx, snapshot: &PaletteSnapshot) -> bool {
                     .is_some_and(|state| is_on(fx, Some(state), &none))
             });
     }
-    if fx.on_note() {
+    if fx.on_note() || (matches!(fx, Fx::Highlight(_)) && highlights_notes(snapshot)) {
         !snapshot.target_states.is_empty()
             && snapshot
                 .target_states
@@ -1051,6 +1116,14 @@ fn is_on_for_targets(fx: Fx, snapshot: &PaletteSnapshot) -> bool {
     }
 }
 
+/// Whether a highlight goes behind single notes: with nothing selected, those under the
+/// cursors. A selection is highlighted whole, and so is the beat of a cursor on no note.
+fn highlights_notes(snapshot: &PaletteSnapshot) -> bool {
+    snapshot.selection.is_none()
+        && !snapshot.note_targets.is_empty()
+        && (snapshot.note_exists || snapshot.several)
+}
+
 /// The commands that switch `fx` on the selected notes or beats: on when it is off at the
 /// cursor, off when it is on.
 pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
@@ -1059,6 +1132,26 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
     let targets = &snapshot.note_targets;
     let beats = &snapshot.beats;
     let note_effect = match fx {
+        Fx::Highlight(color) => {
+            let color = (!on).then_some(color);
+            if highlights_notes(snapshot) {
+                apply_note(&mut commands, targets, NoteEffect::Highlight(color));
+            } else {
+                apply_beat(&mut commands, beats, BeatEffect::Highlight(color));
+            }
+            return commands;
+        }
+        Fx::NoHighlight => {
+            let states = snapshot.beat_states.iter().zip(beats);
+            let colored = states.filter(|(beat, _)| beat.highlight.is_some());
+            let colored: Vec<BeatPosition> = colored.map(|(_, at)| *at).collect();
+            apply_beat(&mut commands, &colored, BeatEffect::Highlight(None));
+            let states = snapshot.target_states.iter().zip(targets);
+            let colored = states.filter(|(note, _)| note.highlight.is_some());
+            let colored: Vec<_> = colored.map(|(_, target)| *target).collect();
+            apply_note(&mut commands, &colored, NoteEffect::Highlight(None));
+            return commands;
+        }
         Fx::Dead => {
             for (at, string) in targets {
                 commands.push(Command::SetDeadNote {
@@ -1347,10 +1440,24 @@ impl EffectsState {
             row(ui, BEAT_ITEMS, commands);
         });
         style::section(ui, "writing", "Notation", |ui| {
-            super::edit_palette::voice_row(ui, snapshot, voices, hint, commands);
+            let shown = super::edit_palette::voice_row(ui, snapshot, voices, hint, commands);
             row(ui, WRITING_ITEMS, commands);
             row(ui, ACCIDENTAL_ITEMS, commands);
             super::edit_palette::string_tiles(ui, snapshot, hint, commands);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(2.0, 3.0);
+                effect_tiles(ui, HIGHLIGHT_ITEMS, snapshot, hint, commands);
+                let action = ActionId::ToggleHighlightsShown;
+                let icon = if *shown { Icon::Eye } else { Icon::EyeOff };
+                let tip = format!(
+                    "{}{}, on the page and in print",
+                    action.label(),
+                    hint(action)
+                );
+                if icons::toggle_button(ui, icon, action.label(), &tip, *shown).clicked() {
+                    *shown = !*shown;
+                }
+            });
         });
         match open {
             Some(Fx::Bend) => self.open_bend(snapshot),

@@ -11,6 +11,7 @@ mod describe;
 pub mod diff;
 pub mod drum_preset;
 mod external_send;
+pub mod highlights;
 pub mod labels;
 pub mod lines;
 pub mod merge;

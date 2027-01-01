@@ -137,6 +137,7 @@ pub(super) fn part(beat: &GpBeat, goes: impl Fn(&GpNote) -> bool) -> GpBeat {
         octave: beat.octave.clone(),
         status: BeatStatus::Normal,
         grace: beat.grace,
+        highlight: beat.highlight,
         kept,
         ..GpBeat::default()
     }
@@ -198,6 +199,8 @@ fn join(there: &mut GpBeat, own: GpBeat) -> Result<(), String> {
     if sound(there) != sound(&own) {
         return Err("has a beat with other effects there".to_owned());
     }
+    // Of two colors the one there stays: nothing is lost by it.
+    there.highlight = there.highlight.or(own.highlight);
     let notes = take_written(there, own)?;
     there.notes.extend(notes);
     Ok(())

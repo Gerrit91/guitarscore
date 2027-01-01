@@ -98,6 +98,8 @@ pub struct LayoutOptions {
     /// [`crate::ColorToken::VoiceNotation`]), for a screen that shows which voice is edited.
     /// Nothing moves with it.
     pub mark_voices: bool,
+    /// Draw the colors behind highlighted beats and notes.
+    pub highlights: bool,
     /// The voice whose dynamics, crescendos and decrescendos are written, for a screen that
     /// shows which voice is edited; a staff without this voice writes the first one's.
     /// `None`: on each beat the first voice's that has one there.
@@ -397,6 +399,7 @@ impl Default for LayoutOptions {
             tempo_before: None,
             goes_on: false,
             mark_voices: false,
+            highlights: true,
             dynamics_of: None,
             line_scope: None,
             note_spacing: NoteSpacing::PLAIN,

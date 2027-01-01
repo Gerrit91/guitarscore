@@ -464,6 +464,8 @@ pub enum NoteEffect {
     /// The accidental it is written with: the same pitch on another line (`None`: as the
     /// key signature has it).
     Accidental(Option<crate::Accidental>),
+    /// The color behind the note; `None` removes it.
+    Highlight(Option<crate::Highlight>),
 }
 
 /// One effect of a beat to set or clear; every other effect stays as it was.
@@ -511,6 +513,8 @@ pub enum BeatEffect {
     Stem(Option<bool>),
     /// How the beat's beam goes on to the next beat.
     Beam(crate::BeamJoin),
+    /// The color behind the whole beat; `None` removes it.
+    Highlight(Option<crate::Highlight>),
 }
 
 impl NoteEffect {
@@ -541,6 +545,7 @@ impl NoteEffect {
                 };
             }
             NoteEffect::Ghost(on) => note.effect.ghost_note = *on,
+            NoteEffect::Highlight(color) => note.highlight = *color,
             NoteEffect::Accent(accent) => {
                 note.effect.accentuated_note = accent.is_some();
                 note.effect.heavy_accentuated_note = matches!(accent, Some(AccentKind::Heavy));
@@ -609,6 +614,7 @@ impl BeatEffect {
                 beat.kept.golpe = golpe.map(|golpe| golpe.name().to_owned());
             }
             BeatEffect::Slashed(on) => beat.kept.slashed = *on,
+            BeatEffect::Highlight(color) => beat.highlight = *color,
             // The seconds are worked out when they are shown, as Guitar Pro does.
             BeatEffect::Timer(on) => beat.kept.timer = on.then(|| "0".to_owned()),
             BeatEffect::Stem(up) => signs::set_user_stem(&mut beat.kept, *up),

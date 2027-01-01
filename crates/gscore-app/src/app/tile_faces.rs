@@ -147,6 +147,8 @@ pub(crate) enum Face<'a> {
     SimileDouble,
     /// A golpe over the staff (with a finger) or under it (with the thumb).
     Golpe { below: bool },
+    /// A note on its highlight's color; without one, the sign to remove it.
+    Highlight(Option<gscore_model::Highlight>),
     /// A sharp and a flat with a line between them: the same note written another way.
     Enharmonic,
     /// A slash on the staff's middle lines, as rhythm slashes are written.
@@ -437,6 +439,23 @@ pub(super) fn paint_face(painter: &Painter, rect: Rect, face: Face<'_>, ink: Col
         Face::CircledText(text) => {
             painter.circle_stroke(c, 9.5, Stroke::new(1.4, ink));
             lettering(painter, c, text, 12.0, false, ink);
+        }
+        Face::Highlight(color) => {
+            let area = Rect::from_center_size(c, vec2(19.0, 19.0));
+            match color {
+                Some(color) => {
+                    let token = gscore_layout::ColorToken::Highlight(color);
+                    let paper = crate::canvas::color(gscore_layout::Theme::LIGHT.color(token));
+                    painter.rect_filled(area, 2.0, paper);
+                    let note = Color32::from_rgb(0x10, 0x10, 0x10);
+                    music_glyph(painter, at(0.0, 5.5), "\u{E1D5}", 17.0, note);
+                }
+                None => {
+                    let edge = Stroke::new(1.2, ink);
+                    painter.rect_stroke(area, 2.0, edge, egui::StrokeKind::Inside);
+                    painter.line_segment([area.left_bottom(), area.right_top()], edge);
+                }
+            }
         }
         Face::Golpe { below } => {
             let side = if below { 1.0 } else { -1.0 };

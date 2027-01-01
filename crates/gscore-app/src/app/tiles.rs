@@ -43,6 +43,19 @@ pub(crate) fn tile(
     sized_tile(ui, TILE, face, selected, enabled, label, tip, false)
 }
 
+/// A [`tile`] for a color, narrower than the others.
+pub(crate) fn color_tile(
+    ui: &mut egui::Ui,
+    face: Face<'_>,
+    selected: bool,
+    enabled: bool,
+    label: &str,
+    tip: &str,
+) -> Response {
+    let size = vec2(23.0, TILE.y);
+    sized_tile(ui, size, face, selected, enabled, label, tip, false)
+}
+
 /// A [`tile`] low enough for a table's row.
 pub(crate) fn row_tile(
     ui: &mut egui::Ui,

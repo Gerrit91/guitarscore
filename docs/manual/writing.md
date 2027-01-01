@@ -3,7 +3,7 @@
 [Tablature](#tablature) · [Standard notation](#standard-notation) ·
 [Step entry](#step-entry) · [Selecting](#selecting) · [Command palette](#command-palette) ·
 [Chords](#chords) · [Voices](#voices) · [Fingering](#fingering) · [Bars](#bars) · [Text](#text) ·
-[History](#history)
+[Highlights](#highlights) · [History](#history)
 
 ## Tablature
 
@@ -176,6 +176,18 @@ choose **Whole neck** for the easiest fingering. The score shows the result befo
 The page layout puts lyrics **Below staff** or **Above staff**, or hides them.
 
 **Beat text** is the tile beside it.
+
+## Highlights
+
+Colors behind the notes, for practice, teaching or your own marks. They are printed and exported too.
+Other programs do not show them.
+
+| To | Do |
+|---|---|
+| Mark one note | Put the cursor on it and choose a color under **Notation** |
+| Mark beats or bars | Select them and choose a color |
+| Take a color away | Choose it again, or the crossed-out tile |
+| Hide all highlights, also in print | The eye beside the colors |
 
 ## History
 

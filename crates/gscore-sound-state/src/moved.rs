@@ -69,14 +69,14 @@ fn is_unmoved(end: &(i16, i16)) -> bool {
 }
 
 /// The numbers of the track's staves.
-fn staves(song: &Song, track: TrackIndex) -> std::ops::Range<usize> {
+pub(crate) fn staves(song: &Song, track: TrackIndex) -> std::ops::Range<usize> {
     let count = (0..)
         .take_while(|&staff| song.staff(track, StaffIndex::new(staff)).is_some())
         .count();
     0..count
 }
 
-fn is_zero(value: &usize) -> bool {
+pub(crate) fn is_zero(value: &usize) -> bool {
     *value == 0
 }
 
@@ -87,6 +87,8 @@ pub struct PutBack {
     pub bars: Vec<usize>,
     /// The tracks that were not found again.
     pub tracks: Vec<String>,
+    /// The bars whose highlights found no place, counted from 0, in order.
+    pub highlights: Vec<usize>,
 }
 
 /// How many bars a message names before it only counts the rest.
@@ -97,20 +99,9 @@ impl PutBack {
     pub fn message(&self) -> Option<String> {
         let mut parts = Vec::new();
         if !self.bars.is_empty() {
-            let mut names: Vec<String> = self
-                .bars
-                .iter()
-                .take(NAMED_BARS)
-                .map(|bar| bar.saturating_add(1).to_string())
-                .collect();
-            let more = self.bars.len().saturating_sub(NAMED_BARS);
-            if more > 0 {
-                names.push(format!("{more} more"));
-            }
-            let noun = if self.bars.len() == 1 { "bar" } else { "bars" };
             parts.push(format!(
-                "Moved marks in {noun} {} were put back, because the notes there have changed.",
-                listed(&names)
+                "Moved marks in {} were put back, because the notes there have changed.",
+                bars_text(&self.bars)
             ));
         }
         if !self.tracks.is_empty() {
@@ -120,8 +111,28 @@ impl PutBack {
                 listed(&names)
             ));
         }
+        if !self.highlights.is_empty() {
+            parts.push(format!(
+                "Highlights in {} were removed, because the notes there have changed.",
+                bars_text(&self.highlights)
+            ));
+        }
         (!parts.is_empty()).then(|| parts.join(" "))
     }
+}
+
+/// "bar 3", "bars 3 and 5", and no more than a few.
+fn bars_text(bars: &[usize]) -> String {
+    let numbers = bars.iter().take(NAMED_BARS);
+    let mut names: Vec<String> = numbers
+        .map(|bar| bar.saturating_add(1).to_string())
+        .collect();
+    let more = bars.len().saturating_sub(NAMED_BARS);
+    if more > 0 {
+        names.push(format!("{more} more"));
+    }
+    let noun = if bars.len() == 1 { "bar" } else { "bars" };
+    format!("{noun} {}", listed(&names))
 }
 
 /// "a", "a and b", "a, b and c".

@@ -893,6 +893,7 @@ impl GuitarScoreApp {
             note_spacing: self.view.note_spacing,
             track_staves: score.staves,
             multi_bar_rests: self.view.multi_bar_rests,
+            highlights: self.view.highlights,
             ..options
         };
         (score.tracks, options)

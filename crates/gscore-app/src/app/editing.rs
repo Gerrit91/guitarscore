@@ -5,7 +5,9 @@ use crate::{Instant, SystemTime};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use gscore_edit::{Action, ActionId, Command, Cursor, Outcome, Request};
-use gscore_model::{BeatIndex, BeatPosition, MeasureIndex, TrackIndex, VoiceIndex};
+use gscore_model::{
+    BeatEffect, BeatIndex, BeatPosition, MeasureIndex, NoteEffect, TrackIndex, VoiceIndex,
+};
 use gscore_play::PlayState;
 
 use crate::playback::Heard;
@@ -636,6 +638,11 @@ impl GuitarScoreApp {
                 }
                 ActionId::ToggleMixer => {
                     self.toggle_mixer();
+                    ctx.request_repaint();
+                    return;
+                }
+                ActionId::ToggleHighlightsShown => {
+                    self.view.highlights = !self.view.highlights;
                     ctx.request_repaint();
                     return;
                 }
@@ -1331,6 +1338,8 @@ impl GuitarScoreApp {
         match result {
             Ok(_) => {
                 tab.follow_sound_list(&command);
+                // A new color is seen, also when they were hidden.
+                self.view.highlights |= highlights(&command);
                 self.after_edit(effect, layout_changed);
             }
             Err(error) => self.notice = Some(error.to_string()),
@@ -2104,6 +2113,15 @@ pub(super) fn listen_target(command: &Command) -> Option<BeatPosition> {
 /// dead note), or the first such beat of a batch.
 pub(super) fn preview_target(command: &Command) -> Option<BeatPosition> {
     match command {
+        // A color is only seen.
+        Command::SetNoteEffect {
+            effect: NoteEffect::Highlight(_),
+            ..
+        }
+        | Command::SetBeatEffect {
+            effect: BeatEffect::Highlight(_),
+            ..
+        } => None,
         Command::SetNoteEffect { at, .. }
         | Command::SetHeldBend { at, .. }
         | Command::SetBeatEffect { at, .. }
@@ -2111,6 +2129,16 @@ pub(super) fn preview_target(command: &Command) -> Option<BeatPosition> {
         | Command::SetDeadNote { at, .. } => Some(*at),
         Command::Batch { commands } => commands.iter().find_map(preview_target),
         _ => None,
+    }
+}
+
+/// Whether `command` lays a color behind a beat or a note.
+fn highlights(command: &Command) -> bool {
+    match command {
+        Command::SetNoteEffect { effect, .. } => matches!(effect, NoteEffect::Highlight(Some(_))),
+        Command::SetBeatEffect { effect, .. } => matches!(effect, BeatEffect::Highlight(Some(_))),
+        Command::Batch { commands } => commands.iter().any(highlights),
+        _ => false,
     }
 }
 
@@ -2190,6 +2218,7 @@ pub(super) fn needs_no_song(action: Action) -> bool {
                 | ActionId::ZoomReset
                 | ActionId::ToggleFullscreen
                 | ActionId::ToggleMixer
+                | ActionId::ToggleHighlightsShown
                 | ActionId::TogglePracticeView
         )
     )

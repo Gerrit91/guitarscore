@@ -664,6 +664,14 @@ impl TabEditor {
             | ActionId::EditBarre
             | ActionId::ToggleSustainPedal
             | ActionId::ToggleTimer
+            | ActionId::HighlightYellow
+            | ActionId::HighlightOrange
+            | ActionId::HighlightRed
+            | ActionId::HighlightGreen
+            | ActionId::HighlightBlue
+            | ActionId::HighlightPurple
+            | ActionId::RemoveHighlight
+            | ActionId::ToggleHighlightsShown
             | ActionId::ToggleSlashed
             | ActionId::ToggleStemUp
             | ActionId::ToggleStemDown

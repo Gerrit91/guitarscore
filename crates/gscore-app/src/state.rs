@@ -232,6 +232,8 @@ pub struct ViewState {
     /// Whether a run of bars where every shown staff rests is written as one multi-bar
     /// rest (on screen and in print).
     pub multi_bar_rests: bool,
+    /// Show the colors behind highlighted beats and notes, on the page and in print.
+    pub highlights: bool,
     /// The song grid's track column width (see [`Self::set_grid_track_column`]).
     grid_track_column: f32,
     /// Guitar Pro's design mode: dashed guides and drag handles for every beat column and
@@ -257,6 +259,7 @@ impl Default for ViewState {
             score_view: ScoreView::PageVertical,
             hide_empty_staves: true,
             multi_bar_rests: true,
+            highlights: true,
             grid_track_column: GRID_TRACK_COLUMN,
             design_mode: false,
         }

@@ -828,6 +828,11 @@ pub(crate) fn layout_with(
         .or(tracks.first())
         .map(|t| t.places.clone())
         .unwrap_or_default();
+    if options.highlights {
+        crate::highlights::lay_under(&mut ops, song, &tracks);
+    } else {
+        crate::highlights::leave_out(&mut ops);
+    }
     Ok(Layout {
         width,
         height,

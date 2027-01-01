@@ -530,7 +530,10 @@ fn obstacles(op: usize, draw: &DrawOp, ctx: &Context<'_>) -> Vec<Obstacle> {
         | DrawOp::Slur { color, .. }
             if matches!(
                 color,
-                ColorToken::Paper | ColorToken::Staff | ColorToken::Barline
+                ColorToken::Paper
+                    | ColorToken::Staff
+                    | ColorToken::Barline
+                    | ColorToken::Highlight(_)
             ) =>
         {
             Vec::new()

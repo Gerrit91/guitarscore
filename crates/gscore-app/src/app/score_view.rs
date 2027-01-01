@@ -238,6 +238,8 @@ impl super::GuitarScoreApp {
                 "Write a run of bars where every shown track rests as one bar with the \
                  number of bars above it, as parts are printed",
             );
+        ui.checkbox(&mut self.view.highlights, "Highlights")
+            .on_hover_text("Show the colors behind highlighted beats and notes, also in print");
         ui.separator();
         if ui
             .button("Views and layouts…")

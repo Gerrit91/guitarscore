@@ -252,6 +252,8 @@ pub(crate) struct Head {
     pub(crate) string_number: Option<u8>,
     /// The note starts a pick slide along the string.
     pub(crate) pick_slide: bool,
+    /// The color behind the note.
+    pub(crate) highlight: Option<gscore_model::Highlight>,
     /// The note's bend, written as Guitar Pro writes it (see `marks::draw_bends`).
     pub(crate) bend: Option<HeadBend>,
     /// A tied note that starts bent (a bend held into it): written at the bent pitch, in
@@ -317,6 +319,7 @@ impl Head {
             finger_right: None,
             string_number: None,
             pick_slide: false,
+            highlight: None,
             bend: None,
             bent_tie: false,
             prebent: false,
@@ -852,6 +855,7 @@ fn beat_item(
                 };
                 let mut head = link(head);
                 head.pitch = pitch.get();
+                head.highlight = note.highlight();
                 // A tied note holds the note it is tied to, whatever fret the file gives it.
                 let held = string
                     .and_then(|string| held.get(&(voice, string)))

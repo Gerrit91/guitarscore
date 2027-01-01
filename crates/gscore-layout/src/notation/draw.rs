@@ -1131,6 +1131,17 @@ fn draw_heads(
                 color: ColorToken::Staff,
             });
         }
+        if let Some(color) = head.highlight {
+            let (beside, above) = crate::highlights::NOTE_PAD;
+            ops.push(DrawOp::Rect {
+                rect: crate::Rect {
+                    origin: Point::new(left - beside, y - HEAD_HALF - above),
+                    width: width + 2.0 * beside,
+                    height: 2.0 * (HEAD_HALF + above),
+                },
+                color: ColorToken::Highlight(color),
+            });
+        }
         ops.push(DrawOp::Glyph {
             glyph,
             at: Point::new(left, y),

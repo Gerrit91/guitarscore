@@ -677,6 +677,7 @@ impl GuitarScoreApp {
                     told_apart,
                     chosen: &mut palette.pending_voice,
                     alone: &mut tab.one_voice,
+                    highlights: &mut self.view.highlights,
                 };
                 palette
                     .effects
@@ -1577,17 +1578,21 @@ pub(super) struct VoiceRow<'a> {
     pub(super) chosen: &'a mut Option<usize>,
     /// Only the chosen voice is heard of its track.
     pub(super) alone: &'a mut bool,
+    /// The highlights are shown.
+    pub(super) highlights: &'a mut bool,
 }
 
 /// The voice the cursor writes into, whether every voice can be edited and whether only the
-/// chosen one is heard: the first row of the Notation section.
-pub(super) fn voice_row(
+/// chosen one is heard: the first row of the Notation section. Returns the highlights' switch,
+/// for a later row.
+pub(super) fn voice_row<'a>(
     ui: &mut egui::Ui,
     snapshot: &PaletteSnapshot,
-    row: VoiceRow<'_>,
+    row: VoiceRow<'a>,
     hint: &dyn Fn(ActionId) -> String,
     commands: &mut Vec<Command>,
-) {
+) -> &'a mut bool {
+    let highlights = row.highlights;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let tips = [0, 1, 2, 3].map(|voice: usize| {
@@ -1659,6 +1664,7 @@ pub(super) fn voice_row(
             *row.alone = !*row.alone;
         }
     });
+    highlights
 }
 
 /// The entries that merge a voice (`None`: every one after the first) into voice 1. Returns

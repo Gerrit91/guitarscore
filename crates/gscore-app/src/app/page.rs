@@ -475,6 +475,7 @@ impl GuitarScoreApp {
             note_spacing: self.view.note_spacing,
             track_staves: score.staves,
             multi_bar_rests: self.view.multi_bar_rests,
+            highlights: self.view.highlights,
             // An empty bar the cursor is in stays a bar of its own, not part of a
             // multi-bar rest: it is where the next note is entered.
             editing_measure,

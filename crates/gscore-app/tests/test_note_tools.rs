@@ -633,3 +633,84 @@ fn selected_single_notes_are_put_together_into_a_chord() {
     assert_eq!(frets, [-1, 0, 2, -1, 1, -1]);
     assert_eq!(beat.notes().count(), 1, "the arpeggio stays as it is");
 }
+
+/// Colors behind the notes: the note under the cursor alone, a selection's beats whole. The
+/// same color again and the crossed-out tile take them away, the eye hides them.
+#[test]
+fn notes_and_selected_bars_are_highlighted() {
+    use gscore_model::{Highlight, MeasureIndex};
+    let _gpu = common::lock_gpu();
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).scroll_to_me();
+        harness.run();
+        harness.get_by_label(label).click();
+        harness.run();
+    };
+    // The colors of the first bar's beats, and of the cursor's note.
+    let beats = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<Option<Highlight>> {
+        let document = harness.state().document().unwrap();
+        let cursor = document.editor().cursor();
+        let bar = document.song().measure_at(cursor.position()).unwrap();
+        let voice = bar.voice(cursor.voice).unwrap();
+        voice.beats().map(|beat| beat.highlight()).collect()
+    };
+    let note = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        let beat = document.song().beat(document.editor().cursor().position());
+        beat.unwrap().notes().next().unwrap().highlight()
+    };
+    let select = |harness: &mut Harness<'static, GuitarScoreApp>, on: bool| {
+        let bar = MeasureIndex::new(0);
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        let track = Some(editor.cursor().track);
+        editor.set_selection(on.then_some(gscore_edit::Selection::Measures {
+            anchor: bar,
+            focus: bar,
+            track,
+        }));
+        harness.run();
+    };
+
+    // The cursor goes to the beat's note, on the lowest string.
+    for _ in 0..5 {
+        harness.key_press(egui::Key::ArrowDown);
+        harness.run();
+    }
+    click(&mut harness, "Highlight red");
+    assert_eq!(note(&harness), Some(Highlight::Red));
+    assert!(beats(&harness).iter().all(Option::is_none));
+    click(&mut harness, "Highlight red");
+    assert_eq!(note(&harness), None, "the same color takes it away");
+    click(&mut harness, "Highlight red");
+
+    select(&mut harness, true);
+    click(&mut harness, "Highlight yellow");
+    assert!(
+        beats(&harness)
+            .iter()
+            .all(|own| *own == Some(Highlight::Yellow))
+    );
+    assert_eq!(note(&harness), Some(Highlight::Red), "its own color stays");
+    select(&mut harness, false);
+    harness.snapshot("highlights");
+
+    // The eye hides them; a new color shows them again.
+    click(&mut harness, "Show highlights");
+    harness.snapshot("highlights_hidden");
+    select(&mut harness, true);
+    click(&mut harness, "Highlight green");
+    assert!(
+        beats(&harness)
+            .iter()
+            .all(|own| *own == Some(Highlight::Green))
+    );
+    select(&mut harness, false);
+    harness.snapshot("highlights_shown_again");
+    select(&mut harness, true);
+    click(&mut harness, "Remove highlight");
+    assert!(beats(&harness).iter().all(Option::is_none));
+    assert_eq!(note(&harness), None);
+    undo(&mut harness);
+    assert_eq!(note(&harness), Some(Highlight::Red), "one undo step");
+}

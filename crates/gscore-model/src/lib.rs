@@ -100,6 +100,7 @@ pub use effects::{
 };
 pub use error::ModelError;
 pub use grace::{Grace, GraceSpeed};
+pub use gscore_gp::Highlight;
 pub use gscore_gp::page::{PAGE_LINE_SIZES, PageAlign, PageLine, PageLineKind};
 pub use gscore_gp::{BeamJoin, TempoMark};
 pub use gscore_gp::{LastLine, LineBars, LineRules, SectionStart};

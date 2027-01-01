@@ -601,6 +601,9 @@ fn sound_merge_with(
     let state = SongState::with_lines(state, lines);
     // The points are merged with their bars, as the sound changes are.
     let state = SongState::with_midi(state, MidiState::of_song(merged_song));
+    // So are the highlights, which belong to the beats and notes.
+    let highlights = crate::highlights::HighlightState::of_song(merged_song);
+    let state = SongState::with_highlights(state, highlights);
     SoundMerge {
         state,
         conflicts: resolver.conflicts,

@@ -31,6 +31,7 @@ mod draw;
 mod error;
 mod glyph;
 mod header;
+mod highlights;
 mod marks;
 mod measure;
 mod metrics;

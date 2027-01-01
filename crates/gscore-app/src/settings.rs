@@ -463,6 +463,8 @@ pub struct Settings {
     pub hide_empty_staves: bool,
     /// Whether runs of rests are written as multi-bar rests (on by default).
     pub multi_bar_rests: bool,
+    /// Show the colors behind highlighted beats and notes.
+    pub highlights: bool,
     /// The song grid's track column width, as dragged.
     pub grid_track_column: f32,
     /// Height the song grid was dragged to; `None`: it follows the number of tracks. (The
@@ -702,6 +704,7 @@ impl Default for Settings {
             legacy_page_view: None,
             hide_empty_staves: true,
             multi_bar_rests: true,
+            highlights: true,
             grid_track_column: crate::state::GRID_TRACK_COLUMN,
             grid_height_chosen: None,
             grid_height_tracks: None,
@@ -823,6 +826,7 @@ impl Settings {
         self.legacy_page_view = None;
         self.hide_empty_staves = view.hide_empty_staves;
         self.multi_bar_rests = view.multi_bar_rests;
+        self.highlights = view.highlights;
         self.grid_track_column = view.grid_track_column();
     }
 
@@ -845,6 +849,7 @@ impl Settings {
         };
         view.hide_empty_staves = self.hide_empty_staves;
         view.multi_bar_rests = self.multi_bar_rests;
+        view.highlights = self.highlights;
         view.set_grid_track_column(self.grid_track_column);
     }
 

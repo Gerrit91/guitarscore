@@ -4,8 +4,9 @@
 use crate::technique_text;
 use gscore_model::{
     AccentKind, Accidental, Barre, BeamJoin, BeatEffect, BendKind, BendPoint, BendShape, Fret,
-    Golpe, Grace, GraceSpeed, Hairpin, Harmonic, HarmonicKind, Legato, NoteEffect, OctaveSign,
-    Ornament, Rasgueado, SlapKind, SlideKind, Stroke, StrokeDirection, Vibrato, Wah, WhammyShape,
+    Golpe, Grace, GraceSpeed, Hairpin, Harmonic, HarmonicKind, Highlight, Legato, NoteEffect,
+    OctaveSign, Ornament, Rasgueado, SlapKind, SlideKind, Stroke, StrokeDirection, Vibrato, Wah,
+    WhammyShape,
 };
 
 /// How a note effect is written: its id and its value.
@@ -24,6 +25,7 @@ pub(crate) fn note_effect_text(effect: &NoteEffect) -> (&'static str, String) {
             },
         ),
         NoteEffect::Ghost(on) => ("ghost", on.to_string()),
+        NoteEffect::Highlight(color) => ("highlight", highlight_text(*color)),
         NoteEffect::Accent(None) => ("accent", "none".to_owned()),
         NoteEffect::Accent(Some(accent)) => (
             "accent",
@@ -168,6 +170,7 @@ pub(crate) fn beat_effect_text(effect: &BeatEffect) -> (&'static str, String) {
             golpe.map_or_else(|| "none".to_owned(), |golpe| golpe.name().to_lowercase()),
         ),
         BeatEffect::Timer(on) => ("timer", on.to_string()),
+        BeatEffect::Highlight(color) => ("highlight", highlight_text(*color)),
         BeatEffect::Slashed(on) => ("slashed", on.to_string()),
         BeatEffect::Stem(up) => (
             "stem",
@@ -202,6 +205,7 @@ pub(crate) fn parse_note_effect(id: &str, value: &str) -> Result<NoteEffect, Str
         }
         "harmonic" => NoteEffect::Harmonic(parse_harmonic(value)?),
         "ghost" => NoteEffect::Ghost(boolean(value)?),
+        "highlight" => NoteEffect::Highlight(parse_highlight(value)?),
         "accent" => NoteEffect::Accent(match value {
             "none" => None,
             "normal" => Some(AccentKind::Normal),
@@ -285,6 +289,7 @@ pub(crate) fn parse_beat_effect(id: &str, value: &str) -> Result<BeatEffect, Str
             ),
         }),
         "timer" => BeatEffect::Timer(boolean(value)?),
+        "highlight" => BeatEffect::Highlight(parse_highlight(value)?),
         "slashed" => BeatEffect::Slashed(boolean(value)?),
         "stem" => BeatEffect::Stem(match value {
             "up" => Some(true),
@@ -337,6 +342,20 @@ pub(crate) fn parse_beat_effect(id: &str, value: &str) -> Result<BeatEffect, Str
         }),
         _ => return Err(format!("unknown beat effect \"{id}\"")),
     })
+}
+
+fn highlight_text(color: Option<Highlight>) -> String {
+    color.map_or("none", Highlight::id).to_owned()
+}
+
+/// Reads a highlight's color, or `none`.
+fn parse_highlight(value: &str) -> Result<Option<Highlight>, String> {
+    if value == "none" {
+        return Ok(None);
+    }
+    let color = Highlight::from_id(value);
+    let known = || "highlight: yellow, orange, red, green, blue, purple or none".to_owned();
+    color.map(Some).ok_or_else(known)
 }
 
 /// Reads a barre: its fret, with `:half` for a half barre, or `none`.

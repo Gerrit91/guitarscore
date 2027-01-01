@@ -26,6 +26,7 @@ use gscore_play::{Humanize, RecordedKit, StringKind, TrackEngine};
 use serde::{Deserialize, Serialize};
 
 use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting, DrumPart, default_drum_room};
+use crate::highlights::{HighlightState, apply_highlights, clear_highlights};
 use crate::lines::LinesState;
 use crate::midi::{MidiState, apply_midi};
 use crate::moved::{MovedState, PutBack, apply_moved, clear_moved};
@@ -79,6 +80,9 @@ pub struct SongState {
     /// Where the song sends messages to the player's MIDI device.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub midi: Vec<MidiState>,
+    /// The colors behind beats and notes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub highlights: Vec<HighlightState>,
 }
 
 /// One score view in the block: its name, whether empty staves are hidden, and its tracks
@@ -817,6 +821,7 @@ impl SongState {
             moved: self.moved,
             lines: self.lines,
             midi: self.midi,
+            highlights: self.highlights,
         }
     }
 
@@ -838,6 +843,17 @@ impl SongState {
         }
         Some(SongState {
             lines,
+            ..state.unwrap_or_default()
+        })
+    }
+
+    /// `state` with the highlights, or `None` when there is nothing at all.
+    pub fn with_highlights(state: Option<Self>, highlights: Vec<HighlightState>) -> Option<Self> {
+        if state.is_none() && highlights.is_empty() {
+            return None;
+        }
+        Some(SongState {
+            highlights,
             ..state.unwrap_or_default()
         })
     }
@@ -873,6 +889,7 @@ impl SongState {
                 moved: Vec::new(),
                 lines: None,
                 midi: Vec::new(),
+                highlights: Vec::new(),
             })
     }
 
@@ -900,7 +917,9 @@ impl SongState {
             lines.apply(song);
         }
         apply_midi(&self.midi, song);
-        apply_moved(&self.moved, song)
+        let mut back = apply_moved(&self.moved, song);
+        back.highlights = apply_highlights(&self.highlights, song);
+        back
     }
 
     /// The block's score views with each track on the one of `song` it belongs to (as
@@ -1039,7 +1058,11 @@ fn state_from_document(song: &Song) -> Result<Option<SongState>, UnreadableSound
     );
     let state = SongState::with_moved(state, MovedState::of_song(song));
     let state = SongState::with_lines(state, LinesState::of_song(song));
-    Ok(SongState::with_midi(state, MidiState::of_song(song)))
+    let state = SongState::with_midi(state, MidiState::of_song(song));
+    Ok(SongState::with_highlights(
+        state,
+        HighlightState::of_song(song),
+    ))
 }
 
 /// The track of the song (as `tracks`, their identities now) each entry belongs to: an
@@ -1178,6 +1201,7 @@ pub fn with_state_applied(mut song: Song) -> Song {
     clear_moved(&mut song);
     song.clear_line_rules();
     song.clear_midi_points();
+    clear_highlights(&mut song);
     if let Ok(Some(state)) = SongState::of_song(&song) {
         state.apply_to_song(&mut song);
     }
@@ -1269,6 +1293,8 @@ impl SongState {
             && self.media.is_none()
             && self.moved.is_empty()
             && self.lines.is_none()
+            && self.midi.is_empty()
+            && self.highlights.is_empty()
     }
 }
 
@@ -2426,6 +2452,7 @@ mod tests {
             moved: Vec::new(),
             lines: None,
             midi: Vec::new(),
+            highlights: Vec::new(),
         };
         let notes = encode(["A note".to_owned()], Some(&state));
         assert_eq!(notes[0], "A note");
@@ -2484,6 +2511,7 @@ mod tests {
             moved: Vec::new(),
             lines: None,
             midi: Vec::new(),
+            highlights: Vec::new(),
         }
     }
 
