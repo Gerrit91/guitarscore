@@ -487,10 +487,10 @@ pub(super) fn draw_links(
 }
 
 /// Size of the H and P letters over a slur, and their gap to it.
-const HAMMER_LETTER_SIZE: f32 = 0.9;
+const HAMMER_LETTER_SIZE: f32 = crate::ornaments::LETTER_SIZE;
 const HAMMER_LETTER_GAP: f32 = 0.4;
 /// Half a letter's width, with a little air.
-const HAMMER_LETTER_HALF: f32 = 0.45;
+const HAMMER_LETTER_HALF: f32 = 0.5;
 /// How far above the staff (or the higher note, or the stems' ends) the letter of a slur
 /// under the notes stands.
 const HAMMER_LETTER_ABOVE: f32 = 0.8;

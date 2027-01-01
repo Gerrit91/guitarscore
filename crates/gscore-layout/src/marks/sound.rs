@@ -8,6 +8,7 @@ use crate::draw::Rect;
 
 const ICON: f32 = 1.8;
 const HEIGHT: f32 = 1.65;
+const SIZE: f32 = 1.2;
 
 pub(super) fn draw(
     placed: &Placed<'_>,
@@ -35,7 +36,7 @@ pub(super) fn draw(
         let x = anchor(*position).min(right - ICON).max(left);
         let room = (right - x).max(0.0);
         let label = fit(name, room - ICON - 0.35, ctx);
-        let width = (ICON + ctx.fonts.text.width(&label, 1.0) + 0.35).min(room);
+        let width = (ICON + ctx.fonts.text.width(&label, SIZE) + 0.35).min(room);
         let y = baseline - 1.2;
         let from = ops.len();
         ops.push(DrawOp::Rect {
@@ -60,7 +61,7 @@ pub(super) fn draw(
             ops.push(DrawOp::Text {
                 text: label,
                 at: Point::new(x + ICON, baseline),
-                size: 1.0,
+                size: SIZE,
                 font: TextFont::Regular,
                 anchor: TextAnchor::Start,
                 color: ColorToken::Notation,
@@ -84,7 +85,7 @@ pub(super) fn draw(
 }
 
 fn fit(name: &str, room: f32, ctx: &Context<'_>) -> String {
-    let width = |s: &str| ctx.fonts.text.width(s, 1.0);
+    let width = |s: &str| ctx.fonts.text.width(s, SIZE);
     if width(name) <= room {
         return name.to_owned();
     }

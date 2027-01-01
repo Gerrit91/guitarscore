@@ -619,9 +619,10 @@ fn area_of(op: &DrawOp, ctx: &Context<'_>) -> Area {
             at,
             size,
             anchor,
+            font,
             ..
         } => {
-            let width = ctx.fonts.text.width(text, *size);
+            let width = crate::text_width(text, *size, *font);
             let left = match anchor {
                 TextAnchor::Start => at.x,
                 TextAnchor::Middle => at.x - width / 2.0,

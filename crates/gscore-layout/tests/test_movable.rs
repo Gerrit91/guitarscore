@@ -107,7 +107,7 @@ fn a_moved_mark_stands_where_it_was_put() {
                 }
                 let mut song = imported.clone();
                 let usual = mark.usual;
-                let place = mark.place_at(Point::new(usual.x + 1.3, usual.y - 7.0));
+                let place = mark.place_at(Point::new(usual.x + 1.3, usual.y - 5.0));
                 let _ = song
                     .set_mark_place(mark.at, mark.mark, Some(place))
                     .unwrap();

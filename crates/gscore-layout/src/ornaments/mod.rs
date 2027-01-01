@@ -40,6 +40,12 @@ use gscore_model::{
     TremoloSpeed, Trill, Vibrato, WhammyShape,
 };
 
+/// The size of a bend's or the whammy bar's amount ("full"): what the player must read while
+/// playing is larger than a measure number.
+pub(crate) const AMOUNT_SIZE: f32 = 1.15;
+/// The size of the letters over slurs: H, P and "sl.".
+pub(crate) const LETTER_SIZE: f32 = 1.1;
+
 /// Thickness of slurs, slides and arrows.
 const LINE_THICKNESS: f32 = 0.15;
 

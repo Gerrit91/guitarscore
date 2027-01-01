@@ -24,8 +24,6 @@ const HEIGHT: f32 = 0.95;
 const LABEL_GAP: f32 = 0.3;
 /// The shortest line: a sign over one narrow beat has none.
 const SHORTEST: f32 = 0.8;
-/// How far left of its first note a sign over the staff starts.
-const LEAD: f32 = 0.7;
 
 /// The octave lines of `line[offset]` that go on over its barlines: how far out of the staff
 /// the line coming in, and the one going on, has to stand for the notes in the other measures.
@@ -136,9 +134,11 @@ impl MeasureLayout {
                 ends.0
             } else {
                 let graces = self.columns.get(*run.start());
-                // Under the staff a stem can reach down left of the note.
-                let lead = if sign.below() { 0.0 } else { LEAD };
-                let start = first - lead - graces.map_or(0.0, |column| column.grace_width);
+                let width = crate::pdf::bold_text_width(sign.label(), SIZE);
+                // Centered on the first note, or from its grace notes on, and in its bar.
+                let graces = graces.map_or(0.0, |column| column.grace_width);
+                let lead = (width / 2.0).max(graces);
+                let start = (first - lead).max(ends.0).min(ends.1 - width);
                 ops.push(DrawOp::Text {
                     text: sign.label().to_owned(),
                     at: Point::new(start, y),
@@ -147,7 +147,7 @@ impl MeasureLayout {
                     anchor: TextAnchor::Start,
                     color: ColorToken::Annotation,
                 });
-                start + crate::pdf::bold_text_width(sign.label(), SIZE) + LABEL_GAP
+                start + width + LABEL_GAP
             };
             let line = if sign.below() { y } else { y - HOOK };
             if end > start + SHORTEST || incoming.is_some() {

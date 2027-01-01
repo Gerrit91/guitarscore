@@ -29,7 +29,7 @@ const LEGATO_ARCH: f32 = 1.0;
 const WHAMMY_HEIGHTS: (f32, f32) = (3.4, 2.1);
 /// Gap between the whammy line's high end and its labels' baseline, and their size.
 const WHAMMY_LABEL_GAP: f32 = 0.5;
-const WHAMMY_LABEL_SIZE: f32 = 0.9;
+const WHAMMY_LABEL_SIZE: f32 = super::AMOUNT_SIZE;
 /// How far above its lane line a whammy line's labels reach (their top).
 pub(crate) const WHAMMY_REACH: f32 = WHAMMY_HEIGHTS.0
     + WHAMMY_LABEL_GAP
@@ -41,7 +41,9 @@ pub(crate) const ANNOTATION_LANE: f32 = 2.2;
 /// Distance between two under-staff annotation rows.
 pub(crate) const ANNOTATION_ROW_GAP: f32 = 1.6;
 /// How far an under-staff row's line is above its label's baseline.
-pub(crate) const ANNOTATION_LINE_RISE: f32 = 0.35;
+pub(crate) const ANNOTATION_LINE_RISE: f32 = 0.4;
+/// The size of "P.M." and "let ring" under the staff.
+const RUN_SIZE: f32 = 1.2;
 /// Gap between an under-staff label and its dashed line.
 const LABEL_GAP: f32 = 0.3;
 /// Dash and gap lengths of the under-staff lines.
@@ -104,7 +106,7 @@ pub(crate) fn draw_link(
             ops.push(DrawOp::Text {
                 text: "sl.".to_owned(),
                 at: Point::new((from_x + to_x.min(next_x)) / 2.0, y - SLUR_CURVE - 0.3),
-                size: 0.9,
+                size: super::LETTER_SIZE,
                 font: TextFont::Regular,
                 anchor: TextAnchor::Middle,
                 color: ColorToken::Annotation,
@@ -192,13 +194,13 @@ pub(crate) fn draw_hammer_run(
         let x = (origin_x + target_x) / 2.0;
         let mut baseline = top - HAMMER_LETTER_RISE;
         if !below {
-            baseline = baseline.min(arc.outermost(x - 0.45, x + 0.45) - 0.4);
+            baseline = baseline.min(arc.outermost(x - 0.5, x + 0.5) - 0.4);
         }
         let from = ops.len();
         ops.push(DrawOp::Text {
             text: if pull_off { "P" } else { "H" }.to_owned(),
             at: Point::new(x, baseline),
-            size: 0.9,
+            size: super::LETTER_SIZE,
             font: TextFont::Regular,
             anchor: TextAnchor::Middle,
             color: ColorToken::Notation,
@@ -493,12 +495,12 @@ pub(crate) fn draw_under_staff_run(
             ops.push(DrawOp::Text {
                 text: label.to_owned(),
                 at: Point::new(start_x, baseline),
-                size: 1.0,
+                size: RUN_SIZE,
                 font: TextFont::Bold,
                 anchor: TextAnchor::Start,
                 color: ColorToken::Annotation,
             });
-            start_x + ctx.fonts.text.width(label, 1.0) + LABEL_GAP
+            start_x + crate::pdf::bold_text_width(label, RUN_SIZE) + LABEL_GAP
         }
         None => start_x,
     };

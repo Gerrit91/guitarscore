@@ -46,14 +46,22 @@ static NOTO_SANS: &[u8] = include_bytes!("../../../../assets/fonts/noto-sans/Not
 static NOTO_SANS_BOLD: &[u8] =
     include_bytes!("../../../../assets/fonts/noto-sans/NotoSans-Bold.ttf");
 
-/// The width of `text` set in the bundled Noto Sans Bold at `size`, from the font's own
-/// advances (a character the font lacks counts with the regular estimate).
+/// The width of `text` set in the bundled Noto Sans Bold at `size`.
 pub(crate) fn bold_text_width(text: &str, size: f32) -> f32 {
-    static BOLD: std::sync::OnceLock<Option<FontInfo<'static>>> = std::sync::OnceLock::new();
-    let Some(font) = BOLD
-        .get_or_init(|| FontInfo::parse(NOTO_SANS_BOLD).ok())
-        .as_ref()
-    else {
+    text_width(text, size, TextFont::Bold)
+}
+
+/// The width of `text` set in the bundled Noto Sans at `size`, from the font's own advances (a
+/// character the font lacks counts with the regular estimate).
+pub fn text_width(text: &str, size: f32, font: TextFont) -> f32 {
+    type Parsed = std::sync::OnceLock<Option<FontInfo<'static>>>;
+    static REGULAR: Parsed = Parsed::new();
+    static BOLD: Parsed = Parsed::new();
+    let (parsed, file) = match font {
+        TextFont::Bold => (&BOLD, NOTO_SANS_BOLD),
+        TextFont::Regular => (&REGULAR, NOTO_SANS),
+    };
+    let Some(font) = parsed.get_or_init(|| FontInfo::parse(file).ok()).as_ref() else {
         return crate::TextMetrics::NOTO_SANS.width(text, size);
     };
     let em = f32::from(font.units_per_em.max(1));

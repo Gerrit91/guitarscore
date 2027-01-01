@@ -1710,7 +1710,7 @@ impl MeasureLayout {
         const STEM: f32 = 3.5;
         const HEAD: f32 = 0.5;
         // A grace note's H/P: its gap over the stem and its letters' height.
-        const GRACE_LETTER: f32 = 0.4 + 0.75;
+        const GRACE_LETTER: f32 = 0.4 + 0.8;
         // How far a sharp or natural, and a flat, reach above their head's middle
         // (Bravura's boxes).
         const ACCIDENTAL_ABOVE: f32 = 1.4;
