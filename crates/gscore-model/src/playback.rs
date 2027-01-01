@@ -676,22 +676,43 @@ impl TrackView<'_> {
                 harmonic_interval(fret).map_or(fretted, |interval| root.saturating_add(interval))
             }
             // Artificial harmonics divide the string from the fretted note to the node.
-            Some(h)
-                if matches!(
-                    h.kind,
-                    HarmonicKind::Artificial | HarmonicKind::Tapped | HarmonicKind::Pinch
-                ) =>
-            {
-                h.node
-                    .and_then(|node| node.checked_sub(fret))
-                    .and_then(harmonic_interval)
-                    .map_or(fretted, |interval| fretted.saturating_add(interval))
-            }
+            Some(h) if h.kind.is_touched_above() => h
+                .node
+                .and_then(|node| node.checked_sub(fret))
+                .and_then(harmonic_interval)
+                .map_or(fretted, |interval| fretted.saturating_add(interval)),
             _ => fretted,
         };
         let pitch = u8::try_from(pitch)
             .map_err(|_| ModelError::Invalid(format!("pitch {pitch} is above MIDI's range")))?;
         Pitch::new(pitch)
+    }
+
+    /// The pitch `note`'s head stands at on the staff: [`Self::written_pitch`], but for a
+    /// harmonic touched above a fretted note (artificial, tapped, pinch) the fretted note's.
+    /// A touch point over a fret is written besides ([`Self::touched_pitch`]).
+    pub fn notated_pitch(&self, note: &NoteView<'_>) -> Result<Pitch, ModelError> {
+        match note.harmonic() {
+            Some(harmonic) if harmonic.kind.is_touched_above() && !self.is_percussion() => {
+                self.written_pitch_at(note.string()?, note.fret()?)
+            }
+            _ => self.written_pitch(note),
+        }
+    }
+
+    /// The pitch of the fret over which the string is touched for an artificial or tapped
+    /// harmonic; `None` for other notes.
+    pub fn touched_pitch(&self, note: &NoteView<'_>) -> Option<Pitch> {
+        let harmonic = note.harmonic()?;
+        if !harmonic.kind.is_touched_at_a_fret() || self.is_percussion() {
+            return None;
+        }
+        let node = harmonic.node?;
+        if node <= note.fret().ok()?.get() {
+            return None;
+        }
+        self.written_pitch_at(note.string().ok()?, Fret::new(node).ok()?)
+            .ok()
     }
 
     /// The pitch `fret` on `string` sounds at: [`Self::written_pitch_at`] moved by
@@ -983,5 +1004,44 @@ mod tests {
             ]
         );
         assert!(song.directions(MeasureIndex::new(0)).is_empty());
+    }
+
+    /// A harmonic above a fretted note is written at that note and its touch point; what it
+    /// sounds stays the harmonic. A natural one is written where it sounds.
+    #[test]
+    fn touched_harmonics_are_written_where_they_are_played() {
+        let pitches = |fret: u8, kind: HarmonicKind, node: Option<u8>| {
+            let mut song =
+                crate::testing::song_with_notes(&[(4, &[crate::testing::TestNote::new(3, fret)])])
+                    .unwrap();
+            let at = BeatPosition {
+                track: TrackIndex::new(0),
+                staff: crate::StaffIndex::new(0),
+                measure: MeasureIndex::new(0),
+                voice: VoiceIndex::new(0),
+                beat: BeatIndex::new(0),
+            };
+            let harmonic = crate::Harmonic { kind, node };
+            let effect = crate::NoteEffect::Harmonic(Some(harmonic));
+            let _ = song
+                .set_note_effect(at, StringNumber::new(3).unwrap(), effect)
+                .unwrap();
+            let track = song.track(at.track).unwrap();
+            let beat = song.beat(at).unwrap();
+            let note = beat.notes().next().unwrap();
+            (
+                track.written_pitch(&note).unwrap().get(),
+                track.notated_pitch(&note).unwrap().get(),
+                track.touched_pitch(&note).map(Pitch::get),
+            )
+        };
+        for kind in [HarmonicKind::Artificial, HarmonicKind::Tapped] {
+            assert_eq!(pitches(5, kind, Some(17)), (72, 60, Some(72)), "{kind:?}");
+            assert_eq!(pitches(5, kind, Some(10)), (84, 60, Some(65)), "{kind:?}");
+        }
+        assert_eq!(pitches(5, HarmonicKind::Pinch, None), (60, 60, None));
+        assert_eq!(pitches(5, HarmonicKind::Pinch, Some(17)), (72, 60, None));
+        assert_eq!(pitches(7, HarmonicKind::Natural, None), (74, 74, None));
+        assert_eq!(pitches(5, HarmonicKind::Semi, Some(17)), (60, 60, None));
     }
 }

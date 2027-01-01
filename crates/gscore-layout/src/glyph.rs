@@ -84,8 +84,10 @@ pub enum Glyph {
     NoteheadCircleX,
     /// Diamond head: ride bell (`noteheadDiamondBlack`).
     NoteheadDiamond,
-    /// Triangle head: cowbell, tambourine (`noteheadTriangleUpBlack`).
+    /// Triangle head: cowbell, tambourine, a short pinch harmonic (`noteheadTriangleUpBlack`).
     NoteheadTriangle,
+    /// Hollow triangle head of a long pinch harmonic (`noteheadTriangleUpWhite`).
+    NoteheadTriangleOpen,
     /// Percussion clef (`unpitchedPercussionClef1`).
     PercussionClef,
     /// Repeat dot (`repeatDot`).
@@ -264,6 +266,7 @@ impl Glyph {
             Glyph::NoteheadCircleX,
             Glyph::NoteheadDiamond,
             Glyph::NoteheadTriangle,
+            Glyph::NoteheadTriangleOpen,
             Glyph::PercussionClef,
             Glyph::RepeatDot,
             Glyph::Sharp,
@@ -361,6 +364,7 @@ impl Glyph {
             Glyph::NoteheadCircleX => "noteheadCircleX",
             Glyph::NoteheadDiamond => "noteheadDiamondBlack",
             Glyph::NoteheadTriangle => "noteheadTriangleUpBlack",
+            Glyph::NoteheadTriangleOpen => "noteheadTriangleUpWhite",
             Glyph::PercussionClef => "unpitchedPercussionClef1",
             Glyph::RepeatDot => "repeatDot",
             Glyph::Dynamic(dynamic) => match dynamic {
@@ -463,6 +467,7 @@ impl Glyph {
             Glyph::NoteheadCircleX => 0xE0B3,
             Glyph::NoteheadDiamond => 0xE0DB,
             Glyph::NoteheadTriangle => 0xE0BE,
+            Glyph::NoteheadTriangleOpen => 0xE0BD,
             Glyph::PercussionClef => 0xE069,
             Glyph::RepeatDot => 0xE044,
             Glyph::Dynamic(dynamic) => match dynamic {

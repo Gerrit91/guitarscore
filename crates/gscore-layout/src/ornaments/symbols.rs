@@ -16,6 +16,8 @@ pub(crate) const ARROW_LENGTH: f32 = 0.9;
 const ARROW_HALF_WIDTH: f32 = 0.42;
 /// Radius of a circled symbol (a left-hand tap's T, a string number).
 pub(crate) const CIRCLE_RADIUS: f32 = 0.55;
+/// The circle around a string number: the player reads it while playing.
+pub(crate) const NUMBER_RADIUS: f32 = 0.68;
 
 /// Draws a horizontal wiggle from `start_x` to `end_x` around `center_y` with strokes
 /// `thickness` thick, as the vibrato uses it.
@@ -209,11 +211,14 @@ pub(crate) fn draw_circled_symbol(
             color: ColorToken::Notation,
         });
     }
-    let cap = ctx.fonts.text.cap_height * 0.9;
+    /// The text's size, as a share of the radius.
+    const TEXT: f32 = 0.9 / 0.55;
+    let size = radius * TEXT;
+    let cap = ctx.fonts.text.cap_height * size;
     ops.push(DrawOp::Text {
         text: text.to_owned(),
         at: Point::new(x, center_y + cap / 2.0),
-        size: 0.9,
+        size,
         font: TextFont::Regular,
         anchor: TextAnchor::Middle,
         color: ColorToken::Notation,

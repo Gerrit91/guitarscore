@@ -3251,8 +3251,12 @@ fn the_edit_palette_sets_lengths_effects_and_the_measure_header() {
         document
             .song()
             .beat(document.editor().cursor().position())
-            .and_then(|beat| beat.notes().next())
-            .is_some_and(|note| note.is_palm_muted())
+            .is_some_and(|beat| {
+                let string = document.editor().cursor().string;
+                let mut notes = beat.notes();
+                // The cursor alone means its own note of the chord.
+                notes.any(|n| n.is_palm_muted() && n.string().unwrap().get() == string)
+            })
     };
     assert!(palm_muted(&harness));
     harness.get_by_label("Palm mute").click_accesskit();

@@ -153,8 +153,10 @@ pub(crate) fn draw_hammer_run(
     let below = below.unwrap_or(first.line == lowest && last.line == lowest);
     // Half a fret number's height, and a little air.
     let reach = ctx.options.fret_size * HAMMER_REACH;
-    let end_y = |line: usize| {
-        let y = top + ctx.staff.line_y(line);
+    // Or a harmonic's frame, which is taller.
+    let end_y = |fret: &Fret| {
+        let y = top + ctx.staff.line_y(fret.line);
+        let reach = fret.frame_reach(below).map_or(reach, |up| reach.max(up));
         if below { y + reach } else { y - reach }
     };
     // Part of a circle from just inside one number to just inside the last, as on the
@@ -168,8 +170,8 @@ pub(crate) fn draw_hammer_run(
         .fold(f32::MAX, f32::min);
     let inset = step.min(2.0) * 0.15;
     let (from, to) = (
-        Point::new(first_x + inset, end_y(first.line)),
-        Point::new(last_x - inset, end_y(last.line)),
+        Point::new(first_x + inset, end_y(first)),
+        Point::new(last_x - inset, end_y(last)),
     );
     let depth = ((to.x - from.x) * HAMMER_DEPTH.0).clamp(HAMMER_DEPTH.1, HAMMER_DEPTH.2);
     let arc = draw_round_slur(

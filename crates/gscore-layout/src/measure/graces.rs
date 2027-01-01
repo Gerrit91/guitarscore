@@ -67,7 +67,7 @@ pub(super) fn from_note(
         if notation.clef == notation::Clef::Percussion {
             return None;
         }
-        let pitch = notation.track.written_pitch(&note).ok()?;
+        let pitch = notation.track.notated_pitch(&note).ok()?;
         let shift = notation.under(octave).shift;
         Some(notation.clef.place_grace(pitch.get(), key, shift))
     });

@@ -929,6 +929,19 @@ impl MeasureLayout {
             let own = ops.len();
             for (index, column) in self.columns.iter().enumerate() {
                 let at = xs.get(index).copied().unwrap_or(right);
+                // The paper behind the numbers first, then the harmonics' frames: whole ones
+                // and then their insides, so that those on neighbouring strings become one
+                // outline. The numbers go over them.
+                for fret in column.frets() {
+                    fret.draw_mask(at, top, ctx, ops);
+                }
+                for inside in [false, true] {
+                    for fret in column.frets() {
+                        let from = ops.len();
+                        fret.fill_frame(at, top, inside, ctx, ops);
+                        mark_voice(ops, from, Some(fret.voice), ctx);
+                    }
+                }
                 for item in &column.items {
                     let from = ops.len();
                     let voice = match item {
@@ -1642,8 +1655,9 @@ impl MeasureLayout {
             .fold(0.0, f32::max)
     }
 
-    /// The beams drawn under this measure's notation staff with its columns at `xs`:
-    /// their left and right ends and how far below the staff's bottom line they reach.
+    /// The beams and circled string numbers drawn under this measure's notation staff with its
+    /// columns at `xs`: their left and right ends and how far below the staff's bottom line
+    /// they reach.
     pub(crate) fn beams_below(
         &self,
         xs: &[f32],
@@ -1654,17 +1668,31 @@ impl MeasureLayout {
         let mut scratch = Vec::new();
         let _ = self.draw_notation(xs, 0.0, right, !show_tab, 0, ctx, &mut scratch);
         let bottom_line = notation::staff().height();
-        scratch
-            .iter()
-            .filter_map(|op| match op {
-                DrawOp::Rect { rect, .. } if rect.origin.y + rect.height > bottom_line => Some((
-                    rect.origin.x,
-                    rect.origin.x + rect.width,
-                    rect.origin.y + rect.height - bottom_line,
-                )),
-                _ => None,
-            })
-            .collect()
+        // Circled string numbers hang under a beam in their way.
+        let numbered =
+            |op: &DrawOp| matches!(op, DrawOp::Mark(tag) if tag.kind == MarkKind::StringNumber);
+        if scratch.iter().any(numbered) {
+            super::settle::settle(&mut scratch, 0, &[], Some(bottom_line), ctx);
+        }
+        let numbers = scratch.iter().enumerate().filter_map(|(index, op)| {
+            let DrawOp::Mark(tag) = op else {
+                return None;
+            };
+            let own = scratch.get(index.checked_sub(tag.ops)?..index)?;
+            let area = (tag.kind == MarkKind::StringNumber)
+                .then(|| super::settle::mark_area(own, ctx))??;
+            let depth = area.origin.y + area.height - bottom_line;
+            (depth > 0.0).then_some((area.origin.x, area.origin.x + area.width, depth))
+        });
+        let beams = scratch.iter().filter_map(|op| match op {
+            DrawOp::Rect { rect, .. } if rect.origin.y + rect.height > bottom_line => Some((
+                rect.origin.x,
+                rect.origin.x + rect.width,
+                rect.origin.y + rect.height - bottom_line,
+            )),
+            _ => None,
+        });
+        beams.chain(numbers).collect()
     }
 
     /// How far the P.M. and let ring rows move down under a notation staff that has no tab
@@ -1761,7 +1789,7 @@ impl MeasureLayout {
             // Circled string numbers above the staff.
             let numbers = notation::string_number_spots(chord)
                 .into_iter()
-                .map(|(_, y)| -y + ornaments::CIRCLE_RADIUS)
+                .map(|(_, y)| -y + ornaments::NUMBER_RADIUS)
                 .fold(f32::MIN, f32::max);
             top = top.max(numbers);
             // A hammer-on's slur and its letter stand above a chord whose stem points down;
@@ -1910,7 +1938,7 @@ impl MeasureLayout {
             .filter_map(|item| match item {
                 NotationItem::Chord(chord) => notation::string_number_spots(chord)
                     .into_iter()
-                    .map(|(_, y)| y - notation::staff().height() + ornaments::CIRCLE_RADIUS)
+                    .map(|(_, y)| y - notation::staff().height() + ornaments::NUMBER_RADIUS)
                     .reduce(f32::max),
                 NotationItem::Rest { .. } => None,
             })

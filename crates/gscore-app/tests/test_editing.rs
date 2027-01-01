@@ -609,7 +609,9 @@ fn palette_keys_work_like_the_tiles() {
         let document = harness.state().document().unwrap();
         let at = document.editor().cursor().position();
         let beat = document.song().beat(at).unwrap();
-        let palm = beat.notes().next().is_some_and(|n| n.is_palm_muted());
+        let string = document.editor().cursor().string;
+        let mut notes = beat.notes();
+        let palm = notes.any(|n| n.is_palm_muted() && n.string().unwrap().get() == string);
         (palm, beat.note_value().unwrap().value())
     };
     assert!(!note(&harness).0);
@@ -1528,6 +1530,60 @@ fn the_harmonic_tile_sets_an_artificial_harmonic_with_its_touch_point() {
     );
 }
 
+/// The cursor alone means its note, so a thumbed bass note stays plain under a harmonic; a
+/// selected beat, and a string the chord does not use, mean the whole chord.
+#[test]
+fn an_effect_goes_on_the_cursors_note_and_on_the_whole_chord_of_a_selection() {
+    /// The strings of the cursor's chord with a harmonic, and with any note.
+    fn strings(harness: &Harness<'static, GuitarScoreApp>) -> (Vec<u8>, Vec<u8>) {
+        let document = harness.state().document().unwrap();
+        let at = document.editor().cursor().position();
+        let beat = document.song().beat(at).unwrap();
+        let of = |harmonic: bool| {
+            let notes = beat.notes();
+            let notes = notes.filter(|note| !harmonic || note.harmonic().is_some());
+            let mut strings: Vec<u8> = notes.map(|note| note.string().unwrap().get()).collect();
+            strings.sort_unstable();
+            strings
+        };
+        (of(true), of(false))
+    }
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    type_char(&mut harness, "5", Modifiers::NONE);
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    type_char(&mut harness, "7", Modifiers::NONE);
+    harness.run();
+    let string = harness.state().document().unwrap().editor().cursor().string;
+    let (_, chord) = strings(&harness);
+    assert!(chord.len() > 1 && chord.contains(&string), "{chord:?}");
+    // "n" is the natural harmonic; Shift+Up selects the beat.
+    type_char(&mut harness, "n", Modifiers::NONE);
+    assert_eq!(strings(&harness).0, [string]);
+    type_char(&mut harness, "n", Modifiers::NONE);
+    assert!(strings(&harness).0.is_empty());
+
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);
+    harness.run();
+    type_char(&mut harness, "n", Modifiers::NONE);
+    assert_eq!(strings(&harness).0, chord, "the selected beat");
+    type_char(&mut harness, "n", Modifiers::NONE);
+    assert!(strings(&harness).0.is_empty());
+
+    harness.key_press(Key::Escape);
+    harness.run();
+    for _ in 0..6 {
+        harness.key_press(Key::ArrowDown);
+        harness.run();
+        let cursor = harness.state().document().unwrap().editor().cursor();
+        if !chord.contains(&cursor.string) {
+            break;
+        }
+    }
+    type_char(&mut harness, "n", Modifiers::NONE);
+    assert_eq!(strings(&harness).0, chord, "from a string without a note");
+}
+
 #[test]
 fn notes_go_into_the_third_and_fourth_voice() {
     let _gpu = common::lock_gpu();
@@ -1622,8 +1678,9 @@ fn the_bend_tile_opens_the_editor_on_a_full_step_bend() {
         let document = harness.state().document().unwrap();
         let at = document.editor().cursor().position();
         let beat = document.song().beat(at).unwrap();
+        let string = document.editor().cursor().string;
         beat.notes()
-            .next()
+            .find(|n| n.string().unwrap().get() == string)
             .and_then(|n| n.bend_shape())
             .map(|shape| {
                 shape

@@ -438,7 +438,13 @@ fn the_ends_of_slurs_and_lines_are_moved_on_their_own() {
                 let own = find(&page, mark);
                 let [first, last] = own.ends.unwrap();
                 assert!(near(first, start), "{what}: {first:?} {start:?}");
-                let short = end.x - start.x < 3.5;
+                // One no longer than its label and a dash has no room to get shorter.
+                let least = if mark.mark.kind == MarkKind::LetRing {
+                    4.6
+                } else {
+                    3.5
+                };
+                let short = end.x - start.x < least;
                 assert!(near(last, to) || short, "{what}: {last:?} {to:?}");
                 assert!((last.y - to.y).abs() < 0.02, "{what}");
                 assert!(own.moved && near(own.corner, mark.corner), "{what}");

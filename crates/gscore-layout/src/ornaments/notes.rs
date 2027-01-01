@@ -5,12 +5,12 @@ use super::symbols::{
     CIRCLE_RADIUS, MAX_WIGGLES, QUARTER_ELLIPSE, arrow_base, draw_arrowhead, draw_circled_symbol,
     draw_horizontal_wiggle, draw_tap_arc, draw_tremolo_strokes,
 };
-use super::{Fret, LINE_THICKNESS, MASK_PAD, SLASH_GAP, SLASH_REACH};
+use super::{Frame, Framed, Fret, FretText, LINE_THICKNESS, MASK_PAD, SLASH_GAP, SLASH_REACH};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
 use crate::glyph::Glyph;
 use crate::measure::ReleaseSpan;
-use gscore_model::{AccentKind, BendKind, HarmonicKind, MarkKind, Ornament, Vibrato};
+use gscore_model::{AccentKind, BendKind, Harmonic, HarmonicKind, MarkKind, Ornament, Vibrato};
 
 // Rows above the staff, measured up from the top line. Measure numbers take the band up
 // to about 1.6 staff spaces, so ornaments start above it and never collide with them.
@@ -62,36 +62,277 @@ pub(crate) enum BendStart {
     GoesOn(i16),
 }
 
+/// The thickness of a frame's outline.
+const FRAME_LINE: f32 = 0.13;
+/// The gap between a number's corners and the outline around it.
+const FRAME_ROOM: f32 = 0.06;
+/// Half the side of a triangle with three equal sides, as a share of its height. One digit
+/// fits into such a triangle; two make it wider.
+const EQUILATERAL: f32 = 0.577_35;
+/// Between a frame and the text beside it.
+const FRAME_GAP: f32 = 0.1;
+
+/// The measures of a frame.
+struct FrameSize {
+    /// How far it reaches above and below its string.
+    up: f32,
+    down: f32,
+    /// Its least half width.
+    least: f32,
+    /// The size of the digits in it, as a share of the other numbers'.
+    text: f32,
+    /// How far they stand under the string's line: a triangle is wide at its foot.
+    drop: f32,
+}
+
+impl Framed {
+    /// Frames on neighbouring strings reach into each other and are drawn as one outline.
+    fn size(&self) -> FrameSize {
+        let (up, down, least, text, drop) = match (self.frame, self.flat) {
+            (Frame::Diamond, false) => (1.25, 1.25, 1.15, 0.8, 0.0),
+            (Frame::Diamond, true) => (0.97, 0.97, 1.1, 0.72, 0.0),
+            (Frame::Triangle, false) => (1.3, 0.8, 2.1 * EQUILATERAL, 0.74, 0.18),
+            (Frame::Triangle, true) => (0.97, 0.86, 1.83 * EQUILATERAL, 0.64, 0.24),
+        };
+        FrameSize {
+            up,
+            down,
+            least,
+            text,
+            drop,
+        }
+    }
+
+    /// Half its width: as wide as the number's corners need to stay off its sides.
+    fn half_width(&self, ctx: &Context<'_>) -> f32 {
+        let size = self.size();
+        let text = ctx.options.fret_size * size.text;
+        let digits = crate::measure::fret_text_width(&self.number, text, ctx) / 2.0;
+        // From the tip down to where the sides are widest, and to the digits' top.
+        let slope = match self.frame {
+            Frame::Diamond => size.up,
+            Frame::Triangle => size.up + size.down,
+        };
+        let down = size.up + size.drop - ctx.fonts.text.cap_height * text / 2.0;
+        let mut half = size.least;
+        // The room across a side is more the flatter the side is.
+        for _ in 0..8 {
+            let room = (FRAME_LINE + FRAME_ROOM) * half.hypot(slope) / slope;
+            half = ((digits + room) * slope / down).max(size.least);
+        }
+        half
+    }
+
+    /// Half its width where its string's line crosses it.
+    fn half_width_on_line(&self, ctx: &Context<'_>) -> f32 {
+        let FrameSize { up, down, .. } = self.size();
+        let share = match self.frame {
+            Frame::Diamond => 1.0,
+            Frame::Triangle => up / (up + down),
+        };
+        self.half_width(ctx) * share
+    }
+
+    /// Its corners around `at`, and the circle that touches all its sides.
+    fn corners(&self, at: Point, half: f32) -> (Vec<Point>, Point, f32) {
+        let FrameSize { up, down, .. } = self.size();
+        match self.frame {
+            Frame::Diamond => (
+                vec![
+                    Point::new(at.x - half, at.y),
+                    Point::new(at.x, at.y - up),
+                    Point::new(at.x + half, at.y),
+                    Point::new(at.x, at.y + down),
+                ],
+                at,
+                half * up / half.hypot(up),
+            ),
+            Frame::Triangle => {
+                let height = up + down;
+                let radius = half * height / (half + half.hypot(height));
+                (
+                    vec![
+                        Point::new(at.x - half, at.y + down),
+                        Point::new(at.x, at.y - up),
+                        Point::new(at.x + half, at.y + down),
+                    ],
+                    Point::new(at.x, at.y + down - radius),
+                    radius,
+                )
+            }
+        }
+    }
+
+    /// Fills it around `at`: whole in the number's color, then `inside` its outline in paper.
+    fn fill(&self, at: Point, half: f32, inside: bool, ops: &mut Vec<DrawOp>) {
+        let (corners, middle, radius) = self.corners(at, half);
+        let (share, color) = if inside {
+            // Shrunk towards the middle of that circle, every side moves in alike.
+            ((1.0 - FRAME_LINE / radius).max(0.0), ColorToken::Paper)
+        } else {
+            (1.0, ColorToken::FretNumber)
+        };
+        let points = corners
+            .iter()
+            .map(|corner| {
+                Point::new(
+                    middle.x + (corner.x - middle.x) * share,
+                    middle.y + (corner.y - middle.y) * share,
+                )
+            })
+            .collect();
+        ops.push(DrawOp::Polygon { points, color });
+    }
+}
+
+impl FretText {
+    /// Its width in staff spaces.
+    pub(crate) fn width(&self, ctx: &Context<'_>) -> f32 {
+        let beside = |text: &str| {
+            if text.is_empty() {
+                0.0
+            } else {
+                crate::measure::fret_text_width(text, ctx.options.fret_size, ctx)
+            }
+        };
+        let Some(framed) = &self.framed else {
+            return beside(&self.before) + beside(&self.after);
+        };
+        let gaps = [&self.before, &self.after]
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .count();
+        beside(&self.before)
+            + 2.0 * framed.half_width(ctx)
+            + beside(&self.after)
+            + FRAME_GAP * gaps as f32
+    }
+
+    /// The middle of its frame when it is drawn around `x`.
+    fn frame_x(&self, framed: &Framed, x: f32, ctx: &Context<'_>) -> f32 {
+        let before = if self.before.is_empty() {
+            0.0
+        } else {
+            crate::measure::fret_text_width(&self.before, ctx.options.fret_size, ctx) + FRAME_GAP
+        };
+        x - self.width(ctx) / 2.0 + before + framed.half_width(ctx)
+    }
+
+    /// Draws it around `x`, its middle on the line at `line_y`, without its frame.
+    fn draw(&self, x: f32, line_y: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
+        let text = |text: &str, at: Point, size: f32, anchor: TextAnchor| DrawOp::Text {
+            text: text.to_owned(),
+            at: Point::new(at.x, at.y + ctx.fonts.text.cap_height * size / 2.0),
+            size,
+            font: ctx.options.fret_font(),
+            anchor,
+            color: ColorToken::FretNumber,
+        };
+        let size = ctx.options.fret_size;
+        let Some(framed) = &self.framed else {
+            let all = [self.before.as_str(), self.after.as_str()].concat();
+            ops.push(text(&all, Point::new(x, line_y), size, TextAnchor::Middle));
+            return;
+        };
+        let half = self.width(ctx) / 2.0;
+        if !self.before.is_empty() {
+            ops.push(text(
+                &self.before,
+                Point::new(x - half, line_y),
+                size,
+                TextAnchor::Start,
+            ));
+        }
+        let own = framed.size();
+        ops.push(text(
+            &framed.number,
+            Point::new(self.frame_x(framed, x, ctx), line_y + own.drop),
+            size * own.text,
+            TextAnchor::Middle,
+        ));
+        if !self.after.is_empty() {
+            ops.push(text(
+                &self.after,
+                Point::new(x + half, line_y),
+                size,
+                TextAnchor::End,
+            ));
+        }
+    }
+}
+
 impl Fret {
-    /// Draws the number (with its mask and inline slide slashes). A note without a number
-    /// (a hidden tie, or under a slash) shows nothing.
-    pub(crate) fn draw(&self, x: f32, top: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
+    /// Hides the staff line behind the number. A note without a number (a hidden tie, or
+    /// under a slash) shows nothing.
+    pub(crate) fn draw_mask(&self, x: f32, top: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
         if self.text.is_empty() {
             return;
         }
-        let size = ctx.options.fret_size;
         let line_y = top + ctx.staff.line_y(self.line);
-        let cap = ctx.fonts.text.cap_height * size;
-        // Hide the staff line behind the number.
+        let cap = ctx.fonts.text.cap_height * ctx.options.fret_size;
+        let mut left = x - self.width / 2.0 - MASK_PAD.0;
+        let mut right = x + self.width / 2.0 + MASK_PAD.0;
+        // The line runs up to a frame's sides where they cross it: a triangle is narrower
+        // there than at its foot.
+        if let Some(framed) = &self.text.framed {
+            let middle = self.text.frame_x(framed, x, ctx);
+            let half = framed.half_width_on_line(ctx) + FRAME_GAP;
+            if self.text.before.is_empty() {
+                left = middle - half;
+            }
+            if self.text.after.is_empty() {
+                right = middle + half;
+            }
+        }
         ops.push(DrawOp::Rect {
             rect: Rect {
-                origin: Point::new(
-                    x - self.width / 2.0 - MASK_PAD.0,
-                    line_y - cap / 2.0 - MASK_PAD.1,
-                ),
-                width: self.width + 2.0 * MASK_PAD.0,
+                origin: Point::new(left, line_y - cap / 2.0 - MASK_PAD.1),
+                width: right - left,
                 height: cap + 2.0 * MASK_PAD.1,
             },
             color: ColorToken::Paper,
         });
-        ops.push(DrawOp::Text {
-            text: self.text.clone(),
-            at: Point::new(x, line_y + cap / 2.0),
-            size,
-            font: ctx.options.fret_font(),
-            anchor: TextAnchor::Middle,
-            color: ColorToken::FretNumber,
-        });
+    }
+
+    /// How far a harmonic's frame reaches from its string, above it or `below`, with a little
+    /// air; `None` towards another number of the chord, which a slur has to stay off.
+    pub(crate) fn frame_reach(&self, below: bool) -> Option<f32> {
+        let framed = self.text.framed.as_ref()?;
+        let (size, (number_above, number_below)) = (framed.size(), framed.next_to);
+        let (reach, number) = if below {
+            (size.down, number_below)
+        } else {
+            (size.up, number_above)
+        };
+        (!number).then_some(reach + FRAME_GAP)
+    }
+
+    /// Fills a harmonic's frame, whole or `inside` its outline (see [`Framed::fill`]).
+    pub(crate) fn fill_frame(
+        &self,
+        x: f32,
+        top: f32,
+        inside: bool,
+        ctx: &Context<'_>,
+        ops: &mut Vec<DrawOp>,
+    ) {
+        if let Some(framed) = &self.text.framed {
+            let at = Point::new(
+                self.text.frame_x(framed, x, ctx),
+                top + ctx.staff.line_y(self.line),
+            );
+            framed.fill(at, framed.half_width(ctx), inside, ops);
+        }
+    }
+
+    /// Draws the number with its inline slide slashes, over its mask and its frame.
+    pub(crate) fn draw(&self, x: f32, top: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
+        if self.text.is_empty() {
+            return;
+        }
+        let line_y = top + ctx.staff.line_y(self.line);
+        let cap = ctx.fonts.text.cap_height * ctx.options.fret_size;
+        self.text.draw(x, line_y, ctx, ops);
         self.draw_side_slashes(x, line_y, cap, ops);
         if self.marks.left_hand_tap {
             draw_tap_arc(x - self.width / 2.0 - MASK_PAD.0, line_y, cap, ops);
@@ -388,8 +629,9 @@ pub(crate) enum LaneMark {
     Staccato,
     Accent,
     HeavyAccent,
-    /// A pinch harmonic's "PH".
-    Pinch,
+    /// What kind of harmonic it is, "P.H." and the like, and the fret touched for it (see
+    /// [`harmonic_label`]).
+    Harmonic(&'static str, Option<u8>),
     /// A pick slide's "P.S.".
     PickSlide,
     /// A left-hand tap's circled "T".
@@ -411,7 +653,7 @@ impl LaneMark {
         match self {
             LaneMark::Staccato => MarkKind::Staccato,
             LaneMark::Accent | LaneMark::HeavyAccent => MarkKind::Accent,
-            LaneMark::Pinch => MarkKind::PinchHarmonic,
+            LaneMark::Harmonic(..) => MarkKind::PinchHarmonic,
             LaneMark::PickSlide => MarkKind::PickSlide,
             LaneMark::Tap => MarkKind::TapTab,
             LaneMark::Trill => MarkKind::TrillTab,
@@ -433,7 +675,7 @@ impl LaneMark {
             }
             LaneMark::Accent => (0.0, height(Glyph::AccentAbove)),
             LaneMark::HeavyAccent => (0.0, height(Glyph::MarcatoBelow)),
-            LaneMark::Pinch => (0.0, cap * PINCH_SIZE),
+            LaneMark::Harmonic(..) => (0.0, cap * HARMONIC_SIZE),
             LaneMark::PickSlide => (0.0, cap * PICK_SLIDE_SIZE),
             LaneMark::Tap => (CIRCLE_RADIUS, CIRCLE_RADIUS),
             LaneMark::Trill => (0.0, height(Glyph::Trill)),
@@ -477,10 +719,9 @@ impl LaneMark {
             LaneMark::HeavyAccent => {
                 draw_glyph_centered(Glyph::MarcatoBelow, x, lane, 1.0, ctx, ops);
             }
-            // Guitar Pro labels a pinch harmonic "PH" above the staff.
-            LaneMark::Pinch => ops.push(text(
-                "PH",
-                PINCH_SIZE,
+            LaneMark::Harmonic(label, touched) => ops.push(text(
+                &touched.map_or_else(|| label.to_owned(), |fret| format!("{label} {fret}")),
+                HARMONIC_SIZE,
                 TextFont::Regular,
                 ColorToken::Notation,
             )),
@@ -512,17 +753,31 @@ pub(crate) fn ornament_sign(ornament: Ornament) -> (Glyph, f32) {
     }
 }
 
-const PINCH_SIZE: f32 = 1.15;
+const HARMONIC_SIZE: f32 = 1.15;
+
+/// The label of a harmonic that is not a natural one: its kind, and the fret of its node as
+/// far as the file has one ("T.H. 17").
+pub(crate) fn harmonic_label(harmonic: Harmonic) -> Option<(&'static str, Option<u8>)> {
+    let label = match harmonic.kind {
+        HarmonicKind::Natural => return None,
+        HarmonicKind::Artificial => "A.H.",
+        HarmonicKind::Tapped => "T.H.",
+        HarmonicKind::Pinch => "P.H.",
+        HarmonicKind::Semi => "S.H.",
+    };
+    Some((label, harmonic.node))
+}
+
 const PICK_SLIDE_SIZE: f32 = 1.15;
 
 /// The lane marks of a column's notes, lowest first, each once. `articulations`: whether
 /// accents and staccato go in the lane (without a notation staff, which otherwise writes
-/// them by its heads); `only_pinch`: just the pinch harmonic's label (above a notation
+/// them by its heads); `only_harmonics`: just the harmonics' labels (above a notation
 /// staff shown without a tab, whose notation writes the others).
 pub(crate) fn lane_marks<'a>(
     frets: impl IntoIterator<Item = &'a Fret>,
     articulations: bool,
-    only_pinch: bool,
+    only_harmonics: bool,
 ) -> Vec<LaneMark> {
     let mut marks = Vec::new();
     for fret in frets {
@@ -530,13 +785,10 @@ pub(crate) fn lane_marks<'a>(
             continue;
         }
         let note = &fret.marks;
-        if note
-            .harmonic
-            .is_some_and(|harmonic| harmonic.kind == HarmonicKind::Pinch)
-        {
-            marks.push(LaneMark::Pinch);
+        if let Some((label, touched)) = note.harmonic.and_then(harmonic_label) {
+            marks.push(LaneMark::Harmonic(label, touched));
         }
-        if only_pinch {
+        if only_harmonics {
             continue;
         }
         if articulations {

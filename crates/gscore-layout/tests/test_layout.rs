@@ -480,15 +480,13 @@ fn ornaments_are_drawn_on_the_tab_staff() {
         .collect();
     for expected in [
         "(0)",      // ghost note in parentheses
-        "<7>",      // natural harmonic
-        "7 <19>",   // pinch harmonic and its node
-        "P.M.",     // palm-mute row
+        "7",        // harmonics, in a diamond
         "let ring", // let-ring row
         "full",     // bend amount
         "sl.",      // legato slide
         "H",        // hammer-on
         "P",        // pull-off
-        "PH",       // pinch harmonic
+        "P.H. 19",  // pinch harmonic
         "-3",       // whammy dive
     ] {
         assert!(texts.contains(&expected), "missing {expected:?}: {texts:?}");

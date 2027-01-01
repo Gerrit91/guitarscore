@@ -23,7 +23,7 @@ const GAP: f32 = 0.18;
 /// How far a mark may be lifted at most; one with no room under that stays in place.
 const MOST: f32 = 14.0;
 /// How far a mark may be lifted over what crosses a barline: the room usually kept free.
-const LEAST_ROOM: f32 = 3.0;
+const LEAST_ROOM: f32 = 3.5;
 /// The gap between an octave sign and a measure number.
 pub(crate) const OCTAVE_NUMBER_GAP: f32 = 0.35;
 /// How many times one mark is lifted at most, each time over another obstacle.
@@ -596,6 +596,7 @@ fn is_notehead(glyph: Glyph) -> bool {
             | Glyph::NoteheadCircleX
             | Glyph::NoteheadDiamond
             | Glyph::NoteheadTriangle
+            | Glyph::NoteheadTriangleOpen
             | Glyph::NoteheadHarmonic
     )
 }

@@ -11,7 +11,7 @@ use super::{ColumnData, Item};
 use crate::Context;
 use crate::error::LayoutError;
 use crate::glyph::Glyph;
-use crate::ornaments::{self, ColumnMarks, Fret, NoteMarks};
+use crate::ornaments::{self, ColumnMarks, Fret, FretText, NoteMarks};
 
 /// Beats grouped by when they start, across voices, and where the measure ends.
 pub(super) struct BeatStarts<'a> {
@@ -191,7 +191,7 @@ pub(super) fn column_items(
                 items.push(Item::Fret(Fret {
                     line,
                     voice,
-                    text: base,
+                    text: FretText::plain(base),
                     width,
                     marks,
                     fret: fret_value,
@@ -227,9 +227,9 @@ pub(super) fn column_items(
             note_marks.let_ring = note.is_let_ring();
             let mut text = ornaments::fret_text(&base, &note_marks);
             if note.is_ghost() {
-                text = format!("({text})");
+                text = text.in_parentheses();
             }
-            let width = super::fret_text_width(&text, ctx.options.fret_size, ctx);
+            let width = text.width(ctx);
             items.push(Item::Fret(Fret {
                 line,
                 voice,
@@ -244,7 +244,7 @@ pub(super) fn column_items(
         if beat.is_slashed() {
             for item in items.iter_mut().skip(first_item) {
                 if let Item::Fret(fret) = item {
-                    fret.text.clear();
+                    fret.text = FretText::default();
                     fret.width = 0.0;
                     fret.marks = NoteMarks {
                         accent: fret.marks.accent,
@@ -257,6 +257,7 @@ pub(super) fn column_items(
             }
         }
     }
+    flatten_frames(&mut items, ctx);
     // With notation shown, rests are written there only, as in Guitar Pro. A dead slapped
     // beat writes a large cross instead of any rest.
     if items.is_empty()
@@ -299,6 +300,34 @@ pub(super) fn column_items(
 }
 
 /// Whether the beat's notes are written as one slash.
+/// Makes the harmonics' frames flat that have a plain number on the string their tips reach.
+fn flatten_frames(items: &mut [Item], ctx: &Context<'_>) {
+    let numbers: Vec<(usize, bool)> = items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Fret(fret) if !fret.text.is_empty() => {
+                Some((fret.line, fret.text.framed.is_none()))
+            }
+            _ => None,
+        })
+        .collect();
+    for item in items {
+        if let Item::Fret(fret) = item
+            && let Some(framed) = &mut fret.text.framed
+        {
+            let line = fret.line;
+            let above = |&&(other, _): &&(usize, bool)| other.saturating_add(1) == line;
+            let below = |&&(other, _): &&(usize, bool)| other == line.saturating_add(1);
+            let (above, below) = (numbers.iter().find(above), numbers.iter().find(below));
+            framed.next_to = (above.is_some(), below.is_some());
+            let plain = |number: Option<&(usize, bool)>| number.is_some_and(|(_, plain)| *plain);
+            // A triangle's foot stays clear of the string below.
+            framed.flat = plain(above) || plain(below) && framed.frame == ornaments::Frame::Diamond;
+            fret.width = fret.text.width(ctx);
+        }
+    }
+}
+
 fn is_slash(beat: BeatView<'_>) -> bool {
     beat.is_slashed() && beat.kind() == BeatKind::Normal && !beat.is_dead_slapped()
 }

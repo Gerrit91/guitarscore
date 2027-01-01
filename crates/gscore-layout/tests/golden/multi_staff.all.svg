@@ -1029,32 +1029,32 @@
 <text x="18.93" y="238.68" font-family="Bravura" font-size="4" fill="#101010" data-glyph="timeSig6">&#xE086;</text>
 <text x="18.85" y="240.68" font-family="Bravura" font-size="4" fill="#101010" data-glyph="timeSig4">&#xE084;</text>
 <rect x="23.26" y="253.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="23.84" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="23.29" y="251.94" width="1.09" height="1.47" fill="#ffffff"/>
-<text x="23.84" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
 <rect x="23.26" y="250.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="23.84" y="251.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">8</text>
 <rect x="23.26" y="254.94" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="23.84" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
+<text x="23.84" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
+<text x="23.84" y="251.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">8</text>
 <text x="23.84" y="256.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <rect x="36.5" y="253.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="37.08" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="36.53" y="251.94" width="1.09" height="1.47" fill="#ffffff"/>
-<text x="37.08" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
 <rect x="36.5" y="250.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="37.08" y="251.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">8</text>
 <rect x="36.5" y="254.94" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="37.08" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
+<text x="37.08" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
+<text x="37.08" y="251.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">8</text>
 <text x="37.08" y="256.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <rect x="49.74" y="253.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="50.32" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="49.31" y="251.94" width="2.02" height="1.47" fill="#ffffff"/>
-<text x="50.32" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">11</text>
 <rect x="49.74" y="254.94" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="50.32" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
+<text x="50.32" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">11</text>
 <text x="50.32" y="256.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <rect x="62.98" y="253.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="63.56" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="62.55" y="251.94" width="2.02" height="1.47" fill="#ffffff"/>
-<text x="63.56" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">11</text>
 <rect x="62.98" y="254.94" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="63.56" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
+<text x="63.56" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">11</text>
 <text x="63.56" y="256.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <line x1="22.85" y1="242.68" x2="24.83" y2="242.68" stroke="#707070" stroke-width="0.16"/>
 <text x="23.25" y="242.68" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
@@ -1104,36 +1104,36 @@
 <text x="17.36" y="240.18" font-family="Bravura" font-size="4" fill="#303030" data-glyph="repeatDot">&#xE044;</text>
 <line x1="76.72" y1="237.68" x2="76.72" y2="241.68" stroke="#303030" stroke-width="0.16"/>
 <rect x="78.46" y="253.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="79.04" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="78.49" y="251.94" width="1.09" height="1.47" fill="#ffffff"/>
-<text x="79.04" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
 <rect x="78.46" y="250.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="79.04" y="251.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">8</text>
 <rect x="78.46" y="254.94" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="79.04" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
+<text x="79.04" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
+<text x="79.04" y="251.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">8</text>
 <text x="79.04" y="256.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <rect x="91.7" y="253.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="92.28" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="91.73" y="251.94" width="1.09" height="1.47" fill="#ffffff"/>
-<text x="92.28" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
 <rect x="91.7" y="250.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="92.28" y="251.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">8</text>
 <rect x="91.7" y="254.94" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="92.28" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
+<text x="92.28" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
+<text x="92.28" y="251.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">8</text>
 <text x="92.28" y="256.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <rect x="104.94" y="253.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="105.52" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="104.97" y="251.94" width="1.09" height="1.47" fill="#ffffff"/>
-<text x="105.52" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
 <rect x="104.94" y="254.94" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="105.52" y="256.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <rect x="104.51" y="250.44" width="2.02" height="1.47" fill="#ffffff"/>
+<text x="105.52" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
+<text x="105.52" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
+<text x="105.52" y="256.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <text x="105.52" y="251.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">10</text>
 <rect x="118.18" y="253.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="118.76" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="118.21" y="251.94" width="1.09" height="1.47" fill="#ffffff"/>
-<text x="118.76" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
 <rect x="118.18" y="254.94" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="118.76" y="256.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <rect x="117.75" y="250.44" width="2.02" height="1.47" fill="#ffffff"/>
+<text x="118.76" y="254.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
+<text x="118.76" y="253.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
+<text x="118.76" y="256.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <text x="118.76" y="251.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">10</text>
 <line x1="78.05" y1="242.68" x2="80.03" y2="242.68" stroke="#707070" stroke-width="0.16"/>
 <text x="78.45" y="242.68" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
@@ -1199,28 +1199,28 @@
 <text x="18.93" y="264.68" font-family="Bravura" font-size="4" fill="#101010" data-glyph="timeSig6">&#xE086;</text>
 <text x="18.85" y="266.68" font-family="Bravura" font-size="4" fill="#101010" data-glyph="timeSig4">&#xE084;</text>
 <rect x="23.26" y="282.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="23.84" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="23.26" y="280.94" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="23.84" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="23.26" y="279.44" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="23.84" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="23.84" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <text x="23.84" y="280.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="36.5" y="282.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="37.08" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="36.5" y="280.94" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="37.08" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="36.5" y="279.44" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="37.08" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="37.08" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <text x="37.08" y="280.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="49.74" y="282.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="50.32" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="49.74" y="280.94" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="50.32" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="49.74" y="279.44" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="50.32" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="50.32" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <text x="50.32" y="280.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="62.98" y="282.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="63.56" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="62.98" y="280.94" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="63.56" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="62.98" y="279.44" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="63.56" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="63.56" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <text x="63.56" y="280.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <line x1="22.85" y1="271.68" x2="24.83" y2="271.68" stroke="#707070" stroke-width="0.16"/>
 <line x1="22.85" y1="270.68" x2="24.83" y2="270.68" stroke="#707070" stroke-width="0.16"/>
@@ -1285,36 +1285,36 @@
 <text x="17.36" y="266.18" font-family="Bravura" font-size="4" fill="#303030" data-glyph="repeatDot">&#xE044;</text>
 <line x1="76.72" y1="263.68" x2="76.72" y2="267.68" stroke="#303030" stroke-width="0.16"/>
 <rect x="78.46" y="282.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="79.04" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="78.46" y="280.94" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="79.04" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="78.46" y="279.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="79.04" y="280.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="78.46" y="277.94" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="79.04" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="79.04" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
+<text x="79.04" y="280.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <text x="79.04" y="279.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">4</text>
 <rect x="91.7" y="282.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="92.28" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="91.7" y="280.94" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="92.28" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="91.7" y="279.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="92.28" y="280.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="91.7" y="277.94" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="92.28" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="92.28" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
+<text x="92.28" y="280.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <text x="92.28" y="279.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">4</text>
 <rect x="104.94" y="282.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="105.52" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="104.94" y="280.94" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="105.52" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="104.94" y="279.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="105.52" y="280.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="104.94" y="277.94" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="105.52" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="105.52" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
+<text x="105.52" y="280.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <text x="105.52" y="279.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="118.18" y="282.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="118.76" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="118.18" y="280.94" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="118.76" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="118.18" y="279.44" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="118.76" y="280.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="118.18" y="277.94" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="118.76" y="283.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="118.76" y="282.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
+<text x="118.76" y="280.71" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <text x="118.76" y="279.21" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <line x1="78.05" y1="271.68" x2="80.03" y2="271.68" stroke="#707070" stroke-width="0.16"/>
 <line x1="78.05" y1="270.68" x2="80.03" y2="270.68" stroke="#707070" stroke-width="0.16"/>
@@ -1599,32 +1599,32 @@
 <text x="13.55" y="383.37" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalSharp">&#xE262;</text>
 <text x="14.54" y="384.87" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalSharp">&#xE262;</text>
 <rect x="17.8" y="401.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="18.38" y="402.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="17.8" y="399.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="18.38" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <rect x="17.83" y="398.13" width="1.09" height="1.47" fill="#ffffff"/>
-<text x="18.38" y="399.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
 <rect x="17.8" y="396.63" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="18.38" y="402.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
+<text x="18.38" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
+<text x="18.38" y="399.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
 <text x="18.38" y="397.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <rect x="31.52" y="401.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="32.1" y="402.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="31.52" y="399.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="32.1" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <rect x="31.55" y="398.13" width="1.09" height="1.47" fill="#ffffff"/>
-<text x="32.1" y="399.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
 <rect x="31.52" y="396.63" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="32.1" y="402.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
+<text x="32.1" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
+<text x="32.1" y="399.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">x</text>
 <text x="32.1" y="397.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <rect x="45.24" y="399.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="45.82" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="45.24" y="401.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="45.82" y="402.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="45.24" y="398.13" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="45.82" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
+<text x="45.82" y="402.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <text x="45.82" y="399.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="58.96" y="399.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="59.54" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="58.96" y="401.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="59.54" y="402.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="58.96" y="398.13" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="59.54" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
+<text x="59.54" y="402.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <text x="59.54" y="399.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <line x1="17.39" y1="388.87" x2="19.37" y2="388.87" stroke="#707070" stroke-width="0.16"/>
 <text x="17.79" y="389.37" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
@@ -1665,28 +1665,28 @@
 <line x1="73.18" y1="395.87" x2="73.18" y2="403.37" stroke="#303030" stroke-width="0.16"/>
 <line x1="73.18" y1="383.87" x2="73.18" y2="387.87" stroke="#303030" stroke-width="0.16"/>
 <rect x="74.92" y="401.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="75.5" y="402.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="74.49" y="399.63" width="2.02" height="1.47" fill="#ffffff"/>
-<text x="75.5" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">10</text>
 <rect x="74.92" y="398.13" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="75.5" y="402.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="75.5" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">10</text>
 <text x="75.5" y="399.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="88.64" y="401.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="89.22" y="402.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="88.21" y="399.63" width="2.02" height="1.47" fill="#ffffff"/>
-<text x="89.22" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">10</text>
 <rect x="88.64" y="398.13" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="89.22" y="402.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="89.22" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">10</text>
 <text x="89.22" y="399.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="102.36" y="399.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="102.94" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="102.36" y="398.13" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="102.94" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <text x="102.94" y="399.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="111.51" y="399.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="112.09" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="111.51" y="398.13" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="112.09" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <text x="112.09" y="399.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <rect x="120.65" y="399.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="121.23" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="120.65" y="398.13" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="121.23" y="400.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <text x="121.23" y="399.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <line x1="74.51" y1="390.87" x2="76.49" y2="390.87" stroke="#707070" stroke-width="0.16"/>
 <line x1="74.51" y1="389.87" x2="76.49" y2="389.87" stroke="#707070" stroke-width="0.16"/>
@@ -1752,28 +1752,28 @@
 <text x="13.55" y="408.87" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalSharp">&#xE262;</text>
 <text x="14.54" y="410.37" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalSharp">&#xE262;</text>
 <rect x="17.8" y="428.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="18.38" y="429.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="17.8" y="426.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="18.38" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="17.8" y="425.13" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="18.38" y="429.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
+<text x="18.38" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <text x="18.38" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">4</text>
 <rect x="31.52" y="428.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="32.1" y="429.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="31.52" y="426.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="32.1" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="31.52" y="425.13" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="32.1" y="429.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
+<text x="32.1" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <text x="32.1" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">4</text>
 <rect x="45.24" y="426.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="45.82" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="45.24" y="425.13" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="45.82" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <text x="45.82" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">4</text>
 <rect x="54.39" y="426.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="54.97" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="54.39" y="425.13" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="54.97" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <text x="54.97" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">4</text>
 <rect x="63.53" y="426.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="64.11" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="63.53" y="425.13" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="64.11" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <text x="64.11" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <line x1="17.39" y1="416.37" x2="19.37" y2="416.37" stroke="#707070" stroke-width="0.16"/>
 <line x1="17.39" y1="415.37" x2="19.37" y2="415.37" stroke="#707070" stroke-width="0.16"/>
@@ -1819,38 +1819,38 @@
 <line x1="73.18" y1="421.37" x2="73.18" y2="428.87" stroke="#303030" stroke-width="0.16"/>
 <line x1="73.18" y1="409.37" x2="73.18" y2="413.37" stroke="#303030" stroke-width="0.16"/>
 <rect x="74.92" y="428.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="75.5" y="429.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="74.92" y="426.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="75.5" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">3</text>
 <rect x="74.92" y="425.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="75.5" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="74.92" y="423.63" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="75.5" y="429.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
+<text x="75.5" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">3</text>
+<text x="75.5" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <text x="75.5" y="424.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="88.64" y="428.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="89.22" y="429.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="88.64" y="426.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="89.22" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">3</text>
 <rect x="88.64" y="425.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="89.22" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="88.64" y="423.63" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="89.22" y="429.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
+<text x="89.22" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">3</text>
+<text x="89.22" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <text x="89.22" y="424.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="102.36" y="426.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="102.94" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="102.36" y="425.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="102.94" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="102.36" y="423.63" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="102.94" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="102.94" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <text x="102.94" y="424.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="111.51" y="426.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="112.09" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="111.51" y="425.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="112.09" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="111.51" y="423.63" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="112.09" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="112.09" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <text x="112.09" y="424.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="120.65" y="426.63" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="121.23" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="120.65" y="425.13" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="121.23" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="120.65" y="423.63" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="121.23" y="427.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="121.23" y="426.4" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <text x="121.23" y="424.9" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <line x1="74.51" y1="416.37" x2="76.49" y2="416.37" stroke="#707070" stroke-width="0.16"/>
 <line x1="74.51" y1="415.37" x2="76.49" y2="415.37" stroke="#707070" stroke-width="0.16"/>
@@ -2134,20 +2134,20 @@
 <text x="13.55" y="532.76" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalSharp">&#xE262;</text>
 <text x="14.54" y="534.26" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalSharp">&#xE262;</text>
 <rect x="17.8" y="550.52" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="18.38" y="551.79" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="17.37" y="549.02" width="2.02" height="1.47" fill="#ffffff"/>
-<text x="18.38" y="550.29" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">10</text>
 <rect x="17.8" y="547.52" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="18.38" y="551.79" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="18.38" y="550.29" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">10</text>
 <text x="18.38" y="548.79" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="40" y="550.52" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="40.57" y="551.79" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="39.57" y="549.02" width="2.02" height="1.47" fill="#ffffff"/>
-<text x="40.57" y="550.29" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">10</text>
 <rect x="40" y="547.52" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="40.57" y="551.79" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="40.57" y="550.29" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">10</text>
 <text x="40.57" y="548.79" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
 <rect x="62.19" y="549.02" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="62.77" y="550.29" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="62.19" y="547.52" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="62.77" y="550.29" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <text x="62.77" y="548.79" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7</text>
 <rect x="76.99" y="547.52" width="1.16" height="1.47" fill="#ffffff"/>
 <text x="77.57" y="548.79" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">9</text>
@@ -2223,38 +2223,38 @@
 <text x="13.55" y="559.66" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalSharp">&#xE262;</text>
 <text x="14.54" y="561.16" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalSharp">&#xE262;</text>
 <rect x="17.8" y="578.92" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="18.38" y="580.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="17.8" y="577.42" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="18.38" y="578.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">3</text>
 <rect x="17.8" y="575.92" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="18.38" y="577.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="17.8" y="574.42" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="18.38" y="580.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
+<text x="18.38" y="578.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">3</text>
+<text x="18.38" y="577.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <text x="18.38" y="575.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="40" y="578.92" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="40.57" y="580.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
 <rect x="40" y="577.42" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="40.57" y="578.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">3</text>
 <rect x="40" y="575.92" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="40.57" y="577.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="40" y="574.42" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="40.57" y="580.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
+<text x="40.57" y="578.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">3</text>
+<text x="40.57" y="577.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <text x="40.57" y="575.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="62.19" y="577.42" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="62.77" y="578.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="62.19" y="575.92" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="62.77" y="577.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="62.19" y="574.42" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="62.77" y="578.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="62.77" y="577.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <text x="62.77" y="575.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="76.99" y="577.42" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="77.57" y="578.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="76.99" y="575.92" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="77.57" y="577.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="76.99" y="574.42" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="77.57" y="578.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="77.57" y="577.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <text x="77.57" y="575.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="91.79" y="577.42" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="92.37" y="578.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="91.79" y="575.92" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="92.37" y="577.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <rect x="91.79" y="574.42" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="92.37" y="578.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="92.37" y="577.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <text x="92.37" y="575.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <line x1="17.39" y1="567.16" x2="19.37" y2="567.16" stroke="#707070" stroke-width="0.16"/>
 <line x1="17.39" y1="566.16" x2="19.37" y2="566.16" stroke="#707070" stroke-width="0.16"/>
@@ -2315,10 +2315,10 @@
 <text x="108.26" y="561.16" font-family="Bravura" font-size="4" fill="#101010" data-glyph="timeSig4">&#xE084;</text>
 <text x="108.26" y="563.16" font-family="Bravura" font-size="4" fill="#101010" data-glyph="timeSig4">&#xE084;</text>
 <rect x="112.66" y="577.42" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="113.24" y="578.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="112.66" y="575.92" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="113.24" y="577.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <rect x="112.66" y="578.92" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="113.24" y="578.69" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
+<text x="113.24" y="577.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
 <text x="113.24" y="580.19" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
 <line x1="112" y1="568.16" x2="114.49" y2="568.16" stroke="#707070" stroke-width="0.16"/>
 <line x1="112" y1="567.16" x2="114.49" y2="567.16" stroke="#707070" stroke-width="0.16"/>
