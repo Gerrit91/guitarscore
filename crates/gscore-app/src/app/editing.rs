@@ -163,6 +163,16 @@ impl GuitarScoreApp {
         {
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         }
+        // Or puts bars back that are carried in the grid, or sections in the Song tab; the
+        // selection stays.
+        if super::grid::carry::carrying(ctx)
+            || self
+                .tabs
+                .get(self.active)
+                .is_some_and(|tab| tab.track_panel.carries_section())
+        {
+            ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        }
         // Escape goes back to one cursor.
         if let Some(tab) = self.tabs.get_mut(self.active)
             && tab.document.editor().has_several_cursors()

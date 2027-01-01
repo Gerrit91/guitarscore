@@ -81,13 +81,206 @@ fn the_panel_offers_the_song_and_the_track_and_the_song_has_its_sections() {
     harness.get_by_label("Title field");
     harness.get_by_label("Artist field");
     assert!(harness.query_by_label("Instrument").is_none());
-    harness.get_by_label("Select the bars of section Intro");
-    harness.get_by_label("Select the bars of section Verse");
-    harness.get_by_label("Select the bars of section Chorus");
+    harness.get_by_label("Go to section Intro");
+    harness.get_by_label("Go to section Verse");
+    harness.get_by_label("Go to section Chorus");
     // And back: the track's settings are as they were.
     harness.get_by_label("Track tab").click();
     harness.run();
     harness.get_by_label("Instrument");
+}
+
+/// Double-clicks a section's row in the Song tab, which selects its bars.
+fn select_section(harness: &mut Harness<'static, GuitarScoreApp>, title: &str) {
+    let at = section_row(harness, title);
+    clicks_at(harness, at, 2);
+}
+
+/// The sections as they are in the song: their first bars and names.
+fn section_order(harness: &Harness<'static, GuitarScoreApp>) -> Vec<(usize, String)> {
+    let song = harness.state().document().unwrap().song();
+    let named = |bar| Some((bar, song.section(MeasureIndex::new(bar))?.title));
+    (0..song.measure_count()).filter_map(named).collect()
+}
+
+/// Right-clicks `at` and chooses Copy, with or without its keys behind it.
+fn copy_at(harness: &mut Harness<'static, GuitarScoreApp>, at: egui::Pos2) -> Option<usize> {
+    // The window's own menu.
+    let others = harness.query_all_by_label("Track").count();
+    harness.hover_at(at);
+    harness.run();
+    for pressed in [true, false] {
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+    }
+    let tracks = harness.query_all_by_label("Track").count();
+    assert_eq!(tracks, others, "only its bars");
+    let entry = harness.query_all_by_label_contains("Copy").last();
+    entry.expect("the entry").click();
+    harness.run();
+    let editor = harness.state().document().unwrap().editor();
+    editor.clipboard_bars()
+}
+
+fn selected(harness: &Harness<'static, GuitarScoreApp>) -> Option<(usize, usize)> {
+    let selection = harness.state().selection()?;
+    assert_eq!(selection.track, None);
+    Some((selection.start(), selection.end()))
+}
+
+#[test]
+fn a_right_click_on_a_section_or_bar_number_copies_its_bars() {
+    let mut harness = song_with_sections(false);
+    // A section in the grid is selected first.
+    let verse = section_band(&harness, 3);
+    assert_eq!(copy_at(&mut harness, verse), Some(3));
+    assert_eq!(selected(&harness), Some((2, 4)));
+    // A bar number: that bar, in every track.
+    let number = section_band(&harness, 7) - egui::vec2(0.0, 15.0);
+    assert_eq!(copy_at(&mut harness, number), Some(1));
+    assert_eq!(selected(&harness), Some((7, 7)));
+    // In a selection: all of it.
+    clicks_at(&mut harness, verse, 3);
+    assert_eq!(copy_at(&mut harness, number), Some(9));
+    assert_eq!(selected(&harness), Some((0, 8)));
+    // A row of the Song tab's list.
+    harness.get_by_label("Song tab").click();
+    harness.run();
+    clicks_at(&mut harness, verse, 1);
+    let chorus = section_row(&harness, "Chorus");
+    assert_eq!(copy_at(&mut harness, chorus), Some(4));
+    assert_eq!(selected(&harness), Some((5, 8)));
+}
+
+#[test]
+fn a_click_on_a_section_row_goes_there_and_selects_nothing() {
+    let mut harness = song_with_sections(false);
+    harness.get_by_label("Song tab").click();
+    harness.run();
+    let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
+        let editor = harness.state().document().unwrap().editor();
+        editor.cursor().measure.get()
+    };
+    let verse = section_row(&harness, "Verse");
+    clicks_at(&mut harness, verse, 1);
+    assert_eq!((selected(&harness), cursor(&harness)), (None, 2));
+    clicks_at(&mut harness, verse, 2);
+    assert_eq!((selected(&harness), cursor(&harness)), (Some((2, 4)), 2));
+    clicks_at(&mut harness, verse, 3);
+    assert_eq!((selected(&harness), cursor(&harness)), (Some((0, 8)), 2));
+    clicks_at(&mut harness, verse, 1);
+    assert_eq!(selected(&harness), None);
+}
+
+/// Escape while bars hang on the mouse puts them back; letting the button go then does
+/// nothing, and a selection that was dragged stays.
+#[test]
+fn escape_puts_dragged_bars_back() {
+    let mut harness = song_with_sections(false);
+    let before = section_order(&harness);
+    let give_up = |harness: &mut Harness<'static, GuitarScoreApp>, from, to| {
+        harness.hover_at(from);
+        harness.run();
+        harness.drag_at(from);
+        harness.step();
+        harness.hover_at(from + egui::vec2(10.0, 0.0));
+        harness.step();
+        harness.hover_at(to);
+        harness.step();
+        harness.key_press(egui::Key::Escape);
+        harness.step();
+        harness.hover_at(to + egui::vec2(3.0, 0.0));
+        harness.step();
+        harness.drop_at(to);
+        harness.run();
+    };
+    // A section in the grid.
+    let (verse, chorus) = (section_band(&harness, 3), section_band(&harness, 6));
+    give_up(&mut harness, verse, chorus);
+    assert_eq!(section_order(&harness), before);
+    // The selected bars.
+    clicks_at(&mut harness, verse, 2);
+    let (four, eight) = (track_row(&harness, 4), track_row(&harness, 8));
+    give_up(&mut harness, four, eight);
+    assert_eq!(section_order(&harness), before);
+    assert_eq!(selected(&harness), Some((2, 4)));
+    // A section in the list.
+    harness.get_by_label("Song tab").click();
+    harness.run();
+    let (verse, chorus) = (
+        section_row(&harness, "Verse"),
+        section_row(&harness, "Chorus"),
+    );
+    give_up(&mut harness, verse, chorus);
+    assert_eq!(section_order(&harness), before);
+}
+
+/// A section carried by its name hangs on the mouse with its bars, half transparent; the one
+/// it would trade places with is marked.
+#[test]
+fn a_carried_section_matches_its_snapshot() {
+    let _gpu = common::lock_gpu();
+    let mut harness = carrying_harness();
+    let (from, to) = (section_band(&harness, 3), section_band(&harness, 6));
+    carry(&mut harness, from, to);
+    harness.snapshot("grid_carried_section");
+}
+
+/// Selected bars being moved: a line shows where they go in.
+#[test]
+fn carried_bars_match_their_snapshot() {
+    let _gpu = common::lock_gpu();
+    let mut harness = carrying_harness();
+    let verse = section_band(&harness, 3);
+    clicks_at(&mut harness, verse, 2);
+    let (from, to) = (track_row(&harness, 4), track_row(&harness, 7));
+    carry(&mut harness, from, to);
+    harness.snapshot("grid_carried_bars");
+}
+
+/// Two selected rows of the Song tab's list hang on the mouse the same way.
+#[test]
+fn carried_section_rows_match_their_snapshot() {
+    let _gpu = common::lock_gpu();
+    let mut harness = carrying_harness();
+    harness.get_by_label("Song tab").click();
+    harness.run();
+    select_section(&mut harness, "Intro");
+    let verse = section_row(&harness, "Verse");
+    click_with(&mut harness, verse, egui::Modifiers::SHIFT);
+    let to = section_row(&harness, "Chorus");
+    carry(&mut harness, verse, to - egui::vec2(0.0, 4.0));
+    harness.snapshot("song_tab_carried_sections");
+}
+
+/// Three tracks, for the pictures.
+fn carrying_harness() -> Harness<'static, GuitarScoreApp> {
+    let mut harness = song_with_sections(true);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for _ in 0..2 {
+        let track = gscore_model::TrackIndex::new(0);
+        let _ = editor
+            .execute_command(Command::DuplicateTrack { track })
+            .unwrap();
+    }
+    harness.run();
+    harness
+}
+
+fn carry(harness: &mut Harness<'static, GuitarScoreApp>, from: egui::Pos2, to: egui::Pos2) {
+    harness.hover_at(from);
+    harness.run();
+    harness.drag_at(from);
+    harness.step();
+    harness.hover_at(from.lerp(to, 0.5));
+    harness.step();
+    harness.hover_at(to + egui::vec2(7.0, 0.0));
+    harness.run_steps(4);
 }
 
 #[test]
@@ -96,10 +289,7 @@ fn a_section_row_selects_all_its_bars_in_every_track() {
     harness.get_by_label("Song tab").click();
     harness.run();
     // The Verse lasts from bar 3 to the bar before the Chorus (bar 5).
-    harness
-        .get_by_label("Select the bars of section Verse")
-        .click();
-    harness.run();
+    select_section(&mut harness, "Verse");
     let app = harness.state();
     assert_eq!(
         app.selection(),
@@ -121,10 +311,7 @@ fn a_section_row_selects_all_its_bars_in_every_track() {
     // The cursor is on the section's first bar, so the score shows it.
     assert_eq!(editor.cursor().measure, MeasureIndex::new(2));
     // The last section runs to the song's last bar.
-    harness
-        .get_by_label("Select the bars of section Chorus")
-        .click();
-    harness.run();
+    select_section(&mut harness, "Chorus");
     assert_eq!(
         harness.state().selection(),
         Some(MeasureSelection {
@@ -169,14 +356,8 @@ fn shift_click_in_the_section_list_selects_several_sections() {
     let mut harness = song_with_sections(false);
     harness.get_by_label("Song tab").click();
     harness.run();
-    harness
-        .get_by_label("Select the bars of section Verse")
-        .click();
-    harness.run();
-    let chorus = harness
-        .get_by_label("Select the bars of section Chorus")
-        .rect()
-        .center();
+    select_section(&mut harness, "Verse");
+    let chorus = harness.get_by_label("Go to section Chorus").rect().center();
     click_with(&mut harness, chorus, egui::Modifiers::SHIFT);
     let span = |harness: &Harness<'static, GuitarScoreApp>| {
         harness
@@ -186,17 +367,11 @@ fn shift_click_in_the_section_list_selects_several_sections() {
     };
     assert_eq!(span(&harness), Some((2, 8)), "Verse and Chorus");
     // Up again: the Intro joins, the far end stays.
-    let intro = harness
-        .get_by_label("Select the bars of section Intro")
-        .rect()
-        .center();
+    let intro = harness.get_by_label("Go to section Intro").rect().center();
     click_with(&mut harness, intro, egui::Modifiers::SHIFT);
     assert_eq!(span(&harness), Some((0, 8)), "every section");
     // A plain click selects one section again.
-    harness
-        .get_by_label("Select the bars of section Verse")
-        .click();
-    harness.run();
+    select_section(&mut harness, "Verse");
     assert_eq!(span(&harness), Some((2, 4)));
 }
 
@@ -319,31 +494,57 @@ fn section_band(harness: &Harness<'static, GuitarScoreApp>, measure: usize) -> e
     ruler.left_top() + egui::vec2(24.0 * measure as f32 + 12.0, 21.0)
 }
 
+/// Clicks `pos` `count` times, quickly enough for a double or triple click.
+fn clicks_at(harness: &mut Harness<'static, GuitarScoreApp>, pos: egui::Pos2, count: usize) {
+    // Any clicks before are long over.
+    harness.hover_at(pos);
+    harness.run_steps(8);
+    for _ in 0..count {
+        for pressed in [true, false] {
+            harness.input_mut().events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        harness.step();
+    }
+    harness.run();
+}
+
 #[test]
-fn a_click_on_a_section_in_the_grid_ruler_selects_all_its_bars() {
+fn clicks_on_a_section_in_the_grid_go_there_select_it_or_the_song() {
     let mut harness = song_with_sections(false);
-    // A click on the Verse's name (bar 4, between its start at 3 and the Chorus) selects
-    // the whole section, in every track, and puts the cursor on its first bar.
-    let pos = section_band(&harness, 3);
-    click_at(&mut harness, pos, egui::Modifiers::NONE);
-    assert_eq!(
-        harness.state().selection(),
+    let bars = |anchor, focus| {
         Some(MeasureSelection {
-            anchor: 2,
-            focus: 4,
+            anchor,
+            focus,
             track: None,
         })
-    );
+    };
+    let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
+        let editor = harness.state().document().unwrap().editor();
+        editor.cursor().measure.get()
+    };
+    // The Verse is bars 3 to 5: a click in the middle of it goes to its first bar.
+    let pos = section_band(&harness, 3);
+    clicks_at(&mut harness, pos, 1);
+    assert_eq!((harness.state().selection(), cursor(&harness)), (None, 2));
+    clicks_at(&mut harness, pos, 2);
     assert_eq!(
-        harness
-            .state()
-            .document()
-            .unwrap()
-            .editor()
-            .cursor()
-            .measure,
-        MeasureIndex::new(2)
+        (harness.state().selection(), cursor(&harness)),
+        (bars(2, 4), 2)
     );
+    clicks_at(&mut harness, pos, 3);
+    assert_eq!(
+        (harness.state().selection(), cursor(&harness)),
+        (bars(0, 8), 2)
+    );
+    // As on a bar, one click drops the selection.
+    clicks_at(&mut harness, pos, 1);
+    assert_eq!(harness.state().selection(), None);
+    clicks_at(&mut harness, pos, 2);
     // A shift click on the Chorus's name extends the selection over the whole Chorus
     // (bars 6-9).
     let pos = section_band(&harness, 6);
@@ -363,10 +564,7 @@ fn shift_up_and_down_narrow_a_sections_selection_to_the_cursor_track() {
     let mut harness = song_with_sections(false);
     harness.get_by_label("Song tab").click();
     harness.run();
-    harness
-        .get_by_label("Select the bars of section Verse")
-        .click();
-    harness.run();
+    select_section(&mut harness, "Verse");
     assert_eq!(
         harness
             .state()
@@ -445,10 +643,7 @@ fn a_section_copies_and_pastes_its_bars_after_itself_in_every_track() {
     harness.run();
     harness.get_by_label("Song tab").click();
     harness.run();
-    harness
-        .get_by_label("Select the bars of section Verse")
-        .click();
-    harness.run();
+    select_section(&mut harness, "Verse");
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::C);
     harness.run();
     assert_eq!(
@@ -617,10 +812,7 @@ fn the_paste_dialog_matches_its_snapshot() {
     let mut harness = song_with_sections(true);
     harness.get_by_label("Song tab").click();
     harness.run();
-    harness
-        .get_by_label("Select the bars of section Verse")
-        .click();
-    harness.run();
+    select_section(&mut harness, "Verse");
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::C);
     harness.run();
     let ctrl_shift = egui::Modifiers {
@@ -636,7 +828,7 @@ fn the_paste_dialog_matches_its_snapshot() {
 /// The center of a section's row in the Song tab's table.
 fn section_row(harness: &Harness<'static, GuitarScoreApp>, title: &str) -> egui::Pos2 {
     harness
-        .get_by_label(&format!("Select the bars of section {title}"))
+        .get_by_label(&format!("Go to section {title}"))
         .rect()
         .center()
 }
@@ -647,10 +839,7 @@ fn dragging_a_section_row_in_the_song_tab_swaps_the_sections() {
     harness.get_by_label("Song tab").click();
     harness.run();
     // Selecting the Verse first shows the drag dropping that selection.
-    harness
-        .get_by_label("Select the bars of section Verse")
-        .click();
-    harness.run();
+    select_section(&mut harness, "Verse");
     assert!(harness.state().selection().is_some());
     // Drag the Chorus's row onto the Verse's.
     let from = section_row(&harness, "Chorus");
@@ -697,10 +886,7 @@ fn several_selected_sections_are_dragged_together() {
     harness.get_by_label("Song tab").click();
     harness.run();
     // Intro (bars 1-2) and Verse (3-5) selected together.
-    harness
-        .get_by_label("Select the bars of section Intro")
-        .click();
-    harness.run();
+    select_section(&mut harness, "Intro");
     let verse = section_row(&harness, "Verse");
     click_with(&mut harness, verse, egui::Modifiers::SHIFT);
     assert_eq!(
@@ -754,7 +940,7 @@ fn starting_a_section_drag_in_the_ruler_drops_the_selection() {
     let mut harness = song_with_sections(false);
     // Select the Verse from the ruler, then drag the Chorus.
     let verse = section_band(&harness, 3);
-    click_at(&mut harness, verse, egui::Modifiers::NONE);
+    clicks_at(&mut harness, verse, 2);
     assert_eq!(
         harness.state().selection(),
         Some(MeasureSelection {
@@ -796,10 +982,7 @@ fn the_paste_dialog_pastes_at_a_typed_bar_and_can_overwrite() {
     let mut harness = song_with_sections(false);
     harness.get_by_label("Song tab").click();
     harness.run();
-    harness
-        .get_by_label("Select the bars of section Verse")
-        .click();
-    harness.run();
+    select_section(&mut harness, "Verse");
     let verse: Vec<Vec<(u8, u8)>> = (2..=4)
         .map(|measure| notes_in(&harness, 0, measure))
         .collect();
@@ -912,10 +1095,7 @@ fn a_paste_from_the_paste_dialog_stops_playback_like_any_edit() {
     let mut harness = song_with_sections(false);
     harness.get_by_label("Song tab").click();
     harness.run();
-    harness
-        .get_by_label("Select the bars of section Verse")
-        .click();
-    harness.run();
+    select_section(&mut harness, "Verse");
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::C);
     harness.run();
     if !start_playing(&mut harness) {
@@ -1091,10 +1271,7 @@ fn the_paste_dialog_repeats_copies_and_leaves_attributes_out() {
     let mut harness = song_with_sections(false);
     harness.get_by_label("Song tab").click();
     harness.run();
-    harness
-        .get_by_label("Select the bars of section Verse")
-        .click();
-    harness.run();
+    select_section(&mut harness, "Verse");
     let verse: Vec<Vec<(u8, u8)>> = (2..=4)
         .map(|measure| notes_in(&harness, 0, measure))
         .collect();
@@ -1150,10 +1327,7 @@ fn ctrl_shift_insert_opens_the_paste_dialog_too() {
     let mut harness = song_with_sections(false);
     harness.get_by_label("Song tab").click();
     harness.run();
-    harness
-        .get_by_label("Select the bars of section Verse")
-        .click();
-    harness.run();
+    select_section(&mut harness, "Verse");
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::C);
     harness.run();
     let ctrl_shift = egui::Modifiers {
@@ -1173,10 +1347,7 @@ fn a_paste_event_with_shift_opens_the_paste_dialog() {
     let mut harness = song_with_sections(false);
     harness.get_by_label("Song tab").click();
     harness.run();
-    harness
-        .get_by_label("Select the bars of section Verse")
-        .click();
-    harness.run();
+    select_section(&mut harness, "Verse");
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::C);
     harness.run();
     harness

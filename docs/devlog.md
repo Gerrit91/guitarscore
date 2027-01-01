@@ -13831,3 +13831,18 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
   changed crate had been linted before the merge. The whole workspace is linted before a merge now.
 - Rust is pinned to 1.101.0, the latest stable, here and in the workflows.
 - A settings test clicked a list while the search for audio devices could still move it.
+
+## 2027-01-01 — Sections in the grid: a click goes there
+
+- A click on a section in the song grid's ruler puts the cursor on its first bar (playback goes on
+  from there); a double click selects its bars in every track, a triple click the whole song, as
+  clicks do in the score. Shift-click and dragging are as before.
+- The Song tab's section list answers clicks the same way, and marks the section the cursor is in
+  while nothing is selected.
+- The ruler and the section list have the bars' right-click menu (cut, copy, paste, the bar's
+  entries), for every track; a section right-clicked is selected first.
+- A section's start line goes up through the bar numbers.
+- Dragged bars (a section by its name, or the selected bars) hang on the mouse half transparent,
+  over every track (`grid/carry.rs`): their old place is faded, and the section they would trade
+  places with, or the line where they go in, is marked. Escape puts them back: before, it counted
+  as letting them go there. Sections dragged in the Song tab's list look and behave the same.

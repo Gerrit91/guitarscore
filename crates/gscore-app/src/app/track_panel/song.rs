@@ -2,16 +2,18 @@
 //! layout of the view the score shows.
 //!
 //! The settings window's Song tab has every field; this keeps the ones a song is usually
-//! identified by at hand while editing. A section's row selects all its bars in every
-//! track, ready for copying, deleting or looping, and puts the cursor on its first bar so
-//! the score follows.
+//! identified by at hand while editing. A click on a section's row goes to its first bar, a
+//! double click selects its bars in every track, ready for copying, deleting or looping.
 
-use egui::{Color32, RichText};
+use egui::{Color32, Rect, RichText, Stroke};
 use gscore_edit::Command;
 use gscore_model::{MAX_SONG_TEXT_CHARS, Section, SongInfo, SongTextField};
 
 use super::super::GuitarScoreApp;
 use super::super::grid::GridAction;
+use super::super::grid::carry::{SectionClick, has_section, let_go, section_click};
+use super::super::grid::matrix::BarMenu;
+use super::super::page_menu::MenuChoice;
 use super::super::score_views_dialog::{PanelLayout, PanelOpened};
 use super::super::style;
 use super::super::table;
@@ -45,11 +47,18 @@ pub(in crate::app) struct SongPanelState {
     target: Option<usize>,
     /// While several selected sections are dragged together: their first and last bar.
     run: Option<(usize, usize)>,
+    /// How far below the top of the dragged rows they were grabbed, in points.
+    grip: f32,
     /// What is opened in the View Layout group.
     layout: PanelOpened,
 }
 
 impl SongPanelState {
+    /// Whether a section of the list is being dragged.
+    pub(super) fn carries_section(&self) -> bool {
+        self.dragging.is_some()
+    }
+
     /// Takes the song's values in, except the ones the user has typed over and not yet
     /// written (a command in flight, or an input method's composition).
     fn sync(&mut self, info: &SongInfo) {
@@ -79,11 +88,12 @@ impl GuitarScoreApp {
             return;
         };
         let info = tab.document.song().info();
-        let measure_count = tab.document.song().measure_count();
         let grid = tab.document.grid();
         // What the grid shows as selected, to mark the section whose bars are.
         let selection = tab.loop_measures();
         let track = tab.track;
+        let shown = tab.shown_score(false).tracks;
+        let cursor = tab.document.editor().cursor().measure.get();
         let mut layout = PanelLayout::of(tab, self.view.score_view.on_pages());
         let state = &mut tab.track_panel.song;
         state.sync(&info);
@@ -102,7 +112,12 @@ impl GuitarScoreApp {
                     }
                 });
                 style::section(ui, "song_sections", "Sections", |ui| {
-                    sections(ui, &grid, measure_count, selection, state, &mut actions);
+                    let menu = BarMenu {
+                        document: &tab.document,
+                        keymap: &self.keymap,
+                        shown: &shown,
+                    };
+                    sections(ui, &grid, cursor, selection, menu, state, &mut actions);
                 });
                 style::section(ui, "song_view_layout", "View layout", |ui| {
                     let song = tab.document.song();
@@ -133,6 +148,12 @@ impl GuitarScoreApp {
         if let Some((first, last, to)) = actions.swap_run {
             self.swap_section_run(first, last, to);
         }
+        if let Some(measure) = actions.go {
+            if let Some(tab) = self.tabs.get_mut(self.active) {
+                tab.grid_reveal = Some(measure);
+            }
+            self.apply_grid_action(GridAction::Place { track, measure });
+        }
         if let Some(selection) = actions.select {
             self.apply_grid_action(GridAction::Select(selection));
             // The song grid shows the clicked section's first bar.
@@ -143,8 +164,12 @@ impl GuitarScoreApp {
             // every track, as the grid ruler's does.
             self.apply_grid_action(GridAction::MoveCursor {
                 track,
-                measure: selection.start(),
+                measure: actions.reveal.unwrap_or(selection.start()),
             });
+        }
+        if !actions.menu.is_empty() {
+            let ctx = ui.ctx().clone();
+            self.run_menu_choices(actions.menu, &ctx);
         }
     }
 }
@@ -212,12 +237,34 @@ struct SectionLine {
     bars: String,
     color: Color32,
     chosen: bool,
+    /// Nothing is selected, and the cursor is in it.
+    here: bool,
+}
+
+impl SectionLine {
+    /// Its row in the table.
+    fn row(&self) -> table::Row<'_> {
+        table::Row {
+            label: &self.title,
+            detail: Some(&self.bars),
+            swatch: Some(self.color),
+            symbol: None,
+            selected: false,
+            draggable: true,
+            accessible: "",
+            hint: "",
+            reserve_right: 0.0,
+            check: None,
+        }
+    }
 }
 
 /// What the section rows asked for this frame.
 #[derive(Debug, Default)]
 struct SectionActions {
-    /// A row was clicked: select its bars.
+    /// A row was clicked: go to the section's first bar.
+    go: Option<usize>,
+    /// Or select these bars: a double or triple click, or one with Shift.
     select: Option<MeasureSelection>,
     /// The first bar of the section clicked, which the song grid scrolls to.
     reveal: Option<usize>,
@@ -228,19 +275,24 @@ struct SectionActions {
     /// Several selected sections (their first and last bar) were dragged onto another
     /// section (its first bar): swap the run with it.
     swap_run: Option<(usize, usize, usize)>,
+    /// What was chosen in a row's right-click menu.
+    menu: Vec<MenuChoice>,
 }
 
 /// The Sections category: a table like the track's tone presets, one row per section with
-/// its color, its name and its bars; a click selects those bars in every track, and
+/// its color, its name and its bars. Clicks do what they do on a section in the song grid
+/// (go there, select it, select the song), a right click has the menu of its bars, and
 /// dragging a row onto another swaps the two sections' bars.
 fn sections(
     ui: &mut egui::Ui,
     grid: &GridData,
-    measure_count: usize,
+    cursor: usize,
     selection: Option<MeasureSelection>,
+    menu: BarMenu,
     state: &mut SongPanelState,
     actions: &mut SectionActions,
 ) {
+    let measure_count = menu.document.song().measure_count();
     let lines: Vec<SectionLine> = section_rows(grid, measure_count)
         .into_iter()
         .map(|row| {
@@ -263,9 +315,8 @@ fn sections(
                 bars,
                 color: Color32::from_rgb(red, green, blue),
                 // Every section a selection covers whole is marked (shift-clicks select several).
-                chosen: selection.is_some_and(|shown| {
-                    shown.track.is_none() && shown.start() <= row.start && row.end <= shown.end()
-                }),
+                chosen: has_section(selection, (row.start, row.end)),
+                here: selection.is_none() && (row.start..=row.end).contains(&cursor),
             }
         })
         .collect();
@@ -274,7 +325,7 @@ fn sections(
         ui.label(
             RichText::new(
                 "Name a bar with the Section tool in the edit palette; it then lists here, \
-                 and a click selects all its bars.",
+                 and a click goes to it.",
             )
             .small()
             .weak(),
@@ -293,50 +344,49 @@ fn sections(
         let in_run = |run: Option<(usize, usize)>, bar: usize| {
             run.is_some_and(|(first, last)| (first..=last).contains(&bar))
         };
+        let mut rects = Vec::with_capacity(lines.len());
         for line in &lines {
             let dragging = state.dragging == Some(line.start) || in_run(state.run, line.start);
             let target = state.target == Some(line.start);
-            let selected = line.chosen || dragging || target;
-            let accessible = format!("Select the bars of section {}", line.title);
-            let hint = format!("Select {} of \"{}\" in every track", line.bars, line.title);
-            let (rect, response) = table::row(
-                ui,
-                &table::Row {
-                    label: &line.title,
-                    detail: Some(&line.bars),
-                    swatch: Some(line.color),
-                    symbol: None,
-                    selected,
-                    draggable: true,
-                    accessible: &accessible,
-                    hint: &hint,
-                    reserve_right: 0.0,
-                    check: None,
-                },
-            );
-            if response.clicked() {
-                let section = MeasureSelection {
-                    anchor: line.start,
-                    focus: line.end,
-                    track: None,
-                };
-                actions.reveal = Some(line.start);
-                // Shift-click grows the selection to take in this section too (and every
-                // section between), as in the song grid's ruler.
-                actions.select = Some(if ui.input(|input| input.modifiers.shift) {
-                    let mut grown = selection
-                        .unwrap_or(section)
-                        .extend_to(line.start)
-                        .extend_to(line.end);
-                    grown.track = None;
-                    grown
-                } else {
-                    section
-                });
+            let here = line.here && state.dragging.is_none();
+            let selected = (line.chosen && !dragging) || here || target;
+            let accessible = format!("Go to section {}", line.title);
+            let hint = if state.dragging.is_some() {
+                String::new()
+            } else {
+                format!(
+                    "Go to \"{}\"\nDouble-click to select {} in every track",
+                    line.title, line.bars
+                )
+            };
+            let row = table::Row {
+                selected,
+                accessible: &accessible,
+                hint: &hint,
+                ..line.row()
+            };
+            let (rect, response) = table::row(ui, &row);
+            rects.push(rect);
+            let span = (line.start, line.end);
+            match section_click(&response, span, measure_count, selection) {
+                Some(SectionClick::Go) => actions.go = Some(line.start),
+                Some(SectionClick::Select(bars)) => {
+                    actions.reveal = Some(line.start);
+                    actions.select = Some(bars);
+                }
+                None => {}
             }
+            // The menu is about the section, or about all the selected ones it is one of.
+            if response.secondary_clicked() && !line.chosen {
+                actions.reveal = Some(line.start);
+                actions.select = Some(MeasureSelection::new(line.start).to(line.end));
+            }
+            response.context_menu(|ui| actions.menu.extend(menu.entries(ui, None, false)));
             if response.drag_started() {
                 state.dragging = Some(line.start);
                 state.target = None;
+                // Found once the rows are drawn.
+                state.grip = f32::NAN;
                 // A row of a selection of several sections drags them all; any other row
                 // drags its own section, and the selection goes.
                 let several = selection.filter(|selection| {
@@ -356,10 +406,40 @@ fn sections(
             {
                 hovered = Some(line.start);
             }
-            if response.drag_stopped() {
+            if let_go(&response) {
                 dropped = true;
             }
         }
+        // The dragged rows, as bars in the grid: faded in their place, and half transparent
+        // on the mouse.
+        let carried: Vec<(&SectionLine, Rect)> = lines
+            .iter()
+            .zip(rects)
+            .filter(|(line, _)| state.dragging == Some(line.start) || in_run(state.run, line.start))
+            .collect();
+        let (Some((_, first)), Some((_, last))) = (carried.first(), carried.last()) else {
+            return;
+        };
+        let place = first.union(*last);
+        let origin = ui.input(|input| input.pointer.press_origin());
+        if let Some(origin) = origin.filter(|_| state.grip.is_nan()) {
+            state.grip = origin.y - place.top();
+        }
+        let tokens = style::tokens(ui);
+        let (back, painter) = (ui.visuals().extreme_bg_color, ui.painter());
+        painter.rect_filled(place, 3.0, back.gamma_multiply(0.7));
+        let Some(pointer) = pointer.filter(|_| !state.grip.is_nan()) else {
+            return;
+        };
+        let by = egui::vec2(0.0, pointer.y - state.grip - place.top());
+        let hang = place.translate(by);
+        painter.rect_filled(hang, 3.0, back.gamma_multiply(0.88));
+        painter.rect_filled(hang, 3.0, tokens.accent.gamma_multiply(0.3));
+        for (line, rect) in &carried {
+            table::paint_row(ui, painter, rect.translate(by), &line.row());
+        }
+        let edge = Stroke::new(1.5, tokens.accent);
+        painter.rect_stroke(hang, 3.0, edge, egui::StrokeKind::Inside);
     });
     if state.dragging.is_some() {
         state.target = hovered;

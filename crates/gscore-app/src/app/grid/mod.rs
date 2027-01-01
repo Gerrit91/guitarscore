@@ -22,10 +22,11 @@ use crate::state::MeasureSelection;
 use rows::TrackRow;
 
 mod bar;
+pub(super) mod carry;
 pub(super) mod lane;
 pub(super) mod lane_point;
 pub(super) mod lane_table;
-mod matrix;
+pub(super) mod matrix;
 pub(super) mod mixer;
 mod rows;
 pub(super) mod strips;
@@ -1267,7 +1268,7 @@ fn draw(
         let width = last.map(|(_, width)| width);
         let near = NearSections::of(grid, view, offset.x, width.unwrap_or_default());
         let jump = rows::header(ui, rows, view, near, keymap, actions);
-        let wheel = matrix::ruler(ui, grid, view, offset.x, width, actions);
+        let wheel = matrix::ruler(ui, grid, view, offset.x, width, menu, actions);
         // Not past the end: the area would draw one frame there before it went back.
         let song = view.measure_count as f32 * MEASURE_WIDTH * view.zoom;
         let most = (song - width.unwrap_or(song)).max(0.0);
