@@ -251,11 +251,83 @@ impl TabEditor {
             self.keep_one_cursor();
         }
         self.selection = selection;
+        self.beats_of_bars = None;
+    }
+
+    /// Selects the bars of `beats`, a beat selection dragged or extended up to a barline, when it holds
+    /// every beat of them; extended further it goes by beats again
+    /// ([`TabEditor::selection_by_beats`]). Else nothing changes and it gives `false`.
+    pub fn select_filled_bars(&mut self, beats: Selection) -> bool {
+        let Some(bars) = self.bars_filled_by(beats) else {
+            return false;
+        };
+        self.set_selection(Some(bars));
+        self.beats_of_bars = Some((beats, bars));
+        true
+    }
+
+    /// The selection; for bars that were selected beat by beat, those beats.
+    pub fn selection_by_beats(&self) -> Option<Selection> {
+        match self.beats_of_bars {
+            Some((beats, bars)) if self.selection == Some(bars) => Some(beats),
+            _ => self.selection,
+        }
+    }
+
+    /// The bars of a beat selection that holds every beat of them. Not where another voice or
+    /// staff of the track has notes: those were not selected.
+    fn bars_filled_by(&self, beats: Selection) -> Option<Selection> {
+        let Selection::Beats {
+            track,
+            staff,
+            voice,
+            anchor,
+            focus,
+        } = beats
+        else {
+            return None;
+        };
+        let song = self.song();
+        let (first, last) = (anchor.min(focus), anchor.max(focus));
+        let start = BeatPosition {
+            track,
+            staff,
+            voice,
+            measure: first.measure,
+            beat: first.beat,
+        };
+        if graces::start(song, start).get() != 0 {
+            return None;
+        }
+        let end = song.staff(track, staff)?;
+        let end = end.measure(last.measure)?.voice(voice)?;
+        let mut beats = end.beats();
+        if beats.any(|beat| beat.index() > last.beat && beat.kind() != BeatKind::Empty) {
+            return None;
+        }
+        let staves = song.track(track)?.staff_count();
+        let others = (0..staves).map(StaffIndex::new).any(|other| {
+            let bars = first.measure.get()..=last.measure.get();
+            let view = song.staff(track, other);
+            bars.filter_map(|bar| view.as_ref()?.measure(MeasureIndex::new(bar)))
+                .any(|bar| {
+                    let mut voices = bar.voices();
+                    voices.any(|own| {
+                        (other, own.index()) != (staff, voice)
+                            && own.beats().any(|beat| beat.notes().next().is_some())
+                    })
+                })
+        });
+        (!others).then_some(Selection::Measures {
+            anchor: anchor.measure,
+            focus: focus.measure,
+            track: Some(track),
+        })
     }
 
     /// The anchor of a beat selection in the cursor's track and voice, if there is one.
     fn beat_anchor(&self) -> Option<BeatSpot> {
-        match self.selection {
+        match self.selection_by_beats() {
             Some(Selection::Beats {
                 track,
                 staff,
@@ -272,25 +344,90 @@ impl TabEditor {
         }
     }
 
-    /// Moves the cursor one beat (across bar lines, never adding beats) and extends the beat
-    /// selection to it; without one, the selection starts at the beat the cursor was on.
-    pub(crate) fn extend_selection(&mut self, forward: bool) -> Outcome {
-        let anchor = self
-            .beat_anchor()
-            .unwrap_or_else(|| BeatSpot::of(self.cursor));
-        let song = self.editor.song();
-        if forward {
-            self.cursor.right(song);
-        } else {
-            self.cursor.left(song);
+    /// What the keys extend, toward the song's end when `forward`: the beat that stays, and the
+    /// cursor at the end that moves. Selected bars that hold the cursor are extended from their
+    /// beats in its voice: several from the end they were selected to, one bar to the side
+    /// asked for. With nothing selected, it starts at the cursor's beat.
+    pub fn extends_from(&self, forward: bool) -> (BeatSpot, Cursor) {
+        if let Some(anchor) = self.beat_anchor() {
+            return (anchor, self.cursor);
         }
-        self.selection = Some(Selection::Beats {
+        let here = (BeatSpot::of(self.cursor), self.cursor);
+        let Some(Selection::Measures {
+            anchor,
+            focus,
+            track,
+        }) = self.selection
+        else {
+            return here;
+        };
+        let (low, high) = (anchor.min(focus), anchor.max(focus));
+        if track.is_some_and(|track| track != self.cursor.track)
+            || !(low..=high).contains(&self.cursor.measure)
+        {
+            return here;
+        }
+        let (mut first, mut last) = (self.cursor, self.cursor);
+        first.measure = low;
+        let _ = first.start_of_measure(self.song());
+        last.measure = high;
+        let _ = last.end_of_measure(self.song());
+        if if low == high { forward } else { anchor < focus } {
+            (BeatSpot::of(first), last)
+        } else {
+            (BeatSpot::of(last), first)
+        }
+    }
+
+    /// Moves the cursor one beat (across bar lines, never adding beats) and extends the beat
+    /// selection to it; without one, the selection starts at the beat the cursor was on. A
+    /// barline is a stop of its own, as where the pointer comes near it: there the bars whose
+    /// every beat is selected are selected as bars.
+    pub(crate) fn extend_selection(&mut self, forward: bool) -> Outcome {
+        let before = self.selection;
+        if let Some(beats @ Selection::Beats { anchor, focus, .. }) = self.selection_by_beats()
+            && self.beat_anchor().is_some()
+        {
+            let grows = anchor == focus || (anchor < focus) == forward;
+            if before == Some(beats) {
+                if grows && self.select_filled_bars(beats) {
+                    return Outcome::Moved;
+                }
+            } else if !grows {
+                // Back from the barline: the same beats, one by one again.
+                self.set_selection(Some(beats));
+                return Outcome::Moved;
+            }
+        }
+        let (anchor, moved) = self.extends_from(forward);
+        let from = moved.measure;
+        let here = std::mem::replace(&mut self.cursor, moved);
+        let song = self.editor.song();
+        let moved = if forward {
+            self.cursor.right(song)
+        } else {
+            self.cursor.left(song)
+        };
+        if !moved && matches!(before, Some(Selection::Measures { .. })) {
+            // The song ends here: the bars stay selected.
+            self.cursor = here;
+            return Outcome::Nothing;
+        }
+        let focus = BeatSpot::of(self.cursor);
+        let beats = Selection::Beats {
             track: self.cursor.track,
             staff: self.cursor.staff,
             voice: self.cursor.voice,
             anchor,
-            focus: BeatSpot::of(self.cursor),
-        });
+            focus,
+        };
+        // Made smaller over a barline: it stops there as well.
+        let back = matches!(before, Some(Selection::Beats { .. }))
+            && focus.measure != from
+            && (anchor < focus) != forward;
+        if !(back && self.select_filled_bars(beats)) {
+            self.set_selection(Some(beats));
+        }
         Outcome::Moved
     }
 
@@ -299,9 +436,8 @@ impl TabEditor {
     /// on. What Shift+Up and Shift+Down do with the beat the page's layout found on the
     /// neighbouring line (see [`crate::Request::SelectLine`]).
     pub fn extend_selection_to_spot(&mut self, spot: BeatSpot) -> Outcome {
-        let anchor = self
-            .beat_anchor()
-            .unwrap_or_else(|| BeatSpot::of(self.cursor));
+        let forward = spot >= BeatSpot::of(self.cursor);
+        let (anchor, _) = self.extends_from(forward);
         let song = self.editor.song();
         if spot.measure.get() >= song.measure_count() {
             return Outcome::Nothing;
@@ -320,24 +456,26 @@ impl TabEditor {
     }
 
     /// Moves the cursor to the track's first (`to_start`) or last beat and extends the
-    /// beat selection to it, as Shift+Home and Shift+End do.
+    /// beat selection to it, as Shift+Home and Shift+End do: up to the barline there, so bars
+    /// it fills are selected as bars.
     pub(crate) fn extend_selection_to(&mut self, to_start: bool) -> Outcome {
-        let anchor = self
-            .beat_anchor()
-            .unwrap_or_else(|| BeatSpot::of(self.cursor));
+        let (anchor, _) = self.extends_from(!to_start);
         let song = self.editor.song();
         if to_start {
             self.cursor.start_of_track(song);
         } else {
             self.cursor.end_of_track(song);
         }
-        self.selection = Some(Selection::Beats {
+        let beats = Selection::Beats {
             track: self.cursor.track,
             staff: self.cursor.staff,
             voice: self.cursor.voice,
             anchor,
             focus: BeatSpot::of(self.cursor),
-        });
+        };
+        if !self.select_filled_bars(beats) {
+            self.set_selection(Some(beats));
+        }
         Outcome::Moved
     }
 

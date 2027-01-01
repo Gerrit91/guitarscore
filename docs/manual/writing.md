@@ -87,7 +87,7 @@ Dragging does not select beats here: use `Shift` + arrows, or turn step entry of
 | To select | Do |
 |---|---|
 | Beats | Drag, or `Shift` + arrows |
-| A bar | Double-click |
+| A bar | Double-click, or drag over its beats up to the barline; with `Shift` and the arrow keys, one press after its last beat |
 | The track | Triple-click |
 | Single notes anywhere | `Ctrl`+click each: a cursor for every one |
 

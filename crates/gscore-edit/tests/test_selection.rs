@@ -11,8 +11,8 @@ use gscore_edit::{
 };
 use gscore_model::testing::{self, GUITAR_6};
 use gscore_model::{
-    BeatIndex, BeatPosition, Dynamic, MeasureIndex, NoteEffect, StringNumber, TrackIndex,
-    VoiceIndex, differences,
+    BeatIndex, BeatPosition, Dynamic, Fret, MeasureIndex, NoteEffect, NoteValue, StringNumber,
+    TrackIndex, VoiceIndex, differences,
 };
 
 fn editor(measures: usize) -> TabEditor {
@@ -380,7 +380,7 @@ fn copy_with_only_the_cursor_takes_its_beat_and_paste_overwrites_from_the_cursor
         e.execute_command(Command::SetFret {
             at: at(0, 0),
             string: string(string_number),
-            fret: gscore_model::Fret::new(fret).unwrap(),
+            fret: Fret::new(fret).unwrap(),
         })
         .unwrap();
     }
@@ -393,7 +393,7 @@ fn copy_with_only_the_cursor_takes_its_beat_and_paste_overwrites_from_the_cursor
     e.execute_command(Command::SetFret {
         at: at(0, 2),
         string: string(1),
-        fret: gscore_model::Fret::new(7).unwrap(),
+        fret: Fret::new(7).unwrap(),
     })
     .unwrap();
     assert_eq!(e.selection(), None);
@@ -616,13 +616,13 @@ fn a_one_track_measure_selection_copies_cuts_and_clears_only_that_track() {
     e.execute_command(Command::SetFret {
         at: note(0, 0),
         string: StringNumber::new(1).unwrap(),
-        fret: gscore_model::Fret::new(3).unwrap(),
+        fret: Fret::new(3).unwrap(),
     })
     .unwrap();
     e.execute_command(Command::SetFret {
         at: note(1, 0),
         string: StringNumber::new(1).unwrap(),
-        fret: gscore_model::Fret::new(7).unwrap(),
+        fret: Fret::new(7).unwrap(),
     })
     .unwrap();
     let one_track = |measure: usize| Selection::Measures {
@@ -763,7 +763,7 @@ fn pasting_copied_bars_without_moving_the_selection_duplicates_them_after_it() {
         e.execute_command(Command::SetFret {
             at: position,
             string: StringNumber::new(1).unwrap(),
-            fret: gscore_model::Fret::new(3).unwrap(),
+            fret: Fret::new(3).unwrap(),
         })
         .unwrap();
     }
@@ -818,7 +818,7 @@ fn copying_all_tracks_from_a_one_track_selection_and_inserting_the_bars() {
         e.execute_command(Command::SetFret {
             at: position,
             string: StringNumber::new(1).unwrap(),
-            fret: gscore_model::Fret::new(3).unwrap(),
+            fret: Fret::new(3).unwrap(),
         })
         .unwrap();
     }
@@ -951,7 +951,7 @@ fn swapping_two_sections_swaps_their_bars_and_names() {
         e.execute_command(Command::SetFret {
             at: at(measure, 0),
             string: StringNumber::new(1).unwrap(),
-            fret: gscore_model::Fret::new(fret).unwrap(),
+            fret: Fret::new(fret).unwrap(),
         })
         .unwrap();
     }
@@ -1017,7 +1017,7 @@ fn swapping_sections_carries_every_bar_setting_with_the_bars() {
         e.execute_command(Command::SetFret {
             at: at(measure, 0),
             string: StringNumber::new(1).unwrap(),
-            fret: gscore_model::Fret::new(fret).unwrap(),
+            fret: Fret::new(fret).unwrap(),
         })
         .unwrap();
     }
@@ -1080,7 +1080,7 @@ fn cut_bars_pasted_over_the_same_selection_go_there_and_are_not_duplicated() {
     e.execute_command(Command::SetFret {
         at: at(0, 0),
         string: StringNumber::new(1).unwrap(),
-        fret: gscore_model::Fret::new(3).unwrap(),
+        fret: Fret::new(3).unwrap(),
     })
     .unwrap();
     e.set_selection(Some(Selection::Measures {
@@ -1139,7 +1139,7 @@ fn copied_bars_of_one_track_pasted_on_their_selection_overwrite_them() {
     e.execute_command(Command::SetFret {
         at: at(0, 0),
         string: StringNumber::new(1).unwrap(),
-        fret: gscore_model::Fret::new(3).unwrap(),
+        fret: Fret::new(3).unwrap(),
     })
     .unwrap();
     let one_track = Selection::Measures {
@@ -1179,7 +1179,7 @@ fn pasting_over_bars_replaces_them_and_only_grows_the_song_at_its_end() {
         e.execute_command(Command::SetFret {
             at: position,
             string: StringNumber::new(1).unwrap(),
-            fret: gscore_model::Fret::new(3).unwrap(),
+            fret: Fret::new(3).unwrap(),
         })
         .unwrap();
     }
@@ -1248,7 +1248,7 @@ fn pasting_bars_repeats_them_and_takes_only_the_attributes_asked_for() {
     e.execute_command(Command::SetFret {
         at: at(0, 0),
         string: StringNumber::new(1).unwrap(),
-        fret: gscore_model::Fret::new(5).unwrap(),
+        fret: Fret::new(5).unwrap(),
     })
     .unwrap();
     // The target bar has a signature, tempo, section and text of its own.
@@ -1376,7 +1376,7 @@ fn bars_of_one_track_paste_into_the_track_pasted_into() {
     e.execute_command(Command::SetFret {
         at: at(0, 0),
         string: StringNumber::new(2).unwrap(),
-        fret: gscore_model::Fret::new(5).unwrap(),
+        fret: Fret::new(5).unwrap(),
     })
     .unwrap();
     let second = |measure| BeatPosition {
@@ -1423,7 +1423,7 @@ fn a_clipboard_handed_to_another_song_pastes_there() {
     from.execute_command(Command::SetFret {
         at: at(0, 0),
         string: StringNumber::new(1).unwrap(),
-        fret: gscore_model::Fret::new(7).unwrap(),
+        fret: Fret::new(7).unwrap(),
     })
     .unwrap();
     let bar = Selection::Measures {
@@ -1463,7 +1463,7 @@ fn deleting_a_bar_selection_removes_every_selected_bar() {
     e.execute_command(Command::SetFret {
         at: at(1, 0),
         string: StringNumber::new(1).unwrap(),
-        fret: gscore_model::Fret::new(5).unwrap(),
+        fret: Fret::new(5).unwrap(),
     })
     .unwrap();
     let before = e.song().clone();
@@ -1501,7 +1501,7 @@ fn pasting_several_bars_into_empty_bars_keeps_one_bars_worth() {
         e.execute_command(Command::SetFret {
             at: at(measure, 0),
             string: StringNumber::new(1).unwrap(),
-            fret: gscore_model::Fret::new(3).unwrap(),
+            fret: Fret::new(3).unwrap(),
         })
         .unwrap();
     }
@@ -1554,7 +1554,7 @@ fn pasting_bars_with_an_inherited_signature_and_tempo_brings_them_along() {
         e.execute_command(Command::SetFret {
             at: at(measure, 0),
             string: StringNumber::new(1).unwrap(),
-            fret: gscore_model::Fret::new(4).unwrap(),
+            fret: Fret::new(4).unwrap(),
         })
         .unwrap();
     }
@@ -1597,7 +1597,7 @@ fn pasting_a_bar_with_an_inherited_tempo_brings_it_along() {
         e.execute_command(Command::SetFret {
             at: at(measure, 0),
             string: StringNumber::new(1).unwrap(),
-            fret: gscore_model::Fret::new(4).unwrap(),
+            fret: Fret::new(4).unwrap(),
         })
         .unwrap();
     }
@@ -1644,10 +1644,10 @@ fn a_copied_note_keeps_its_grace_note() {
     e.execute_command(Command::SetFret {
         at: at(0, 0),
         string,
-        fret: gscore_model::Fret::new(7).unwrap(),
+        fret: Fret::new(7).unwrap(),
     })
     .unwrap();
-    let grace = gscore_model::Grace::before(gscore_model::Fret::new(5).unwrap());
+    let grace = gscore_model::Grace::before(Fret::new(5).unwrap());
     e.execute_command(Command::SetNoteEffect {
         at: at(0, 0),
         string,
@@ -1745,7 +1745,7 @@ fn carried() -> TabEditor {
             e.execute_command(Command::SetFret {
                 at: position,
                 string: StringNumber::new(1).unwrap(),
-                fret: gscore_model::Fret::new(track * 10 + bar + 1).unwrap(),
+                fret: Fret::new(track * 10 + bar + 1).unwrap(),
             })
             .unwrap();
         }
@@ -2012,4 +2012,183 @@ fn a_copied_section_goes_in_between_with_its_repeat() {
     assert_eq!(e.song().repeat(BAR(4)), before.repeat(BAR(1)));
     plain(&mut e, ActionId::Undo);
     assert!(differences(&before, e.song()).is_empty());
+}
+
+/// Shift and an arrow select beat by beat, also the last one of a bar; the next press is at the
+/// barline and selects the bar, and the one after goes on by beats. Back the same way.
+#[test]
+fn the_keys_stop_at_a_barline_and_select_the_bar() {
+    #[derive(Debug, PartialEq)]
+    enum Now {
+        Beats(usize),
+        Bars(usize, usize),
+    }
+    use ActionId::{SelectLeft, SelectRight};
+    use Now::{Bars, Beats};
+    let mut e = editor(2);
+    let count = {
+        let song = e.song();
+        let bar = song.track(TrackIndex::new(0)).unwrap();
+        let bar = bar.measure(MeasureIndex::new(0)).unwrap();
+        bar.voices().next().unwrap().beats().len()
+    };
+    assert!(count > 2);
+    let now = |e: &TabEditor| {
+        let selection = e.selection().unwrap();
+        match selection {
+            Selection::Beats { .. } => Beats(selection.positions(e.song()).len()),
+            Selection::Measures { .. } => Bars(
+                selection.first_measure().get(),
+                selection.last_measure().get(),
+            ),
+        }
+    };
+    let mut expected: Vec<Now> = (2..=count).map(Beats).collect();
+    expected.push(Bars(0, 0));
+    expected.extend((count + 1..=2 * count).map(Beats));
+    expected.push(Bars(0, 1));
+    let steps = expected.len();
+    for (step, expected) in expected.iter().enumerate() {
+        let _ = plain(&mut e, SelectRight);
+        assert_eq!(now(&e), *expected, "to the right, press {}", step + 1);
+    }
+    // At the song's end nothing more happens.
+    for _ in 0..2 {
+        assert_eq!(plain(&mut e, SelectRight), Outcome::Nothing);
+        assert_eq!(now(&e), Bars(0, 1));
+    }
+    for step in (0..steps - 1).rev() {
+        let _ = plain(&mut e, SelectLeft);
+        assert_eq!(now(&e), expected[step], "back, to press {}", step + 1);
+    }
+
+    // From the last beat to the left, the same; and a bar's middle never makes it a bar.
+    let end = Cursor {
+        measure: MeasureIndex::new(1),
+        beat: BeatIndex::new(count - 1),
+        ..Cursor::start(TrackIndex::new(0))
+    };
+    e.set_selection(None);
+    e.set_cursor(end);
+    for (step, expected) in (2..=count).map(Beats).chain([Bars(1, 1)]).enumerate() {
+        let _ = plain(&mut e, SelectLeft);
+        assert_eq!(now(&e), expected, "to the left, press {}", step + 1);
+    }
+    let _ = plain(&mut e, SelectLeft);
+    assert_eq!(now(&e), Beats(count + 1));
+    e.set_selection(None);
+    e.set_cursor(Cursor {
+        beat: BeatIndex::new(1),
+        ..Cursor::start(TrackIndex::new(0))
+    });
+    for more in 2..=count + 1 {
+        let _ = plain(&mut e, SelectRight);
+        assert_eq!(now(&e), Beats(more));
+    }
+
+    // Shift+End and Shift+Home go as far as there are barlines.
+    e.set_selection(None);
+    e.set_cursor(Cursor::start(TrackIndex::new(0)));
+    let _ = plain(&mut e, ActionId::SelectEnd);
+    assert_eq!(now(&e), Bars(0, 1));
+}
+
+/// Notes of another voice were not selected, so the beats stay beats.
+#[test]
+fn beats_beside_another_voice_stay_beats() {
+    let song = testing::song(&[GUITAR_6], 1).unwrap();
+    let mut e = TabEditor::new(song, TrackIndex::new(0));
+    let at = e.cursor().position();
+    let second = BeatPosition {
+        voice: VoiceIndex::new(1),
+        ..at
+    };
+    let _ = e
+        .execute_command(Command::InsertBeat {
+            at: second,
+            duration: NoteValue::new(1, 0, None).unwrap(),
+        })
+        .unwrap();
+    let all = Selection::Beats {
+        track: at.track,
+        staff: at.staff,
+        voice: at.voice,
+        anchor: BeatSpot {
+            measure: at.measure,
+            beat: at.beat,
+        },
+        focus: BeatSpot {
+            measure: at.measure,
+            beat: BeatIndex::new(99),
+        },
+    };
+    assert!(e.select_filled_bars(all), "only a rest there");
+    let _ = e
+        .execute_command(Command::SetFret {
+            at: second,
+            string: StringNumber::new(6).unwrap(),
+            fret: Fret::OPEN,
+        })
+        .unwrap();
+    assert!(!e.select_filled_bars(all));
+}
+
+/// Shift and an arrow extend selected bars, not the beat the cursor is on: one bar to the side
+/// of the arrow, several from the end they were selected to, and Shift+Home and End as well.
+#[test]
+fn the_keys_extend_selected_bars() {
+    let mut e = editor(4);
+    let count = {
+        let song = e.song();
+        let bar = song.track(TrackIndex::new(0)).unwrap();
+        let bar = bar.measure(MeasureIndex::new(0)).unwrap();
+        bar.voices().next().unwrap().beats().len()
+    };
+    assert!(count > 1);
+    let last = count - 1;
+    let spot = |bar: usize, beat: usize| (bar, beat);
+    let mut after = |bars: (usize, usize), track: Option<usize>, cursor: usize, id: ActionId| {
+        e.set_cursor(Cursor {
+            measure: MeasureIndex::new(cursor),
+            beat: BeatIndex::new(1),
+            ..Cursor::start(TrackIndex::new(0))
+        });
+        e.set_selection(Some(Selection::Measures {
+            anchor: MeasureIndex::new(bars.0),
+            focus: MeasureIndex::new(bars.1),
+            track: track.map(TrackIndex::new),
+        }));
+        let _ = plain(&mut e, id);
+        let Some(Selection::Beats { anchor, focus, .. }) = e.selection_by_beats() else {
+            panic!("beats");
+        };
+        assert_eq!(BeatSpot::of(e.cursor()), focus);
+        let (from, to) = (anchor.min(focus), anchor.max(focus));
+        (
+            spot(from.measure.get(), from.beat.get()),
+            spot(to.measure.get(), to.beat.get()),
+        )
+    };
+    use ActionId::{SelectEnd, SelectHome, SelectLeft, SelectRight};
+    for track in [Some(0), None] {
+        let bar = (1, 1);
+        assert_eq!(after(bar, track, 1, SelectRight), (spot(1, 0), spot(2, 0)));
+        assert_eq!(
+            after(bar, track, 1, SelectLeft),
+            (spot(0, last), spot(1, last))
+        );
+        assert_eq!(after(bar, track, 1, SelectEnd), (spot(1, 0), spot(3, last)));
+        assert_eq!(
+            after(bar, track, 1, SelectHome),
+            (spot(0, 0), spot(1, last))
+        );
+    }
+    // Several bars, selected to the right and to the left.
+    let right = after((1, 2), Some(0), 2, SelectRight);
+    assert_eq!(right, (spot(1, 0), spot(3, 0)));
+    let left = after((2, 1), Some(0), 1, SelectLeft);
+    assert_eq!(left, (spot(0, last), spot(2, last)));
+    // The cursor is elsewhere: from its beat, as with nothing selected.
+    let elsewhere = after((1, 1), Some(0), 3, SelectLeft);
+    assert_eq!(elsewhere, (spot(3, 0), spot(3, 1)));
 }

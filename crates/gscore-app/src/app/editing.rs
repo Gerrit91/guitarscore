@@ -928,6 +928,16 @@ impl GuitarScoreApp {
                         track: None,
                     });
                 }
+                if let Action::Plain(
+                    ActionId::SelectLeft
+                    | ActionId::SelectRight
+                    | ActionId::SelectHome
+                    | ActionId::SelectEnd,
+                ) = action
+                {
+                    // Extended up to a barline, whole bars are selected.
+                    self.sync_grid_selection();
+                }
                 ctx.request_repaint();
             }
             Ok(Outcome::Nothing) => {
@@ -1978,7 +1988,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let cursor = tab.document.editor().cursor();
+        let (_, cursor) = tab.document.editor().extends_from(down);
         let target = tab.document.shown_layout().and_then(|layout| {
             let places = layout.staff_places(cursor.track, cursor.staff)?;
             Some(super::page::line_spot(

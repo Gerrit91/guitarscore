@@ -106,6 +106,8 @@ pub struct TabEditor {
     pub(crate) last_command: Option<Command>,
     /// The selected beats or measures, if any.
     pub(crate) selection: Option<Selection>,
+    /// The beats selected one by one that became the bars of `selection`, and those bars.
+    pub(crate) beats_of_bars: Option<(Selection, Selection)>,
     /// What was last copied or cut.
     pub(crate) clipboard: Clip,
     /// What changed the song since [`TabEditor::take_applied`] was last called, in order:
@@ -136,6 +138,7 @@ impl TabEditor {
             entry_value: default_entry_value(),
             last_command: None,
             selection: None,
+            beats_of_bars: None,
             clipboard: Clip::default(),
             applied: Vec::new(),
         }

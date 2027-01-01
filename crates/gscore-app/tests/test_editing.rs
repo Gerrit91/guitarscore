@@ -596,9 +596,17 @@ fn shift_up_and_down_extend_the_selection_over_the_lines() {
     // Above the first line: on to the start of the track.
     harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);
     harness.run();
-    let (_, start) = focus(&harness).unwrap();
-    assert_eq!(start.measure, MeasureIndex::new(0));
-    assert_eq!(start.beat, BeatIndex::new(0));
+    // That is a barline: the first bar, its only beat selected, is selected as one.
+    let selection = harness.state().document().unwrap().editor().selection();
+    let first = MeasureIndex::new(0);
+    assert_eq!(
+        selection,
+        Some(gscore_edit::Selection::Measures {
+            anchor: first,
+            focus: first,
+            track: Some(TrackIndex::new(0)),
+        })
+    );
 }
 
 #[test]
@@ -3512,6 +3520,88 @@ fn a_drag_selects_from_the_beat_pressed() {
     assert_eq!((focus.measure, focus.beat), released);
 }
 
+/// Dragged over all beats of a bar they stay beats; once the pointer is at the barline they
+/// are the bar, and beyond it beats again. Dragged to the left, and with a shift-click, too.
+#[test]
+fn a_drag_up_to_the_barline_selects_the_bar() {
+    use gscore_edit::Selection;
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let page = harness.get_by_label("Score page").rect();
+    let at = |dx: f32| egui::pos2(page.left() + dx, page.top() + 300.0);
+    // On the screen, from the layout: the beats of bar 2 and the next one, and its barlines.
+    let voice = VoiceIndex::new(0);
+    let second = MeasureIndex::new(1);
+    let (left, right, beats, next) = {
+        let layout = harness.state().document().unwrap().shown_layout().unwrap();
+        let places = layout.places_of(TrackIndex::new(0)).unwrap();
+        let x_of = |bar: MeasureIndex| {
+            let beats = places.measure(bar).unwrap().beats.iter();
+            let own = beats.filter(|beat| beat.voice == voice);
+            own.map(|beat| beat.x).collect::<Vec<f32>>()
+        };
+        let bar = places.measure(second).unwrap();
+        (
+            bar.left,
+            bar.right,
+            x_of(second),
+            x_of(MeasureIndex::new(2)),
+        )
+    };
+    assert!(beats.len() > 2 && next.len() > 1);
+    // Where the layout's start is: a click goes to the other beat halfway between two.
+    let scale = 6.0;
+    let mut halfway = Vec::new();
+    for dx in 190..270_u16 {
+        click_page(&mut harness, at(f32::from(dx)), Modifiers::NONE);
+        let cursor = harness.state().document().unwrap().editor().cursor();
+        if cursor.measure == second && cursor.beat.get() == halfway.len() + 1 {
+            halfway.push(f32::from(dx));
+        }
+    }
+    let middle = |i: usize| (beats[i] + beats[i + 1]) / 2.0 * scale;
+    let origin = halfway[0] - middle(0);
+    assert!((halfway[1] - middle(1) - origin).abs() < 2.0, "the scale");
+    let on = |x: f32| at(origin + x * scale);
+    let selected = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().editor().selection()
+    };
+    let bar = Some((second, second));
+    let bars = |selection: Option<Selection>| match selection {
+        Some(Selection::Measures { .. }) => {
+            selection.map(|selection| (selection.first_measure(), selection.last_measure()))
+        }
+        _ => None,
+    };
+    let (first, last) = (beats[0], beats[beats.len() - 1]);
+    for (from, to, expected) in [
+        (first, last, None),
+        (first, right - 3.0 / scale, bar),
+        (first, right + 3.0 / scale, bar),
+        (first, next[0], None),
+        (beats[1], right - 3.0 / scale, None),
+        (last, first, None),
+        (last, left + 3.0 / scale, bar),
+    ] {
+        deselect(&mut harness);
+        drag_page(&mut harness, on(from), on(to), Modifiers::NONE);
+        let now = selected(&harness);
+        assert!(now.is_some());
+        assert_eq!(bars(now), expected, "from {from} to {to}: {now:?}");
+        if expected.is_some() {
+            harness.event(Event::Copy);
+            harness.run();
+            let editor = harness.state().document().unwrap().editor();
+            assert_eq!(editor.clipboard_bars(), Some(1));
+        }
+    }
+    for (to, expected) in [(last, None), (right - 3.0 / scale, bar)] {
+        deselect(&mut harness);
+        click_page(&mut harness, on(first), Modifiers::NONE);
+        click_page(&mut harness, on(to), Modifiers::SHIFT);
+        assert_eq!(bars(selected(&harness)), expected);
+    }
+}
+
 /// B3: a shift-press that moves a few points — enough that egui (and the GTK window) call it
 /// a drag — must grow the selection from the cursor, not start a free drag selection at the
 /// beat pressed (which dropped everything selected before).
@@ -4022,6 +4112,47 @@ fn a_double_click_selects_the_bar_and_a_triple_click_the_track() {
         panic!("a triple click selects");
     };
     assert_eq!((track, all), (Some(0), count));
+}
+
+/// The bar that Shift and an arrow select at its barline is selected in the grid as well, and
+/// no longer once they go on by beats.
+#[test]
+fn a_bar_selected_with_the_keys_shows_in_the_grid() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    put_cursor(&mut harness, 1, 0, 1);
+    let press = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
+        harness.run();
+        harness.state().selection()
+    };
+    // Bar 2 has three beats.
+    assert_eq!(press(&mut harness), None);
+    assert_eq!(press(&mut harness), None);
+    assert_eq!(press(&mut harness), Some(MeasureSelection::on(0, 1)));
+    assert_eq!(press(&mut harness), None);
+}
+
+/// A bar selected with a double click is extended by Shift and the arrows, also a line down.
+#[test]
+fn shift_arrows_extend_a_double_clicked_bar() {
+    use gscore_edit::Selection;
+    for key in [Key::ArrowRight, Key::ArrowLeft, Key::ArrowDown] {
+        let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+        let page = harness.get_by_label("Score page").rect();
+        click_times(&mut harness, page.min + egui::vec2(250.0, 300.0), 2);
+        let selected = |harness: &Harness<'static, GuitarScoreApp>| {
+            let document = harness.state().document().unwrap();
+            let selection = document.editor().selection().unwrap();
+            (selection, selection.positions(document.song()))
+        };
+        let (bar, beats) = selected(&harness);
+        assert!(matches!(bar, Selection::Measures { .. }));
+        harness.key_press_modifiers(Modifiers::SHIFT, key);
+        harness.run();
+        let (_, more) = selected(&harness);
+        assert!(more.len() > beats.len(), "{key:?}");
+        assert!(beats.iter().all(|beat| more.contains(beat)), "{key:?}");
+    }
 }
 
 /// The ends of a selection are dragged on their own: a beat selection by beats, a bar
