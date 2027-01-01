@@ -13870,3 +13870,6 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
 - Signs the player must read while playing are larger: beat texts and "Free time" 1.3, P.M. and
   let ring 1.2, sound names 1.2, bend and whammy amounts, PH and P.S. 1.15, H, P and sl. 1.1.
   Marks are kept apart by the font's own text widths, no longer by an estimate.
+- Voices are told apart only where one after the first has notes: rests left by deleted notes
+  gave the cursor its voice color. A second click on a voice with only rests goes to the first
+  of them, and Delete removes it.
