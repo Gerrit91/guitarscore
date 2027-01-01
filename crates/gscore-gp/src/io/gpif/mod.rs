@@ -491,87 +491,6 @@ pub(crate) fn capture_staff_libraries(xml: &str) -> Vec<Vec<Vec<String>>> {
     tracks
 }
 
-/// Regression tests for the verbatim track elements.
-#[cfg(test)]
-mod raw_tests {
-    use super::*;
-
-    #[test]
-    fn sounds_and_audio_engine_are_captured_verbatim_per_track() {
-        let xml = "<GPIF><Tracks count=\"2\">\
-            <Track id=\"0\"><Name>A</Name>\
-            <PalmMute>0.3</PalmMute><AutoBrush /><IconId>24</IconId>\
-            <Sounds><Sound><Name><![CDATA[Blues]]></Name><Path>Stringed/EG</Path>\
-            <RSE><EffectChain><Effect id=\"E1\"><Parameters>0.1 0.2</Parameters></Effect>\
-            </EffectChain></RSE></Sound></Sounds>\
-            <AudioEngineState>RSE</AudioEngineState></Track>\
-            <Track id=\"1\"><Name>B</Name><Sounds/></Track>\
-            </Tracks></GPIF>";
-        let raw = capture_track_raw(xml);
-        assert_eq!(raw.len(), 2);
-        let first = raw.first().expect("one per track");
-        assert_eq!(
-            first.playback,
-            [
-                "<PalmMute>0.3</PalmMute>",
-                "<AutoBrush />",
-                "<IconId>24</IconId>"
-            ]
-        );
-        assert_eq!(
-            first.sounds.as_deref(),
-            Some(
-                "<Sounds><Sound><Name><![CDATA[Blues]]></Name><Path>Stringed/EG</Path>\
-                 <RSE><EffectChain><Effect id=\"E1\"><Parameters>0.1 0.2</Parameters></Effect>\
-                 </EffectChain></RSE></Sound></Sounds>"
-            )
-        );
-        assert_eq!(
-            first.audio_engine.as_deref(),
-            Some("<AudioEngineState>RSE</AudioEngineState>")
-        );
-        let second = raw.get(1).expect("second track");
-        assert_eq!(second.sounds.as_deref(), Some("<Sounds/>"));
-        assert!(second.audio_engine.is_none());
-    }
-
-    #[test]
-    fn a_missing_sounds_leaves_none_and_foreign_tracks_do_not_shift_the_indices() {
-        // `<MasterTrack><Tracks>` holds ids, not `<Track>` elements: it must not count.
-        let xml = "<GPIF><MasterTrack><Tracks>0 1</Tracks></MasterTrack>\
-            <Tracks><Track id=\"0\"><Name>A</Name></Track>\
-            <Track id=\"1\"><Name>B</Name><Sounds><Sound/></Sounds></Track></Tracks></GPIF>";
-        let raw = capture_track_raw(xml);
-        assert_eq!(raw.len(), 2);
-        assert!(raw.first().expect("first").sounds.is_none());
-        assert_eq!(
-            raw.get(1).and_then(|track| track.sounds.as_deref()),
-            Some("<Sounds><Sound/></Sounds>")
-        );
-    }
-
-    #[test]
-    fn audio_tracks_and_score_views_are_captured_verbatim() {
-        let xml = "<GPIF><Score><Title>A</Title></Score>\
-            <MasterTrack><Tracks>0</Tracks></MasterTrack>\
-            <AudioTracks>\n</AudioTracks>\
-            <Tracks><Track id=\"0\"><Name>A</Name></Track></Tracks>\
-            <ScoreViews><ScoreView id=\"1\"/><ScoreView id=\"2\"/></ScoreViews></GPIF>";
-        let sections = capture_gpif_sections(xml);
-        assert_eq!(
-            sections.audio_tracks.as_deref(),
-            Some("<AudioTracks>\n</AudioTracks>")
-        );
-        assert_eq!(
-            sections.score_views.as_deref(),
-            Some("<ScoreViews><ScoreView id=\"1\"/><ScoreView id=\"2\"/></ScoreViews>")
-        );
-        let sections = capture_gpif_sections("<GPIF><AudioTracks/></GPIF>");
-        assert_eq!(sections.audio_tracks.as_deref(), Some("<AudioTracks/>"));
-        assert!(sections.score_views.is_none());
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Score metadata
 // ---------------------------------------------------------------------------
@@ -1016,4 +935,85 @@ pub(crate) struct Transpose {
     pub chromatic: Option<i32>,
     #[serde(rename = "Octave", default)]
     pub octave: Option<i32>,
+}
+
+/// Regression tests for the verbatim track elements.
+#[cfg(test)]
+mod raw_tests {
+    use super::*;
+
+    #[test]
+    fn sounds_and_audio_engine_are_captured_verbatim_per_track() {
+        let xml = "<GPIF><Tracks count=\"2\">\
+            <Track id=\"0\"><Name>A</Name>\
+            <PalmMute>0.3</PalmMute><AutoBrush /><IconId>24</IconId>\
+            <Sounds><Sound><Name><![CDATA[Blues]]></Name><Path>Stringed/EG</Path>\
+            <RSE><EffectChain><Effect id=\"E1\"><Parameters>0.1 0.2</Parameters></Effect>\
+            </EffectChain></RSE></Sound></Sounds>\
+            <AudioEngineState>RSE</AudioEngineState></Track>\
+            <Track id=\"1\"><Name>B</Name><Sounds/></Track>\
+            </Tracks></GPIF>";
+        let raw = capture_track_raw(xml);
+        assert_eq!(raw.len(), 2);
+        let first = raw.first().expect("one per track");
+        assert_eq!(
+            first.playback,
+            [
+                "<PalmMute>0.3</PalmMute>",
+                "<AutoBrush />",
+                "<IconId>24</IconId>"
+            ]
+        );
+        assert_eq!(
+            first.sounds.as_deref(),
+            Some(
+                "<Sounds><Sound><Name><![CDATA[Blues]]></Name><Path>Stringed/EG</Path>\
+                 <RSE><EffectChain><Effect id=\"E1\"><Parameters>0.1 0.2</Parameters></Effect>\
+                 </EffectChain></RSE></Sound></Sounds>"
+            )
+        );
+        assert_eq!(
+            first.audio_engine.as_deref(),
+            Some("<AudioEngineState>RSE</AudioEngineState>")
+        );
+        let second = raw.get(1).expect("second track");
+        assert_eq!(second.sounds.as_deref(), Some("<Sounds/>"));
+        assert!(second.audio_engine.is_none());
+    }
+
+    #[test]
+    fn a_missing_sounds_leaves_none_and_foreign_tracks_do_not_shift_the_indices() {
+        // `<MasterTrack><Tracks>` holds ids, not `<Track>` elements: it must not count.
+        let xml = "<GPIF><MasterTrack><Tracks>0 1</Tracks></MasterTrack>\
+            <Tracks><Track id=\"0\"><Name>A</Name></Track>\
+            <Track id=\"1\"><Name>B</Name><Sounds><Sound/></Sounds></Track></Tracks></GPIF>";
+        let raw = capture_track_raw(xml);
+        assert_eq!(raw.len(), 2);
+        assert!(raw.first().expect("first").sounds.is_none());
+        assert_eq!(
+            raw.get(1).and_then(|track| track.sounds.as_deref()),
+            Some("<Sounds><Sound/></Sounds>")
+        );
+    }
+
+    #[test]
+    fn audio_tracks_and_score_views_are_captured_verbatim() {
+        let xml = "<GPIF><Score><Title>A</Title></Score>\
+            <MasterTrack><Tracks>0</Tracks></MasterTrack>\
+            <AudioTracks>\n</AudioTracks>\
+            <Tracks><Track id=\"0\"><Name>A</Name></Track></Tracks>\
+            <ScoreViews><ScoreView id=\"1\"/><ScoreView id=\"2\"/></ScoreViews></GPIF>";
+        let sections = capture_gpif_sections(xml);
+        assert_eq!(
+            sections.audio_tracks.as_deref(),
+            Some("<AudioTracks>\n</AudioTracks>")
+        );
+        assert_eq!(
+            sections.score_views.as_deref(),
+            Some("<ScoreViews><ScoreView id=\"1\"/><ScoreView id=\"2\"/></ScoreViews>")
+        );
+        let sections = capture_gpif_sections("<GPIF><AudioTracks/></GPIF>");
+        assert_eq!(sections.audio_tracks.as_deref(), Some("<AudioTracks/>"));
+        assert!(sections.score_views.is_none());
+    }
 }

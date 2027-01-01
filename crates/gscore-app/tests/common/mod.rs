@@ -36,3 +36,26 @@ pub(crate) fn settle(harness: &mut egui_kittest::Harness<'_, gscore_app::GuitarS
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }
+
+/// Opens the list `list` until it offers `item`, and chooses that. Where devices are searched in
+/// the background, the rows may move between aiming at the list and the click, which then
+/// misses it.
+#[allow(dead_code)] // not every test file needs it
+pub(crate) fn choose(
+    harness: &mut egui_kittest::Harness<'_, gscore_app::GuitarScoreApp>,
+    list: &str,
+    item: &str,
+) {
+    use egui_kittest::kittest::Queryable;
+    let started = std::time::Instant::now();
+    while harness.query_by_label(item).is_none() {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "{list} does not offer {item}"
+        );
+        harness.get_by_label(list).click();
+        settle(harness);
+    }
+    harness.get_by_label(item).click();
+    settle(harness);
+}

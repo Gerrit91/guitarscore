@@ -4335,15 +4335,9 @@ fn the_audio_tab_is_last_and_named_audio_io() {
     assert!(harness.query_by_label("Refresh audio inputs").is_none());
     assert_eq!(harness.state().settings().audio_input.channel, 0);
     harness.get_by_label("Refresh inputs");
-    harness.get_by_label("Audio input channel").click();
-    harness.run();
-    harness.get_by_label("Channel 2").click();
-    harness.run();
+    common::choose(&mut harness, "Audio input channel", "Channel 2");
     assert_eq!(harness.state().settings().audio_input.channel, 2);
-    harness.get_by_label("Input sample rate").click();
-    harness.run();
-    harness.get_by_label("48 kHz").click();
-    harness.run();
+    common::choose(&mut harness, "Input sample rate", "48 kHz");
     harness.get_by_label("Input buffer size").click();
     harness.run();
     harness.get_by_label("32 frames · 0.67 ms").click();
