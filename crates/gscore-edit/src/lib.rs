@@ -56,7 +56,7 @@ pub use keymap::{
 pub use palm_mutes::{HIGHEST_FRET, MatchedNote, NoteFilter, NoteMark, matching_notes};
 pub use parse::{ParseError, parse_line, parse_line_at};
 pub use pedal::{pedal_command, pedal_span_of};
-pub use selection::{BeatSpot, Clipboard, MAX_PASTE_COPIES, PasteOptions, Selection};
+pub use selection::{BeatSpot, Clipboard, MAX_PASTE_COPIES, PasteOptions, SamePitch, Selection};
 pub use staff_line::StaffCursor;
 pub use step_entry::StepInput;
 pub use strings::refingering;

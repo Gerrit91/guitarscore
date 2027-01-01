@@ -16,9 +16,11 @@ mod clipboard;
 pub(crate) mod graces;
 mod paste;
 mod pieces;
+mod pitch;
 
 pub(crate) use clipboard::Clip;
 pub use clipboard::Clipboard;
+pub use pitch::SamePitch;
 
 use crate::command::Command;
 use crate::cursor::Cursor;
@@ -45,6 +47,9 @@ pub struct PasteOptions {
     /// Write the notes into this voice and leave the others there alone; the copied bars
     /// may then have notes in one voice only. `None`: every voice is replaced by its own.
     pub into_voice: Option<VoiceIndex>,
+    /// Keep the notes' pitch on a track with other strings, not their frets
+    /// ([`TabEditor::paste_keeping_pitch`]).
+    pub keep_pitch: bool,
 }
 
 /// Most times copied bars are pasted at once (a typed number is capped here).
@@ -60,6 +65,7 @@ impl Default for PasteOptions {
             sections: true,
             texts: true,
             into_voice: None,
+            keep_pitch: false,
         }
     }
 }

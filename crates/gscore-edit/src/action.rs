@@ -83,7 +83,7 @@ pub enum ActionId {
     Cut,
     /// Paste at the cursor.
     Paste,
-    /// Paste the copied bars before or after the selection, asking which first.
+    /// Paste, asking first where copied bars go and whether the notes keep their pitch.
     PasteAround,
     /// Undo the last edit.
     Undo,
@@ -749,11 +749,7 @@ pub const ACTIONS: &[ActionInfo] = &[
     ),
     info(ActionId::Cut, "cut", "Cut"),
     info(ActionId::Paste, "paste", "Paste"),
-    info(
-        ActionId::PasteAround,
-        "paste_around",
-        "Paste before or after…",
-    ),
+    info(ActionId::PasteAround, "paste_around", "Paste with options…"),
     info(ActionId::Undo, "undo", "Undo"),
     info(ActionId::Redo, "redo", "Redo"),
     info(ActionId::PlayPause, "play_pause", "Play/pause"),

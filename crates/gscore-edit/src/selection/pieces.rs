@@ -6,8 +6,8 @@
 //! pieces stays, and where one lands inside a longer beat or rest, that one is split.
 
 use gscore_model::{
-    BeatIndex, BeatKind, BeatPosition, CopiedBeat, Duration, MeasureIndex, NoteValue, Song,
-    StringNumber,
+    BeatIndex, BeatKind, BeatPosition, CopiedBeat, Duration, MeasureIndex, NoteValue, OpenStrings,
+    Song, StringNumber,
 };
 
 use super::clipboard::Clip;
@@ -28,7 +28,9 @@ pub(crate) struct Piece {
     after: Duration,
     /// Its beat with its grace notes, or a beat with only its note; `None` where there was
     /// nothing under the cursor.
-    music: Option<(PastedBeats, NoteValue)>,
+    pub(super) music: Option<(PastedBeats, NoteValue)>,
+    /// What the strings it was copied from sound open.
+    pub(super) strings: Option<OpenStrings>,
 }
 
 impl Piece {
@@ -359,7 +361,12 @@ impl TabEditor {
                     start.checked_sub(before.min(start))?
                 }
             };
-            pieces.push(Piece { from, after, music });
+            pieces.push(Piece {
+                from,
+                after,
+                music,
+                strings: song.open_strings(at.track, at.staff),
+            });
         }
         if first.is_none() {
             return Err(EditError::Unsupported(

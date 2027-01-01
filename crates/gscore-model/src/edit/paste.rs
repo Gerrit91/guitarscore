@@ -1,12 +1,12 @@
 //! Copy a beat intact. Only the model sees the underlying Guitar Pro data.
 
 use super::{Change, ChangeKind, beat_size, beats::voice_in_or_create};
-use crate::{BeatPosition, BeatView, Fret, ModelError, NoteValue, Song, StringNumber};
+use crate::{BeatPosition, BeatView, Fret, ModelError, NoteValue, Song, StringNumber, TrackView};
 
 /// Music to paste, including properties that have no individual editing command.
 /// Deserialization confers no trust. Insertion checks every beat against its target.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct CopiedBeat(gscore_gp::Beat);
+pub struct CopiedBeat(pub(super) gscore_gp::Beat);
 
 impl CopiedBeat {
     /// Copy the beat, leaving timing caches and the source editor's tie history behind.
@@ -74,7 +74,9 @@ impl CopiedBeat {
                     "{string}, but the destination has {strings} string(s)"
                 )));
             }
-            Fret::from_gp(note.value)?;
+            // A note below its string has a negative fret.
+            let steps = i16::try_from(note.value.unsigned_abs());
+            Fret::from_gp(steps.unwrap_or(i16::MAX))?;
             if !note.duration_percent.is_finite() {
                 return Err(ModelError::Invalid(
                     "invalid note duration percentage".into(),
@@ -100,6 +102,16 @@ impl CopiedBeat {
     }
 }
 
+/// Drum sounds are numbers from 0 on: a note below its string is none.
+fn check_drums(track: &TrackView<'_>, beat: &CopiedBeat) -> Result<(), ModelError> {
+    if track.is_percussion() && beat.0.notes.iter().any(|note| note.value < 0) {
+        return Err(ModelError::Invalid(
+            "a note below its string is no drum sound".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl Song {
     /// Puts the one note of `copied` on `string` of the beat at `at`, with its effects, in
     /// place of a note there. The beat keeps its length and its other notes.
@@ -109,10 +121,10 @@ impl Song {
         string: StringNumber,
         copied: &CopiedBeat,
     ) -> Result<Change, ModelError> {
-        let strings = self
+        let staff = self
             .staff(at.track, at.staff)
-            .ok_or_else(|| ModelError::Invalid(format!("{at}: missing destination staff")))?
-            .string_count();
+            .ok_or_else(|| ModelError::Invalid(format!("{at}: missing destination staff")))?;
+        let strings = staff.string_count();
         let mut copied = copied.clone();
         copied.detach();
         let [note] = copied.0.notes.as_mut_slice() else {
@@ -121,6 +133,7 @@ impl Song {
         note.string = i8::try_from(string.get())
             .map_err(|_| ModelError::Invalid(format!("{at}: {string} is out of range")))?;
         copied.validate(strings)?;
+        check_drums(&staff, &copied)?;
         let note = copied.0.notes.pop();
         self.edit_measure_at(at, |measure| super::notes::put(measure, at, string, note))
     }
@@ -132,16 +145,17 @@ impl Song {
         at: BeatPosition,
         beats: &[CopiedBeat],
     ) -> Result<Change, ModelError> {
-        let strings = self
+        let staff = self
             .staff(at.track, at.staff)
-            .ok_or_else(|| ModelError::Invalid(format!("{at}: missing destination staff")))?
-            .string_count();
+            .ok_or_else(|| ModelError::Invalid(format!("{at}: missing destination staff")))?;
+        let strings = staff.string_count();
         if beats.is_empty() {
             return Err(ModelError::Invalid("nothing to paste".into()));
         }
         let mut retained = 0usize;
         for beat in beats {
             beat.validate(strings)?;
+            check_drums(&staff, beat)?;
             retained = retained
                 .saturating_add(beat_size(&beat.0))
                 .saturating_add(beat.0.text.len());

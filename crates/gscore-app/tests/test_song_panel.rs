@@ -825,6 +825,101 @@ fn the_paste_dialog_matches_its_snapshot() {
     harness.snapshot("paste_around");
 }
 
+/// All and None tick and clear what comes along at once, and only that.
+#[test]
+fn the_paste_dialog_includes_all_or_none_at_once() {
+    let mut harness = song_with_sections(true);
+    harness.get_by_label("Song tab").click();
+    harness.run();
+    select_section(&mut harness, "Verse");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::C);
+    harness.run();
+    let ctrl_shift = egui::Modifiers {
+        command: true,
+        shift: true,
+        ..egui::Modifiers::NONE
+    };
+    harness.key_press_modifiers(ctrl_shift, egui::Key::V);
+    harness.run();
+    let ticked = |harness: &Harness<'static, GuitarScoreApp>, label: &str| {
+        let boxes = harness.get_by_role_and_label(egui::accesskit::Role::CheckBox, label);
+        egui_kittest::kittest::NodeT::accesskit_node(&boxes).toggled()
+            == Some(egui::accesskit::Toggled::True)
+    };
+    let included = [
+        "Time signatures",
+        "Tempo",
+        "Sections",
+        "Texts",
+        "Automations",
+    ];
+    for (button, on) in [("Include none", false), ("Include all", true)] {
+        harness.get_by_label(button).click();
+        harness.run();
+        for label in included {
+            assert_eq!(ticked(&harness, label), on, "{button}: {label}");
+        }
+        assert!(ticked(&harness, "Keep the pitch"), "not one of them");
+    }
+}
+
+/// A beat copied before the track was tuned a tone higher: the window warns that its open
+/// low string is below the strings now.
+#[test]
+fn pasted_beats_keep_their_pitch_and_warn_about_low_notes() {
+    use gscore_edit::{BeatSpot, Command, Selection};
+    use gscore_model::{BeatIndex, Fret, MeasureIndex, Pitch, StringNumber};
+    let _gpu = common::lock_gpu();
+    let mut harness = song_with_sections(true);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let at = editor.cursor().position();
+    let spot = BeatSpot {
+        measure: MeasureIndex::new(0),
+        beat: BeatIndex::new(0),
+    };
+    let beat = Selection::Beats {
+        track: at.track,
+        staff: at.staff,
+        voice: at.voice,
+        anchor: spot,
+        focus: spot,
+    };
+    for command in [
+        Command::SetBeatRest { at },
+        Command::SetFret {
+            at,
+            string: StringNumber::new(6).unwrap(),
+            fret: Fret::OPEN,
+        },
+    ] {
+        let _ = editor.execute_command(command).unwrap();
+    }
+    editor.set_selection(Some(beat));
+    let _ = editor.copy_selection().unwrap();
+    let strings = [42, 47, 52, 57, 61, 66].map(|pitch| Pitch::new(pitch).unwrap());
+    let _ = editor
+        .execute_command(Command::SetTrackTuning {
+            track: at.track,
+            strings: strings.to_vec(),
+            capo: 0,
+        })
+        .unwrap();
+    editor.set_selection(Some(beat));
+    harness.run();
+    let ctrl_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+    harness.key_press_modifiers(ctrl_shift, egui::Key::V);
+    harness.run();
+    harness.get_by_label("Keep the pitch").click();
+    harness.run();
+    harness.snapshot("paste_beats_low_notes");
+    harness.get_by_label("Paste").click();
+    harness.run();
+    let document = harness.state().document().unwrap();
+    let beat = document.song().beat(at).unwrap();
+    let notes: Vec<_> = beat.notes().map(|note| note.steps_from_open()).collect();
+    assert_eq!(notes, [Some(-2)]);
+}
+
 /// The center of a section's row in the Song tab's table.
 fn section_row(harness: &Harness<'static, GuitarScoreApp>, title: &str) -> egui::Pos2 {
     harness
@@ -1411,7 +1506,7 @@ fn ctrl_shift_c_on_a_score_selection_copies_its_bars_for_the_paste_dialog() {
 }
 
 #[test]
-fn the_paste_dialog_key_with_beats_copied_says_how_to_copy_bars_and_changes_nothing() {
+fn the_paste_dialog_for_copied_beats_has_no_places_for_bars_and_waits() {
     let mut harness = song_with_sections(false);
     select_beats_in_the_score(&mut harness);
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::C);
@@ -1430,14 +1525,11 @@ fn the_paste_dialog_key_with_beats_copied_says_how_to_copy_bars_and_changes_noth
         depth,
         "nothing was pasted"
     );
-    assert!(
-        harness
-            .state()
-            .status()
-            .is_some_and(|status| status.contains("Ctrl+Shift+C")),
-        "{:?}",
-        harness.state().status()
-    );
+    // The same strings: there is no pitch to keep, and the beats go to the cursor.
+    harness.get_by_label("Keep the pitch");
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    assert!(harness.query_by_label("Keep the pitch").is_none());
 }
 
 /// The Song tab has the layout of the view the score shows, and changes it as the layout

@@ -2,8 +2,8 @@
 //! effects and metadata the editor cannot construct from individual commands.
 
 use gscore_model::{
-    BeatIndex, BeatKind, BeatPosition, BeatView, CopiedBeat, MeasureIndex, Section, Song,
-    StaffIndex, TempoChange, TimeSignature, TrackIndex,
+    BeatIndex, BeatKind, BeatPosition, BeatView, CopiedBeat, MeasureIndex, OpenStrings, Section,
+    Song, StaffIndex, TempoChange, TimeSignature, TrackIndex,
 };
 
 use super::automation::{Automation, Place};
@@ -58,6 +58,8 @@ pub(crate) enum Clip {
         partial_start: bool,
         /// Leave following beats alone when the copy ends partway through a bar.
         partial_end: bool,
+        /// What the strings they were copied from sound open.
+        strings: Option<OpenStrings>,
     },
     /// Copied measures, each with the track and staff it belongs to (all tracks, or only
     /// one; every staff of a track), and the bar they were copied from: pasting them with
@@ -68,6 +70,8 @@ pub(crate) enum Clip {
         automation: Automation,
         pedals: Pedals,
         source: Option<MeasureIndex>,
+        /// What the strings of each of `staves` sound open.
+        strings: Vec<Option<OpenStrings>>,
     },
     /// What several cursors copied: whole beats, or the notes on their strings.
     Pieces { pieces: Vec<Piece>, whole: bool },
@@ -384,12 +388,18 @@ impl TabEditor {
         insert: bool,
         options: PasteOptions,
     ) -> Result<Outcome, EditError> {
+        let clip = self.clipboard.clone();
+        let clip = if options.keep_pitch {
+            self.at_same_pitch(clip)?.0
+        } else {
+            clip
+        };
         let Clip::Measures {
             staves,
             automation,
             pedals,
             ..
-        } = self.clipboard.clone()
+        } = clip
         else {
             return Err(EditError::NothingToPaste);
         };
@@ -522,7 +532,10 @@ impl TabEditor {
     /// Pastes at the cursor (beats) or at the selected/first measure (measures); at several
     /// cursors, at each of them.
     pub fn paste_clipboard(&mut self) -> Result<Outcome, EditError> {
-        let clipboard = self.clipboard.clone();
+        self.paste_clip(self.clipboard.clone())
+    }
+
+    pub(super) fn paste_clip(&mut self, clipboard: Clip) -> Result<Outcome, EditError> {
         match clipboard {
             Clip::Empty => Err(EditError::NothingToPaste),
             Clip::Pieces { pieces, whole } => self.paste_pieces(&pieces, whole),
@@ -533,6 +546,7 @@ impl TabEditor {
                 groups,
                 partial_start,
                 partial_end,
+                ..
             } => {
                 let cursor = self.cursor();
                 let (commands, voice, first, last) = beats_at(
@@ -565,6 +579,7 @@ impl TabEditor {
                 automation,
                 pedals,
                 source,
+                ..
             } => {
                 let count = staves.first().map_or(0, |(_, _, measures)| measures.len());
                 let (staves, track) = self.to_paste_track(staves);
@@ -645,6 +660,7 @@ impl TabEditor {
                     groups,
                     partial_start,
                     partial_end,
+                    ..
                 } => {
                     let cursor = Cursor {
                         staff: at.staff,
@@ -721,7 +737,10 @@ impl TabEditor {
     /// Copied bars of one track go into the track pasted into (the selection's, else the
     /// cursor's), not back into the track they came from; bars of every track stay in
     /// theirs. Returns the staves to write and that one track, if it is one.
-    fn to_paste_track(&self, staves: Vec<StaffClip>) -> (Vec<StaffClip>, Option<TrackIndex>) {
+    pub(super) fn to_paste_track(
+        &self,
+        staves: Vec<StaffClip>,
+    ) -> (Vec<StaffClip>, Option<TrackIndex>) {
         let mut tracks = staves.iter().map(|(track, _, _)| *track);
         let first = tracks.next();
         let Some(first) = first.filter(|first| tracks.all(|track| track == *first)) else {
@@ -851,6 +870,7 @@ impl TabEditor {
                     groups,
                     partial_start: start != 0,
                     partial_end,
+                    strings: song.open_strings(track, staff),
                 })
             }
             Selection::Measures {
@@ -873,6 +893,7 @@ impl TabEditor {
                 let pedals = Pedals::copy(song, track, first, last);
                 let tempos = song.tempo_changes();
                 let mut staves = Vec::new();
+                let mut strings = Vec::new();
                 for track_index in indices {
                     let track_at = TrackIndex::new(track_index);
                     let Some(track) = song.track(track_at) else {
@@ -906,6 +927,7 @@ impl TabEditor {
                             });
                         }
                         staves.push((track_at, staff.index(), measures));
+                        strings.push(song.open_strings(track_at, staff.index()));
                     }
                 }
                 Ok(Clip::Measures {
@@ -913,6 +935,7 @@ impl TabEditor {
                     automation,
                     pedals,
                     source: Some(MeasureIndex::new(first)),
+                    strings,
                 })
             }
         }

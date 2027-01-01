@@ -70,6 +70,7 @@ If another command already uses the key, the app tells you and asks before repla
 | `Ctrl+Z` | Undo |
 | `Ctrl+Y` or `Ctrl+Shift+Z` | Redo |
 | `Ctrl+C` `Ctrl+X` `Ctrl+V` | Copy / cut / paste |
+| `Ctrl+Shift+V` | Paste with options |
 | `Shift+H` | History |
 | `Ctrl+Alt+1` to `Ctrl+Alt+4` | Write in voice 1 to 4 |
 | `Alt+1` to `Alt+4` | Move notes to voice 1 to 4 |

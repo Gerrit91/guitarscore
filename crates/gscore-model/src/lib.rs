@@ -30,7 +30,8 @@ mod duration;
 mod dynamics;
 mod edit;
 pub use edit::{
-    CopiedBeat, NeckArea, PassageParts, Refingering, TempoChange, TransposeBy, WrongBar,
+    CopiedBeat, NeckArea, OpenStrings, PassageParts, Refingering, TempoChange, TransposeBy,
+    WrongBar, keep_pitch,
 };
 mod effects;
 mod error;

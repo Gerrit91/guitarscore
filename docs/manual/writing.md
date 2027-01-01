@@ -101,6 +101,9 @@ track changes.
 | With `Ctrl+Shift` | A copy goes in between; the song gets longer |
 | After `Escape` | Nothing changes |
 
+`Ctrl+Shift+V` pastes with options. On a track with other strings, **Keep the pitch** gives the
+notes new frets so that they sound the same. Notes too low for the strings get a negative number.
+
 With several cursors, frets, effects, lengths and copying apply to all of them. `Escape` goes
 back to one.
 
