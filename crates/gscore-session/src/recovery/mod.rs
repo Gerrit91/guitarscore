@@ -28,6 +28,7 @@
 mod journal;
 mod restore;
 
+use std::fs::File;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -42,6 +43,18 @@ pub const SNAPSHOT_EVERY: usize = 200;
 pub const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(60);
 
 const LOCK: &str = "lock";
+
+/// The lock of a recovery folder, given up when dropped. Closing the file alone would not do:
+/// a program started at that moment inherits it, and the lock with it, for an instant.
+#[derive(Debug)]
+struct FolderLock(File);
+
+impl Drop for FolderLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 const META: &str = "meta";
 const BASE: &str = "base";
 /// A restored base can already contain unsaved work before the first command.
