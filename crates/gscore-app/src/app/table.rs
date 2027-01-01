@@ -114,8 +114,19 @@ pub(super) fn row(ui: &mut egui::Ui, row: &Row<'_>) -> (Rect, Response) {
     if fill != Color32::TRANSPARENT {
         ui.painter().rect_filled(rect, 3.0, fill);
     }
+    paint_row(ui, ui.painter(), rect, row);
+    // An empty hint would show as an empty box.
+    if row.hint.is_empty() {
+        return (rect, response);
+    }
+    (rect, response.on_hover_text(row.hint))
+}
+
+/// What is on the row at `rect`, over its background: also a row that hangs on the mouse.
+pub(super) fn paint_row(ui: &egui::Ui, painter: &egui::Painter, rect: Rect, row: &Row<'_>) {
+    let tokens = style::tokens(ui);
     if row.selected {
-        ui.painter().rect_filled(
+        painter.rect_filled(
             Rect::from_min_size(rect.min, vec2(3.0, rect.height())),
             1.0,
             tokens.accent,
@@ -123,36 +134,34 @@ pub(super) fn row(ui: &mut egui::Ui, row: &Row<'_>) -> (Rect, Response) {
     }
     let mut left = rect.left() + 7.0;
     if let Some(color) = row.swatch {
-        paint_swatch(ui.painter(), rect, color);
+        paint_swatch(painter, rect, color);
         left = rect.left() + 9.0;
     }
     if let Some(ticked) = row.check {
         let side = (rect.height() - 8.0).clamp(10.0, 14.0);
         let boxed = Rect::from_min_size(pos2(left, rect.center().y - side / 2.0), vec2(side, side));
-        paint_check(ui.painter(), boxed, ticked, tokens);
+        paint_check(painter, boxed, ticked, tokens);
         left = boxed.right() + 7.0;
     }
     if let Some(symbol) = row.symbol {
         let center = pos2(left + 10.0, rect.center().y);
         let place = Rect::from_center_size(center, vec2(18.0, 18.0));
-        super::instrument::paint(ui.painter(), place, symbol, tokens.text);
+        super::instrument::paint(painter, place, symbol, tokens.text);
         left = place.right() + 7.0;
     }
     let mut right = rect.right() - 7.0 - row.reserve_right;
     if let Some(detail) = row.detail {
         let font = egui::TextStyle::Small.resolve(ui.style());
-        let galley = ui
-            .painter()
-            .layout_no_wrap(detail.to_owned(), font, tokens.text_weak);
+        let galley = painter.layout_no_wrap(detail.to_owned(), font, tokens.text_weak);
         let width = galley.rect.width();
-        ui.painter().galley(
+        painter.galley(
             pos2(right - width, rect.center().y - galley.rect.height() / 2.0),
             galley,
             tokens.text_weak,
         );
         right = (right - width - 6.0).max(left + 1.0);
     }
-    ui.painter()
+    painter
         .with_clip_rect(Rect::from_min_max(
             pos2(left, rect.top()),
             pos2(right, rect.bottom()),
@@ -166,18 +175,13 @@ pub(super) fn row(ui: &mut egui::Ui, row: &Row<'_>) -> (Rect, Response) {
         );
     // A soft line under the row, as between the tone presets.
     let line = rect.bottom() - 0.5;
-    ui.painter().line_segment(
+    painter.line_segment(
         [
             pos2(rect.left() + 7.0, line),
             pos2(rect.right() - 7.0, line),
         ],
         Stroke::new(1.0, tokens.line.gamma_multiply(0.55)),
     );
-    // An empty hint would show as an empty box.
-    if row.hint.is_empty() {
-        return (rect, response);
-    }
-    (rect, response.on_hover_text(row.hint))
 }
 
 /// A small checkbox in `rect`: an accent box with a white tick when ticked, an empty

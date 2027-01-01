@@ -63,6 +63,11 @@ pub(super) struct TrackPanelState {
 }
 
 impl TrackPanelState {
+    /// Whether a section is being dragged in the Song tab's list.
+    pub(super) fn carries_section(&self) -> bool {
+        self.song.carries_section()
+    }
+
     /// Whether the tuning dialog is open.
     pub(super) fn tuning_open(&self) -> bool {
         self.tuning.is_some()

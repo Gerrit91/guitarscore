@@ -290,11 +290,13 @@ pub(super) fn section_name(
     }
 }
 
-/// The song grid's right-click menu. `bar` is the bar to cut or copy when none is selected.
+/// The song grid's right-click menu. `bar` is the bar to cut or copy when none is selected;
+/// `track`: with the entries about the track.
 pub(super) fn grid_menu(
     ui: &mut egui::Ui,
     target: &MenuTarget<'_>,
     bar: Option<MeasureSelection>,
+    track: bool,
     keymap: &Keymap,
     choices: &mut Vec<MenuChoice>,
 ) {
@@ -322,7 +324,9 @@ pub(super) fn grid_menu(
     menu.selection_entries(ui, target);
     ui.separator();
     super::paged_menu::submenu(ui, "Bar", |ui| menu.bar(ui, target));
-    super::paged_menu::submenu(ui, "Track", |ui| menu.track(ui, target));
+    if track {
+        super::paged_menu::submenu(ui, "Track", |ui| menu.track(ui, target));
+    }
 }
 
 struct Menu<'a> {

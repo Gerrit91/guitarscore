@@ -15,6 +15,7 @@ use crate::state::MeasureSelection;
 
 use super::super::page::SELECTION_ALPHA;
 use super::MasterWave;
+use super::carry::{self, Carry, Drop, SectionClick};
 use super::lane::{LaneKind, LaneOwner, Lanes, row_menu};
 use super::rows::{TrackRow, color32};
 use super::{CELL_PADDING, GridAction, GridView, MEASURE_WIDTH, ROW_HEIGHT, RULER_HEIGHT, mixer};
@@ -31,12 +32,14 @@ const PLAYING_ALPHA: f32 = 0.25;
 /// (`width`, when known), so it ends where the matrix's vertical scroll bar starts. Returns how
 /// far a wheel over it moves the matrix sideways: it has nothing to scroll up and down, so a
 /// plain wheel does it as well.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn ruler(
     ui: &mut egui::Ui,
     grid: &GridData,
     view: GridView,
     scroll_x: f32,
     width: Option<f32>,
+    menu: BarMenu,
     actions: &mut Vec<GridAction>,
 ) -> f32 {
     let mw = MEASURE_WIDTH * view.zoom;
@@ -201,6 +204,10 @@ pub(super) fn ruler(
             });
         }
     }
+    menu.show_on_ruler(&response, band, left, grid, view, actions);
+    if let Some(carry) = Carry::get(ui.ctx()) {
+        carry.draw_ruler(ui, &painter, rect, left, grid, view);
+    }
     if !response.contains_pointer() {
         return 0.0;
     }
@@ -226,9 +233,11 @@ fn measure_at(x: f32, mw: f32, measure_count: usize) -> Option<usize> {
     (measure < measure_count).then_some(measure)
 }
 
-/// The sections in the ruler's lower `band`: each one's start marker, a line along its
-/// bars and its title. A click on a section selects its bars in every track (as the track
-/// panel's section rows do); dragging it onto another section swaps their bars.
+/// The sections in the ruler's lower `band`: each one's start marker (up through the bar
+/// numbers), a line along its bars and its title. As in the score, a click goes there: to the
+/// section's first bar; a double click selects its bars, in every track (as a click on the
+/// track panel's section rows does), a triple click the whole song. Dragging a section onto
+/// another swaps their bars.
 #[allow(clippy::too_many_arguments)]
 fn sections(
     ui: &egui::Ui,
@@ -245,37 +254,6 @@ fn sections(
     let first = measure_at(band.left() - left, mw, view.measure_count).unwrap_or(0);
     let last = measure_at(band.right() - left, mw, view.measure_count)
         .map_or(view.measure_count, |measure| measure.saturating_add(1));
-
-    // While a section is dragged, it and the section under the pointer are marked:
-    // dropping it there swaps the two sections' bars.
-    let drag_id = ui.make_persistent_id("section_drag");
-    let drag: Option<(usize, Option<usize>)> = ui.ctx().data(|data| data.get_temp(drag_id));
-    if let Some((from, target)) = drag {
-        for (start, emphasis) in [(from, true), (target.unwrap_or(from), false)] {
-            if !emphasis && target.is_none() {
-                continue;
-            }
-            let Some((first, last)) = section_span(grid, view.measure_count, start) else {
-                continue;
-            };
-            let area = Rect::from_min_max(
-                pos2(x_of(first), band.top()),
-                pos2(x_of(last) + mw, band.bottom()),
-            );
-            painter.rect_filled(
-                area,
-                2.0,
-                view.selection_color
-                    .gamma_multiply(if emphasis { 0.3 } else { 0.15 }),
-            );
-            painter.rect_stroke(
-                area,
-                2.0,
-                Stroke::new(1.5, view.selection_color),
-                egui::StrokeKind::Inside,
-            );
-        }
-    }
 
     // A section lasts until the next one starts (or the song ends), so it also covers
     // measures on screen when its own start has scrolled off the left edge: such a
@@ -306,7 +284,10 @@ fn sections(
         };
         let title_x = x.max(band.left());
         painter.line_segment(
-            [pos2(x, band.top()), pos2(x, band.bottom() - 2.0)],
+            [
+                pos2(x, band.top() - NUMBERS_HEIGHT),
+                pos2(x, band.bottom() - 2.0),
+            ],
             Stroke::new(2.0, color),
         );
         painter.line_segment(
@@ -351,27 +332,16 @@ fn sections(
         && let Some(measure) = at
         && let Some((start, end)) = section_span(grid, view.measure_count, measure)
     {
-        // Shift-click grows the selection to take in the whole section.
-        let selection = if ui.input(|input| input.modifiers.shift) {
-            let mut grown = view
-                .selection
-                .unwrap_or_else(|| MeasureSelection::new(start))
-                .extend_to(start)
-                .extend_to(end);
-            grown.track = None;
-            grown
-        } else {
-            MeasureSelection {
-                anchor: start,
-                focus: end,
-                track: None,
+        let (track, measure) = (view.cursor_track, start);
+        let span = (start, end);
+        match carry::section_click(response, span, view.measure_count, view.selection) {
+            Some(SectionClick::Select(selection)) => {
+                actions.push(GridAction::Select(selection));
+                actions.push(GridAction::MoveCursor { track, measure });
             }
-        };
-        actions.push(GridAction::Select(selection));
-        actions.push(GridAction::MoveCursor {
-            track: view.cursor_track,
-            measure: start,
-        });
+            Some(SectionClick::Go) => actions.push(GridAction::Place { track, measure }),
+            None => {}
+        }
     }
     let hovered = response
         .hover_pos()
@@ -380,8 +350,8 @@ fn sections(
     if !response.dragged() && hovered.and_then(section_at).is_some() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         response.clone().on_hover_text(
-            "Click to select the section (every track); drag it onto another section to \
-             swap their bars",
+            "Click to go to the section\nDouble-click to select it (every track), triple-click \
+             for the whole song\nDrag it onto another section to swap their bars",
         );
     }
     // The drag may start only after the pointer has left the section's name, so the
@@ -389,29 +359,43 @@ fn sections(
     let pressed_at = ui
         .input(|input| input.pointer.press_origin())
         .and_then(|origin| measure_at(origin.x - left, mw, view.measure_count));
+    let span = |measure: usize| section_span(grid, view.measure_count, measure);
     if pressed_in_band
         && response.drag_started()
-        && let Some(from) = pressed_at.and_then(section_at)
+        && let Some((start, end)) = pressed_at.and_then(span)
+        && let Some(origin) = ui.input(|input| input.pointer.press_origin())
     {
         // Only the section being dragged is marked: the selection goes.
         actions.push(GridAction::ClearSelection);
-        ui.ctx()
-            .data_mut(|data| data.insert_temp(drag_id, (from, None::<usize>)));
+        Carry {
+            start,
+            count: end.saturating_sub(start).saturating_add(1),
+            grip: origin.x - x_of(start),
+            drop: Drop::Swap(None),
+        }
+        .store(ui.ctx());
     }
-    if let Some((from, _)) = drag {
-        let target = at.and_then(section_at).filter(|start| *start != from);
-        if response.dragged() {
-            ui.ctx()
-                .data_mut(|data| data.insert_temp(drag_id, (from, target)));
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    let Some(mut carried) = Carry::get(ui.ctx()) else {
+        return;
+    };
+    if !matches!(carried.drop, Drop::Swap(_)) {
+        return;
+    }
+    let target = at
+        .and_then(span)
+        .filter(|(start, _)| *start != carried.start);
+    if response.dragged() {
+        carried.drop = Drop::Swap(target);
+        carried.store(ui.ctx());
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else {
+        if carry::let_go(response)
+            && let Some((to, _)) = target
+        {
+            let from = carried.start;
+            actions.push(GridAction::SwapSections { from, to });
         }
-        if response.drag_stopped() {
-            if let Some(to) = target {
-                actions.push(GridAction::SwapSections { from, to });
-            }
-            ui.ctx()
-                .data_mut(|data| data.remove_temp::<(usize, Option<usize>)>(drag_id));
-        }
+        Carry::clear(ui.ctx());
     }
 }
 
@@ -601,32 +585,6 @@ pub(super) fn matrix(
         }
     }
 
-    // While the selected bars are dragged, where they would go: an outline over every
-    // track (all of them move) and a line where the first of them lands.
-    if let Some(drag) = BarsDrag::get(ui)
-        && drag.to != drag.start
-    {
-        let left = rect.left() + drag.to as f32 * mw;
-        let area = Rect::from_min_max(
-            pos2(left, rect.top()),
-            pos2(
-                left + drag.count as f32 * mw,
-                rect.top() + view.row_offset(rows.len()),
-            ),
-        );
-        painter.rect_filled(area, 0.0, view.selection_color.gamma_multiply(0.18));
-        painter.rect_stroke(
-            area,
-            0.0,
-            Stroke::new(1.5, view.selection_color),
-            egui::StrokeKind::Inside,
-        );
-        painter.line_segment(
-            [pos2(left, rect.top()), pos2(left, area.bottom())],
-            Stroke::new(3.0, view.selection_color),
-        );
-    }
-
     // The recording in the Audio row, and the video's offset in the Video row, below the
     // tracks (and before the master row).
     let mut media_row = rows.len();
@@ -658,7 +616,9 @@ pub(super) fn matrix(
     }
 
     let cell = pointer_cell(&response, rect, view, rows.len());
-    if let Some((track, measure)) = cell {
+    if let Some((track, measure)) = cell
+        && !carry::carrying(ui.ctx())
+    {
         let text = format!(
             "Track {}: {} — measure {}",
             track.saturating_add(1),
@@ -677,18 +637,86 @@ pub(super) fn matrix(
         let row = lane.open.track().and_then(|track| rows.get(track));
         super::lane::draw(ui, strip, lane, row, view, actions);
     }
+    // Bars carried with the mouse, over everything else: all tracks' bars move.
+    if let Some(carry) = Carry::get(ui.ctx()) {
+        let color = |row: &TrackRow| mixer::sounding_color(color32(row.color), row.audible);
+        let colors: Vec<Color32> = rows.iter().map(color).collect();
+        carry.draw_rows(ui, &painter, rect, grid, view, &colors);
+    }
 }
 
 /// What the right-click menu of the bars acts on.
 #[derive(Clone, Copy)]
-pub(super) struct BarMenu<'a> {
-    pub(super) document: &'a crate::document::Document,
-    pub(super) keymap: &'a gscore_edit::Keymap,
+pub(in crate::app) struct BarMenu<'a> {
+    pub(in crate::app) document: &'a crate::document::Document,
+    pub(in crate::app) keymap: &'a gscore_edit::Keymap,
     /// The tracks the score shows.
-    pub(super) shown: &'a [usize],
+    pub(in crate::app) shown: &'a [usize],
 }
 
 impl BarMenu<'_> {
+    /// The menu of the bar or section right-clicked in the ruler, for every track. A section
+    /// is selected first, and the cursor goes to a bar, unless it is a selected one.
+    fn show_on_ruler(
+        self,
+        response: &Response,
+        band: Rect,
+        left: f32,
+        grid: &GridData,
+        view: GridView,
+        actions: &mut Vec<GridAction>,
+    ) {
+        if response.secondary_clicked()
+            && let Some(pointer) = response.interact_pointer_pos()
+            && let Some(measure) = measure_at(
+                pointer.x - left,
+                MEASURE_WIDTH * view.zoom,
+                view.measure_count,
+            )
+            && !view
+                .selection
+                .is_some_and(|selection| selection.contains(measure))
+        {
+            let track = view.cursor_track;
+            let section =
+                section_span(grid, view.measure_count, measure).filter(|_| pointer.y >= band.top());
+            if let Some((start, end)) = section {
+                let bars = MeasureSelection::new(start).to(end);
+                actions.push(GridAction::Select(bars));
+                let measure = start;
+                actions.push(GridAction::MoveCursor { track, measure });
+            } else {
+                if view.selection.is_some() {
+                    actions.push(GridAction::ClearSelection);
+                }
+                actions.push(GridAction::MoveCursor { track, measure });
+            }
+        }
+        response.context_menu(|ui| {
+            let one = view.selection.is_none();
+            let bar = one.then(|| MeasureSelection::new(view.cursor_measure));
+            let choices = self.entries(ui, bar, false);
+            if !choices.is_empty() {
+                actions.push(GridAction::Menu(choices));
+            }
+        });
+    }
+
+    /// The entries about bars (`bar`: the one meant when none is selected), and with `track`
+    /// those about the track; returns what was chosen.
+    pub(in crate::app) fn entries(
+        self,
+        ui: &mut egui::Ui,
+        bar: Option<MeasureSelection>,
+        track: bool,
+    ) -> Vec<page_menu::MenuChoice> {
+        let mut choices = Vec::new();
+        page_menu::with_target(self.document, self.shown, |target| {
+            page_menu::grid_menu(ui, target, bar, track, self.keymap, &mut choices);
+        });
+        choices
+    }
+
     /// The menu of the bar right-clicked. The cursor goes there first, unless the bar is one
     /// of the selected ones. The master's row has only its automation, as on its name, and
     /// the audio and video rows only what opens and closes all lanes.
@@ -726,10 +754,7 @@ impl BarMenu<'_> {
             response.context_menu(|ui| {
                 let one = view.selection.is_none();
                 let bar = one.then(|| MeasureSelection::on(row, view.cursor_measure));
-                let mut choices = Vec::new();
-                page_menu::with_target(self.document, self.shown, |target| {
-                    page_menu::grid_menu(ui, target, bar, self.keymap, &mut choices);
-                });
+                let choices = self.entries(ui, bar, true);
                 if !choices.is_empty() {
                     actions.push(GridAction::Menu(choices));
                 }
@@ -746,45 +771,6 @@ impl BarMenu<'_> {
         } else if row < view.master_row {
             super::lane::media_menu(response, view, actions);
         }
-    }
-}
-
-/// The selected bars being dragged in the grid: the selection's first bar and length, the
-/// bar it was grabbed at, and where its first bar would go now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct BarsDrag {
-    start: usize,
-    count: usize,
-    grab: usize,
-    to: usize,
-}
-
-impl BarsDrag {
-    fn id(ui: &egui::Ui) -> egui::Id {
-        ui.make_persistent_id("bars_drag")
-    }
-
-    /// The drag in progress, if any.
-    fn get(ui: &egui::Ui) -> Option<BarsDrag> {
-        ui.ctx()
-            .data(|data| data.get_temp::<(usize, usize, usize, usize)>(Self::id(ui)))
-            .map(|(start, count, grab, to)| BarsDrag {
-                start,
-                count,
-                grab,
-                to,
-            })
-    }
-
-    fn store(self, ui: &egui::Ui) {
-        ui.ctx().data_mut(|data| {
-            data.insert_temp(Self::id(ui), (self.start, self.count, self.grab, self.to));
-        });
-    }
-
-    fn clear(ui: &egui::Ui) {
-        ui.ctx()
-            .data_mut(|data| data.remove_temp::<(usize, usize, usize, usize)>(Self::id(ui)));
     }
 }
 
@@ -818,15 +804,19 @@ fn drag_selected_bars(
         && let Some(grab) = at_x(origin.x)
     {
         let start = selection.start();
-        BarsDrag {
+        Carry {
             start,
             count: selection.end().saturating_sub(start).saturating_add(1),
-            grab,
-            to: start,
+            grip: origin.x - rect.left() - start as f32 * MEASURE_WIDTH * view.zoom,
+            drop: Drop::Move { grab, to: start },
         }
-        .store(ui);
+        .store(ui.ctx());
     }
-    let Some(mut drag) = BarsDrag::get(ui) else {
+    let moved = Carry::get(ui.ctx()).and_then(|carry| match carry.drop {
+        Drop::Move { grab, to } => Some((carry, grab, to)),
+        Drop::Swap(_) => None,
+    });
+    let Some((mut carry, grab, to)) = moved else {
         if !response.dragged() && response.hover_pos().is_some_and(on_selection) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
             response
@@ -837,35 +827,28 @@ fn drag_selected_bars(
     };
     if response.dragged() {
         if let Some(measure) = at {
-            let last_start = view.measure_count.saturating_sub(drag.count);
-            let shifted = drag
-                .start
-                .saturating_add(measure)
-                .saturating_sub(drag.grab)
-                .min(last_start);
+            let last_start = view.measure_count.saturating_sub(carry.count);
             // Left of where it was grabbed: as far as the song's first bar.
-            drag.to = if measure < drag.grab {
-                drag.start.saturating_sub(drag.grab.saturating_sub(measure))
+            let to = if measure < grab {
+                carry.start.saturating_sub(grab.saturating_sub(measure))
             } else {
-                shifted
+                let right = measure.saturating_sub(grab);
+                carry.start.saturating_add(right).min(last_start)
             };
-            drag.store(ui);
+            carry.drop = Drop::Move { grab, to };
+            carry.store(ui.ctx());
         }
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        return true;
     }
-    if response.drag_stopped() {
-        if drag.to != drag.start {
-            actions.push(GridAction::MoveBars {
-                from: drag.start,
-                count: drag.count,
-                to: drag.to,
-            });
-        }
-        BarsDrag::clear(ui);
-    } else if !response.dragged() && !ui.input(|input| input.pointer.any_down()) {
-        // The drag ended without the grid seeing it: forget it.
-        BarsDrag::clear(ui);
+    if carry::let_go(response) && to != carry.start {
+        actions.push(GridAction::MoveBars {
+            from: carry.start,
+            count: carry.count,
+            to,
+        });
     }
+    Carry::clear(ui.ctx());
     true
 }
 
