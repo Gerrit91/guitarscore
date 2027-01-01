@@ -278,13 +278,13 @@ pub enum ActionId {
     ToggleCrescendo,
     /// Palette: Decrescendo.
     ToggleDecrescendo,
-    /// Palette: 8va (an octave higher).
+    /// Palette: 8va (sounds an octave higher than written).
     ToggleOttava,
-    /// Palette: 8vb (an octave lower).
+    /// Palette: 8vb (sounds an octave lower than written).
     ToggleOttavaBassa,
-    /// Palette: 15ma (two octaves higher).
+    /// Palette: 15ma (sounds two octaves higher than written).
     ToggleQuindicesima,
-    /// Palette: 15mb (two octaves lower).
+    /// Palette: 15mb (sounds two octaves lower than written).
     ToggleQuindicesimaBassa,
     /// Palette: Whammy bar.
     ToggleWhammy,
@@ -994,21 +994,25 @@ pub const ACTIONS: &[ActionInfo] = &[
         "toggle_decrescendo",
         "Decrescendo",
     ),
-    info(ActionId::ToggleOttava, "toggle_8va", "8va (an octave up)"),
+    info(
+        ActionId::ToggleOttava,
+        "toggle_8va",
+        "8va: written an octave lower",
+    ),
     info(
         ActionId::ToggleOttavaBassa,
         "toggle_8vb",
-        "8vb (an octave down)",
+        "8vb: written an octave higher",
     ),
     info(
         ActionId::ToggleQuindicesima,
         "toggle_15ma",
-        "15ma (two octaves up)",
+        "15ma: written two octaves lower",
     ),
     info(
         ActionId::ToggleQuindicesimaBassa,
         "toggle_15mb",
-        "15mb (two octaves down)",
+        "15mb: written two octaves higher",
     ),
     info(ActionId::ToggleWhammy, "toggle_whammy", "Whammy bar"),
     info(

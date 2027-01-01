@@ -21,8 +21,8 @@ pub(crate) use beat::{
 };
 
 pub(crate) use lines::{
-    ANNOTATION_LANE, ANNOTATION_LINE_RISE, ANNOTATION_ROW_GAP, WHAMMY_REACH, draw_dashes,
-    draw_golpe_below, draw_hammer_run, draw_legato_run, draw_link, draw_pick_slide,
+    ANNOTATION_LANE, ANNOTATION_LINE_RISE, ANNOTATION_ROW_GAP, ANNOTATION_THICKNESS, WHAMMY_REACH,
+    draw_dashes, draw_golpe_below, draw_hammer_run, draw_legato_run, draw_link, draw_pick_slide,
     draw_slide_fragment, draw_tie, draw_tie_fragment, draw_under_line, draw_under_staff_run,
     draw_whammy, under_staff_baseline,
 };
@@ -39,6 +39,12 @@ use gscore_model::{
     AccentKind, Bend, Fade, Harmonic, HarmonicKind, SlapKind, SlideKind, StrokeDirection,
     TremoloSpeed, Trill, Vibrato, WhammyShape,
 };
+
+/// The size of a bend's or the whammy bar's amount ("full"): what the player must read while
+/// playing is larger than a measure number.
+pub(crate) const AMOUNT_SIZE: f32 = 1.15;
+/// The size of the letters over slurs: H, P and "sl.".
+pub(crate) const LETTER_SIZE: f32 = 1.1;
 
 /// Thickness of slurs, slides and arrows.
 const LINE_THICKNESS: f32 = 0.15;

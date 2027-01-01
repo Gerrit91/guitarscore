@@ -13856,3 +13856,17 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
 - After each click or key the check waits until the page drew some frames, not only a fixed time,
   and a click takes no time on the page's clock: pressed longer than 0.8 s, it is not a click.
 - A failure of the tuner check leaves a picture (`smoke-tuner-failed.png`).
+
+## 2027-01-01 — Octave signs, clefs that hold, fermata window
+
+- Octave signs (8va, 8vb, 15ma, 15mb) are one line with a hook over all their beats, over the
+  barlines of a system too, and the standard notation is written lower or higher under them, as
+  in Guitar Pro. Tablature and sound stay. A measure number stands over the line. Entering notes there follows the written place.
+- A clef holds until the next clef change; with several bars selected it changes exactly those.
+  It changed a single bar before. The clef window shows each clef on a small staff.
+- The fermata window opens with the beat's fermata chosen, or a medium one, and has the Remove
+  button of the trill and tremolo windows.
+- Signs in the choice rows of these windows are centered by what is drawn and fit their boxes.
+- Signs the player must read while playing are larger: beat texts and "Free time" 1.3, P.M. and
+  let ring 1.2, sound names 1.2, bend and whammy amounts, PH and P.S. 1.15, H, P and sl. 1.1.
+  Marks are kept apart by the font's own text widths, no longer by an estimate.

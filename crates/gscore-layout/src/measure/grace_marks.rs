@@ -41,7 +41,7 @@ pub(super) fn draw_hammer(
         ops.push(DrawOp::Text {
             text: letter.to_owned(),
             at: Point::new(center, y),
-            size: 1.0,
+            size: crate::ornaments::LETTER_SIZE,
             font: TextFont::Regular,
             anchor: TextAnchor::Middle,
             color: ColorToken::Notation,

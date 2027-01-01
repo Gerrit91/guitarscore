@@ -231,9 +231,9 @@ pub(crate) fn ink_boxes(layout: &Layout, fonts: &Fonts) -> Vec<InkBox> {
                 size,
                 anchor,
                 color,
-                ..
+                font,
             } if *color != ColorToken::Paper && !text.trim().is_empty() => {
-                let width = fonts.text.width(text, *size);
+                let width = gscore_layout::text_width(text, *size, *font);
                 let left = match anchor {
                     TextAnchor::Start => at.x,
                     TextAnchor::Middle => at.x - width / 2.0,

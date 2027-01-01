@@ -4,7 +4,7 @@
 use egui::{Align2, Color32, FontFamily, FontId, Painter, Rect, Response, Sense, Stroke, vec2};
 
 use super::style;
-use super::tile_faces::music_glyph;
+use super::tile_faces::{music, music_glyph};
 use crate::fonts::BOLD;
 use gscore_model::Feel;
 
@@ -79,6 +79,27 @@ pub(super) fn choice_with_sign(
         tokens.text_weak,
     );
     response
+}
+
+/// Paints a music sign in the middle of `rect` by what of it is drawn, whatever its font's
+/// baseline, and smaller than `size` where it would not fit.
+pub(super) fn sign_in(painter: &Painter, rect: Rect, text: &str, size: f32, ink: Color32) {
+    /// The free space kept around it.
+    const MARGIN: f32 = 4.0;
+    let laid = |size: f32| painter.layout_no_wrap(text.to_owned(), music(size), ink);
+    let room = rect.shrink(MARGIN).size();
+    let mut galley = laid(size);
+    let drawn = galley.mesh_bounds.size();
+    let fits = (room.x / drawn.x.max(1.0)).min(room.y / drawn.y.max(1.0));
+    if fits < 1.0 {
+        galley = laid(size * fits);
+    }
+    let middle = if galley.mesh_bounds.is_positive() {
+        galley.mesh_bounds.center().to_vec2()
+    } else {
+        galley.size() / 2.0
+    };
+    painter.galley(rect.center() - middle, galley, ink);
 }
 
 /// Paints a glyph string centered in `rect` with its baseline `baseline` below the center.

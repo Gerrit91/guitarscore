@@ -9,7 +9,7 @@ use super::direction_picker;
 use super::edit_staff::{Dialog, StaffState, Target};
 use super::icons;
 use super::staff_pickers;
-use super::staff_widgets::{choice, choice_with_sign, feel_detail, glyph_in, paint_feel};
+use super::staff_widgets::{choice, choice_with_sign, feel_detail, glyph_in, paint_feel, sign_in};
 
 /// The window title of a dialog.
 pub(super) fn title(dialog: Dialog) -> &'static str {
@@ -48,12 +48,26 @@ pub(super) fn hint(ui: &mut egui::Ui, text: &str) {
 }
 
 /// Paints music-font glyphs into a choice row's sign box.
-fn glyphs(
-    text: &'static str,
-    size: f32,
-    baseline: f32,
+fn glyphs(text: &'static str, size: f32) -> impl FnOnce(&egui::Painter, egui::Rect, egui::Color32) {
+    move |painter, rect, ink| sign_in(painter, rect, text, size, ink)
+}
+
+/// Paints a clef on a small staff into a choice row's sign box, on `line` from the lowest.
+fn on_staff(
+    clef: &'static str,
+    line: u8,
 ) -> impl FnOnce(&egui::Painter, egui::Rect, egui::Color32) {
-    move |painter, rect, ink| glyph_in(painter, rect, text, size, baseline, ink)
+    /// The distance of the lines: a treble clef is seven of them high.
+    const SPACE: f32 = 5.0;
+    move |painter, rect, ink| {
+        let y = |line: u8| (2.0 - f32::from(line)) * SPACE;
+        let lines = rect.x_range().shrink(14.0);
+        for own in 0..5 {
+            let stroke = egui::Stroke::new(1.0, ink.gamma_multiply(0.35));
+            painter.hline(lines, rect.center().y + y(own), stroke);
+        }
+        glyph_in(painter, rect, clef, 4.0 * SPACE, y(line), ink);
+    }
 }
 
 /// The dialog's fields.
@@ -65,29 +79,34 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
         Dialog::Time => staff_pickers::time(ui, state),
         Dialog::Key => staff_pickers::key(ui, state),
         Dialog::Clef => {
-            for (clef, sign) in [
-                (gscore_model::Clef::Treble, "\u{E050}"),
-                (gscore_model::Clef::Bass, "\u{E062}"),
-                (gscore_model::Clef::Alto, "\u{E05C}"),
-                (gscore_model::Clef::Tenor, "\u{E05C}"),
+            // Each sign with the staff line it stands on, from the lowest.
+            for (clef, sign, line) in [
+                (gscore_model::Clef::Treble, "\u{E050}", 1),
+                (gscore_model::Clef::Bass, "\u{E062}", 3),
+                (gscore_model::Clef::Alto, "\u{E05C}", 2),
+                (gscore_model::Clef::Tenor, "\u{E05C}", 3),
             ] {
                 if choice(
                     ui,
                     state.clef == clef,
                     clef.label(),
                     clef_detail(clef),
-                    glyphs(sign, 34.0, 9.0),
+                    on_staff(sign, line),
                 )
                 .clicked()
                 {
                     state.clef = clef;
                 }
             }
-            hint(
-                ui,
-                "The clef holds from this bar until the next clef change. Guitar Pro stores \
-                 it per bar and track.",
-            );
+            let holds = match target.last {
+                Some(last) => format!(
+                    "Changes the selected bars {} to {} of this track.",
+                    target.measure.get().saturating_add(1),
+                    last.get().saturating_add(1)
+                ),
+                None => "The clef holds from this bar until the next clef change.".to_owned(),
+            };
+            hint(ui, &holds);
         }
         Dialog::Section => staff_pickers::section(ui, state),
         Dialog::Directions => direction_picker::show(ui, state),
@@ -106,7 +125,7 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
                     state.repeat_start == on,
                     name,
                     detail,
-                    glyphs(sign, 30.0, 15.0),
+                    glyphs(sign, 30.0),
                 )
                 .clicked()
                 {
@@ -124,15 +143,7 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
                     "\u{E041}",
                 ),
             ] {
-                if choice(
-                    ui,
-                    state.repeat_end == on,
-                    name,
-                    detail,
-                    glyphs(sign, 30.0, 15.0),
-                )
-                .clicked()
-                {
+                if choice(ui, state.repeat_end == on, name, detail, glyphs(sign, 30.0)).clicked() {
                     state.repeat_end = on;
                 }
             }
@@ -189,17 +200,6 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
             );
         }
         Dialog::Fermata => {
-            if choice(
-                ui,
-                state.fermata.is_none(),
-                "No fermata",
-                "The bar is played in time.",
-                |_, _, _| {},
-            )
-            .clicked()
-            {
-                state.fermata = None;
-            }
             for fermata in Fermata::ALL {
                 let (sign, detail) = fermata_sign(fermata);
                 if choice(
@@ -207,7 +207,7 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
                     state.fermata == Some(fermata),
                     fermata.label(),
                     detail,
-                    glyphs(sign, 36.0, 6.0),
+                    glyphs(sign, 36.0),
                 )
                 .clicked()
                 {
@@ -216,7 +216,7 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
             }
             hint(
                 ui,
-                "Shown over the bar's first note; playback does not hold it yet.",
+                "It stands over the cursor's beat, and playback holds there.",
             );
         }
     }

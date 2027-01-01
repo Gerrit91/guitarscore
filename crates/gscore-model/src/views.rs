@@ -174,6 +174,22 @@ impl<'a> TrackView<'a> {
         self.key_shift().saturating_add(octaves.saturating_mul(12))
     }
 
+    /// The clef the staff shows in a bar: the bar's own or, where the file names none, the one
+    /// the strings usually have. `None` for a drum kit.
+    pub fn shown_clef(&self, measure: MeasureIndex) -> Option<crate::Clef> {
+        crate::compare::shown_clef(self, &self.measure(measure)?)
+    }
+
+    /// [`Self::staff_shift`] of a beat under `octave`: 0 for a guitar's notes under an 8va,
+    /// 24 under an 8vb.
+    pub fn staff_shift_under(&self, octave: Option<crate::effects::OctaveSign>) -> i32 {
+        if self.is_percussion() {
+            return 0;
+        }
+        let sign = octave.map_or(0, crate::effects::OctaveSign::semitones);
+        self.staff_shift().saturating_sub(sign)
+    }
+
     /// The key signature on the staff in a bar where the song has `key` (sharps, flats below
     /// 0).
     pub fn shown_key(&self, key: i8) -> i8 {
@@ -639,7 +655,8 @@ impl<'a> BeatView<'a> {
         self.inner
     }
 
-    /// The octave sign on this beat, if any.
+    /// The octave sign on this beat, if any. A grace note is written under that of the beat it
+    /// leads to, too: see [`crate::Song::octave_at`].
     pub fn octave(&self) -> Option<crate::effects::OctaveSign> {
         crate::effects::OctaveSign::from_gp(&self.inner.octave)
     }

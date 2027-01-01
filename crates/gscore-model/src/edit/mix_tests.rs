@@ -5,6 +5,7 @@ use crate::playback::{MASTER_UNITY, MasterMix, TrackSound, midi_to_unit, unit_to
 use crate::position::{MeasureIndex, TrackIndex};
 use crate::style::TrackStaves;
 use crate::test_support::one_measure;
+use crate::{Clef, testing};
 use crate::{Song, differences, settings_differences};
 
 fn song() -> Song {
@@ -150,7 +151,7 @@ fn a_clef_change_is_set_and_undone() {
         "a synthetic song stores no clef"
     );
     let change = song
-        .set_clef(track, MeasureIndex::new(0), Clef::Bass)
+        .set_clef(track, MeasureIndex::new(0), None, Clef::Bass)
         .unwrap();
     assert_eq!(
         song.track(track)
@@ -199,4 +200,36 @@ fn a_bar_repetition_mark_is_set_and_undone() {
         None
     );
     assert!(differences(&before, &song).is_empty());
+}
+
+/// The clefs the bars of the first track are drawn in.
+fn clefs(song: &Song) -> Vec<Clef> {
+    let track = song.track(TrackIndex::new(0)).unwrap();
+    (0..song.measure_count())
+        .map(|bar| track.shown_clef(MeasureIndex::new(bar)).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_clef_holds_until_the_next_one_or_in_the_bars_named() {
+    use Clef::{Alto, Bass, Treble};
+    let mut song = testing::song(&[testing::GUITAR_6], 6).unwrap();
+    let track = TrackIndex::new(0);
+    let untouched = song.clone();
+    let bar = MeasureIndex::new;
+    // From the first bar on, as a tempo.
+    let first = song.set_clef(track, bar(0), None, Bass).unwrap();
+    assert_eq!(clefs(&song), [Bass; 6]);
+    // A change further on, which the next one before it stops at.
+    let second = song.set_clef(track, bar(4), None, Alto).unwrap();
+    assert_eq!(clefs(&song), [Bass, Bass, Bass, Bass, Alto, Alto]);
+    let third = song.set_clef(track, bar(2), None, Treble).unwrap();
+    assert_eq!(clefs(&song), [Bass, Bass, Treble, Treble, Alto, Alto]);
+    // Exactly the bars named, over every change among them.
+    let fourth = song.set_clef(track, bar(1), Some(bar(4)), Bass).unwrap();
+    assert_eq!(clefs(&song), [Bass, Bass, Bass, Bass, Bass, Alto]);
+    for change in [fourth, third, second, first] {
+        song.revert(&change).unwrap();
+    }
+    assert!(differences(&untouched, &song).is_empty());
 }

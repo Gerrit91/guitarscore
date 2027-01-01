@@ -748,6 +748,10 @@ pub(crate) fn layout_with(
     if let Some(part) = parts.first() {
         crate::measure::settle_links(&mut ops, links, &part.ctx);
     }
+    crate::measure::level_octaves(&mut ops);
+    if let Some(part) = parts.first() {
+        crate::measure::numbers_over_octaves(&mut ops, &part.ctx);
+    }
 
     let width = if options.single_line {
         rightmost + options.margin_right

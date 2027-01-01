@@ -151,8 +151,9 @@ pub enum Vibrato {
     Wide,
 }
 
-/// An octave sign over or under a beat: play (and write) it an octave or two higher or
-/// lower.
+/// An octave sign over or under a beat: it sounds an octave or two higher or lower than the
+/// staff shows it. As in Guitar Pro, the sign moves the notes on the standard notation; the
+/// tablature and the sound stay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OctaveSign {
     /// "8va": one octave higher.
@@ -210,6 +211,16 @@ impl OctaveSign {
             OctaveSign::OttavaBassa => "8vb",
             OctaveSign::Quindicesima => "15ma",
             OctaveSign::QuindicesimaBassa => "15mb",
+        }
+    }
+
+    /// How far the notes under the sign sound above the written ones, in semitones.
+    pub fn semitones(self) -> i32 {
+        match self {
+            OctaveSign::Ottava => 12,
+            OctaveSign::OttavaBassa => -12,
+            OctaveSign::Quindicesima => 24,
+            OctaveSign::QuindicesimaBassa => -24,
         }
     }
 

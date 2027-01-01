@@ -44,12 +44,13 @@ fn lines(editor: &TabEditor, at: Cursor) -> Vec<i32> {
     let song = editor.song();
     let staff = song.staff(at.track, at.staff).unwrap();
     let key = song.key_signature(at.measure).map_or(0, |own| own.key);
+    let octave = song.octave_at(at.position());
     let mut lines: Vec<i32> = song
         .beat(at.position())
         .into_iter()
         .flat_map(|beat| beat.notes())
         .filter(|note| note.kind() != NoteKind::Rest)
-        .map(|note| staff.written_step(&note, key).unwrap())
+        .map(|note| staff.written_step(&note, key, octave).unwrap())
         .collect();
     lines.sort_unstable();
     lines
@@ -374,4 +375,30 @@ fn a_command_moves_one_note_and_says_why_it_cannot() {
         "move_note track=1 measure=1 beat=1 string=6 semitones=3",
     );
     assert_eq!(places(&editor, beat(0)), [(6, 3)]);
+}
+
+#[test]
+fn under_an_octave_sign_the_lines_stand_for_other_notes() {
+    for (sign, lower) in [("8va", 7), ("8vb", -7), ("15ma", 14), ("15mb", -14)] {
+        let mut editor = guitar();
+        run(
+            &mut editor,
+            "set_fret track=1 measure=1 beat=1 string=1 fret=5",
+        );
+        let before = lines(&editor, beat(0));
+        let fret = places(&editor, beat(0));
+        run(
+            &mut editor,
+            &format!("set_beat_effect track=1 measure=1 beat=1 effect=octave value={sign}"),
+        );
+        // The same string and fret, written lower under an 8va.
+        assert_eq!(places(&editor, beat(0)), fret, "{sign}");
+        assert_eq!(lines(&editor, beat(0)), [before[0] - lower], "{sign}");
+        // A note entered there is written where the cursor was.
+        let line = before[0] - lower - 2;
+        editor.set_cursor_on_staff(beat(0), line);
+        let _ = plain(&mut editor, ActionId::EnterNote);
+        assert_eq!(lines(&editor, beat(0)), [line, line + 2], "{sign}");
+        assert_eq!(step(&editor), line, "{sign}");
+    }
 }

@@ -8,9 +8,9 @@ use gscore_model::{
 
 use super::super::harmonic_editor::{buttons, keys};
 use super::super::shape_editor::Outcome;
-use super::super::staff_widgets::{choice, stepper};
+use super::super::staff_widgets::{choice, sign_in, stepper};
 use super::super::style;
-use super::super::tile_faces::{self, Face, music_glyph};
+use super::super::tile_faces::{self, Face};
 use super::super::tiles;
 
 /// Width of a dialog's content.
@@ -123,7 +123,7 @@ impl TrillEditor {
     fn sign(&self, ui: &mut egui::Ui) {
         let tokens = style::tokens(ui);
         let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, 46.0), egui::Sense::hover());
-        music_glyph(ui.painter(), rect.center(), "\u{E566}", 40.0, tokens.text);
+        sign_in(ui.painter(), rect, "\u{E566}", 40.0, tokens.text);
     }
 
     /// The default (two frets above) or a chosen fret.
@@ -135,7 +135,7 @@ impl TrillEditor {
             "Two frets above",
             "The usual trill: a whole step up from the note.",
             |painter, rect, ink| {
-                music_glyph(painter, rect.center(), "\u{E566}", 26.0, ink);
+                sign_in(painter, rect, "\u{E566}", 26.0, ink);
             },
         )
         .clicked()
@@ -166,7 +166,7 @@ impl TrillEditor {
                 self.speed == speed,
                 detail,
                 "How fast the note alternates with the trilled fret.",
-                |painter, rect, ink| music_glyph(painter, rect.center(), sign, 24.0, ink),
+                |painter, rect, ink| sign_in(painter, rect, sign, 24.0, ink),
             )
             .clicked()
             {
@@ -370,9 +370,7 @@ impl TremoloEditor {
                                 self.speed == speed,
                                 detail,
                                 "How fast the note is repeated.",
-                                |painter, rect, ink| {
-                                    music_glyph(painter, rect.center(), sign, 26.0, ink)
-                                },
+                                |painter, rect, ink| sign_in(painter, rect, sign, 26.0, ink),
                             )
                             .clicked()
                             {
@@ -398,7 +396,7 @@ impl TremoloEditor {
             TremoloSpeed::Sixteenth => "\u{E221}",
             TremoloSpeed::ThirtySecond => "\u{E222}",
         };
-        music_glyph(ui.painter(), rect.center(), sign, 40.0, tokens.text);
+        sign_in(ui.painter(), rect, sign, 40.0, tokens.text);
     }
 }
 

@@ -125,6 +125,17 @@ impl<'a> Notation<'a> {
     }
 }
 
+impl Notation<'_> {
+    /// The settings for a beat under `octave`, whose notes are written that much lower or
+    /// higher.
+    pub(crate) fn under(self, octave: Option<gscore_model::OctaveSign>) -> Self {
+        Notation {
+            shift: self.track.staff_shift_under(octave),
+            ..self
+        }
+    }
+}
+
 /// What the notation staff shows in one column.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum NotationItem {
@@ -697,6 +708,7 @@ fn beat_item(
     notation: &Notation<'_>,
     key: i8,
 ) -> Result<Option<NotationItem>, LayoutError> {
+    let notation = &notation.under(beat.octave());
     // A dead slapped beat writes a large cross across the staff instead of a rest or its
     // notes, whether the file calls the empty beat a rest or a normal beat.
     if beat.is_dead_slapped() {

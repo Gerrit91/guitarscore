@@ -33,7 +33,7 @@ pub(crate) const VIBRATO_OVER_BEND: f32 = 1.4;
 /// How far above its lane line a vibrato, a trill or a whammy line reaches (its top).
 pub(crate) const LANE_REACH: f32 = WIGGLE_CENTER + 0.5;
 /// How far above the tab an up-bend's arrow and label reach.
-pub(crate) const BEND_REACH: f32 = 2.2 + 0.5 + 0.75;
+pub(crate) const BEND_REACH: f32 = 2.2 + 0.5 + 0.85;
 /// How far above its lane line a vibrato over a bend reaches (its top).
 pub(crate) const BENT_VIBRATO_REACH: f32 = WIGGLE_CENTER + VIBRATO_OVER_BEND + 0.45;
 /// Gap between a bend's arrow and the next note: room for half a two-digit fret and the
@@ -275,7 +275,7 @@ impl Fret {
                     ops.push(DrawOp::Text {
                         text: bend_label(reach),
                         at: Point::new(start_x, tip.y - 0.5),
-                        size: 0.9,
+                        size: super::AMOUNT_SIZE,
                         font: TextFont::Regular,
                         anchor: TextAnchor::Start,
                         color: ColorToken::Annotation,
@@ -364,7 +364,7 @@ impl Fret {
             ops.push(DrawOp::Text {
                 text: bend_label(release.value),
                 at: Point::new(end.x - 0.35, end.y + 0.15),
-                size: 0.9,
+                size: super::AMOUNT_SIZE,
                 font: TextFont::Regular,
                 anchor: TextAnchor::End,
                 color: ColorToken::Annotation,
@@ -512,8 +512,8 @@ pub(crate) fn ornament_sign(ornament: Ornament) -> (Glyph, f32) {
     }
 }
 
-const PINCH_SIZE: f32 = 1.0;
-const PICK_SLIDE_SIZE: f32 = 0.9;
+const PINCH_SIZE: f32 = 1.15;
+const PICK_SLIDE_SIZE: f32 = 1.15;
 
 /// The lane marks of a column's notes, lowest first, each once. `articulations`: whether
 /// accents and staccato go in the lane (without a notation staff, which otherwise writes
@@ -696,7 +696,7 @@ fn draw_bend_label(quarter_tones: i16, tip: Point, ops: &mut Vec<DrawOp>) {
     ops.push(DrawOp::Text {
         text: bend_label(quarter_tones),
         at: Point::new(tip.x, tip.y - 0.5),
-        size: 0.9,
+        size: super::AMOUNT_SIZE,
         font: TextFont::Regular,
         anchor: TextAnchor::Middle,
         color: ColorToken::Annotation,

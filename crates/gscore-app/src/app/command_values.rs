@@ -982,6 +982,20 @@ fn edits_at_places(
     for cursor in cursors {
         commands.extend(parse_line_at(&line, cursor, place.selection)?);
     }
+    // A clef goes to all the selected bars, as in its window.
+    let (first, end) = place.bars();
+    if !placed && first != end {
+        for command in &mut commands {
+            if let Command::SetClef {
+                measure,
+                last: last @ None,
+                ..
+            } = command
+            {
+                (*measure, *last) = (first, Some(end));
+            }
+        }
+    }
     Ok(commands)
 }
 
@@ -2356,6 +2370,22 @@ mod tests {
             let _ = command.apply(&mut song).unwrap();
         }
         (label, song)
+    }
+
+    #[test]
+    fn a_clef_goes_to_every_selected_bar() {
+        use gscore_model::Clef::{Bass, Treble};
+        let clefs = |song: &Song| {
+            let track = song.track(TrackIndex::new(0)).unwrap();
+            (0..3)
+                .map(|bar| track.shown_clef(MeasureIndex::new(bar)).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let (_, song) = run("set_clef clef=bass", first_bars(2));
+        assert_eq!(clefs(&song), [Bass, Bass, Treble]);
+        // Without a selection it holds.
+        let (_, song) = run("set_clef clef=bass", None);
+        assert_eq!(clefs(&song), [Bass; 3]);
     }
 
     fn problem(line: &str) -> String {

@@ -169,7 +169,7 @@ pub(crate) enum BeamFace {
 }
 
 /// The music font at `size`.
-fn music(size: f32) -> FontId {
+pub(super) fn music(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(MUSIC.into()))
 }
 

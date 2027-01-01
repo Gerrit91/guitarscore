@@ -1143,6 +1143,7 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             Ok(Command::SetClef {
                 track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
                 measure: MeasureIndex::new(required_position(args, "measure")?),
+                last: optional_position(args, "last")?.map(MeasureIndex::new),
                 clef,
             })
         }

@@ -722,6 +722,28 @@ const OCTAVE_ITEMS: &[FxItem] = &[
     ),
 ];
 
+/// What an octave sign is for.
+fn octave_tip(sign: OctaveSign) -> &'static str {
+    match sign {
+        OctaveSign::Ottava => {
+            "Makes very high notes easier to read: the staff shows them an octave lower, and the \
+             8va over them says to play an octave higher.\nSound and tablature stay the same."
+        }
+        OctaveSign::OttavaBassa => {
+            "Makes very low notes easier to read: the staff shows them an octave higher, and the \
+             8vb under them says to play an octave lower.\nSound and tablature stay the same."
+        }
+        OctaveSign::Quindicesima => {
+            "Like 8va, for even higher notes: the staff shows them two octaves lower than they \
+             are played.\nSound and tablature stay the same."
+        }
+        OctaveSign::QuindicesimaBassa => {
+            "Like 8vb, for even lower notes: the staff shows them two octaves higher than they \
+             are played.\nSound and tablature stay the same."
+        }
+    }
+}
+
 /// The octave sign tiles, at the end of Note input: 8va, 8vb, 15ma and 15mb.
 pub(super) fn octave_tiles(
     ui: &mut egui::Ui,
@@ -784,6 +806,10 @@ fn effect_tiles(
     for item in items {
         let label = item.action.label();
         let mut tip = format!("{label}{}", hint(item.action));
+        if let Fx::Octave(sign) = item.fx {
+            tip.push('\n');
+            tip.push_str(octave_tip(sign));
+        }
         if !enabled {
             tip.push_str("\nPut the cursor on a beat first.");
         }

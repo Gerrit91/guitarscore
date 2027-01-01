@@ -1831,6 +1831,11 @@ fn the_staff_dialogs_match_their_snapshots() {
         std::thread::sleep(Duration::from_millis(5));
     }
     harness.run();
+    harness.get_by_label("Clef").click();
+    harness.run();
+    harness.snapshot("staff_clef_dialog");
+    harness.get_by_label("Cancel").click();
+    harness.run();
     harness.get_by_label("Start repeat sign").click();
     harness.run();
     harness.snapshot("staff_repeats_dialog");
@@ -1857,6 +1862,24 @@ fn the_staff_dialogs_match_their_snapshots() {
     harness.get_by_label("One beat per minute slower");
     harness.get_by_label("One beat per minute faster");
     harness.snapshot("staff_tempo_dialog");
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    // The signs of every kind of window stand in the middle of their boxes.
+    harness.key_press(egui::Key::Num5);
+    harness.run();
+    for (tile, name) in [
+        ("Trill", "trill_dialog"),
+        ("Tremolo picking", "tremolo_dialog"),
+        ("Grace note", "grace_dialog"),
+    ] {
+        harness.get_by_label(tile).scroll_to_me();
+        harness.run();
+        harness.get_by_label(tile).click();
+        harness.run();
+        harness.snapshot(name);
+        harness.get_by_label("Cancel").click();
+        harness.run();
+    }
 }
 
 #[test]

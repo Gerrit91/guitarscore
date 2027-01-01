@@ -866,12 +866,14 @@ pub enum Command {
         /// The fermata, or `None` to clear it.
         fermata: Option<Fermata>,
     },
-    /// Set the clef of a measure's standard-notation staff in one track.
+    /// Set the clef of one track's standard-notation staff from a measure on.
     SetClef {
         /// The track.
         track: TrackIndex,
-        /// The measure.
+        /// The first measure.
         measure: MeasureIndex,
+        /// The last one; `None` for until the next clef change.
+        last: Option<MeasureIndex>,
         /// The clef.
         clef: Clef,
     },
@@ -1741,12 +1743,14 @@ impl Command {
             Command::SetClef {
                 track,
                 measure,
+                last,
                 clef,
             } => format!(
-                "{id} track={} measure={} clef={}",
+                "{id} track={} measure={} clef={}{}",
                 one(track.get()),
                 one(measure.get()),
-                clef.id()
+                clef.id(),
+                last.map_or_else(String::new, |last| format!(" last={}", one(last.get())))
             ),
             Command::SetPickup { pickup } => format!("{id} pickup={pickup}"),
             Command::SetFreeTime { measure, free_time } => {
@@ -3026,9 +3030,15 @@ impl Command {
             Command::SetClef {
                 track,
                 measure,
+                last,
                 clef: _,
+            } => {
+                let count = song.measure_count();
+                song.track(*track).is_some()
+                    && measure.get() < count
+                    && last.is_none_or(|last| last >= *measure && last.get() < count)
             }
-            | Command::SetSimileMark {
+            Command::SetSimileMark {
                 track,
                 measure,
                 mark: _,
@@ -3452,8 +3462,9 @@ impl Command {
             Command::SetClef {
                 track,
                 measure,
+                last,
                 clef,
-            } => song.set_clef(*track, *measure, *clef),
+            } => song.set_clef(*track, *measure, *last, *clef),
             Command::SetPickup { pickup } => song.set_pickup(*pickup),
             Command::SetFreeTime { measure, free_time } => song.set_free_time(*measure, *free_time),
             Command::SetSimileMark {

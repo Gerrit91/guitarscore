@@ -28,6 +28,8 @@ use crate::score_mark::{ScoreMark, ScoreMarkKind};
 use crate::staff::Staff;
 pub(crate) use text::TempoSign;
 
+/// The size of a text over a beat and of "Free time".
+const TEXT_SIZE: f32 = 1.3;
 /// Distance from the top staff line up to the baseline of the first row of marks.
 const FIRST_ROW: f32 = 2.6;
 /// Space between a tempo mark and the feel mark after it.
@@ -727,7 +729,7 @@ pub(crate) fn draw(
             continue;
         };
         let row = if rows.beat_text_second { row } else { 0 };
-        let (size, width) = ctx.fitted(text, 1.0);
+        let (size, width) = ctx.fitted(text, TEXT_SIZE);
         let column_x = x;
         let x = x.min(tempo_row.limit - width);
         let from = ops.len();
@@ -844,12 +846,12 @@ pub(crate) fn draw(
             ops.push(DrawOp::Text {
                 text: "Free time".to_owned(),
                 at: Point::new(x, tempo_y),
-                size: 1.0,
-                font: TextFont::Regular,
+                size: TEXT_SIZE,
+                font: TextFont::Bold,
                 anchor: TextAnchor::Start,
                 color: ColorToken::Annotation,
             });
-            5.2
+            crate::pdf::bold_text_width("Free time", TEXT_SIZE)
         });
         tag(ops, from, MarkKind::FreeTime, None, start, top);
     }
@@ -1200,7 +1202,7 @@ fn beat_text_rows(
                 [first, second] => usize::from(second < first),
             };
             if let Some(end) = ends.get_mut(row) {
-                *end = left + ctx.fonts.text.width(text, 1.0);
+                *end = left + ctx.fonts.text.width(text, TEXT_SIZE);
             }
             row
         })
