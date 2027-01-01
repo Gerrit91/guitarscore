@@ -174,7 +174,7 @@ pub(crate) fn segments_with_tips_enabled(
     items: &[(&str, &str, &str, bool)],
     chosen: usize,
 ) -> Option<usize> {
-    segments_with_tips_sized(ui, items, chosen, 12.0, 22.0, 36.0, false, None)
+    segments_with_tips_sized(ui, items, chosen, 12.0, 22.0, 36.0, false, None, None)
 }
 
 /// [`segments_with_tips_enabled`] with a little smaller text, for a row with a long name.
@@ -183,18 +183,30 @@ pub(crate) fn segments_with_tips_tight(
     items: &[(&str, &str, &str, bool)],
     chosen: usize,
 ) -> Option<usize> {
-    segments_with_tips_sized(ui, items, chosen, 10.5, 22.0, 34.0, false, None)
+    segments_with_tips_sized(ui, items, chosen, 10.5, 22.0, 34.0, false, None, None)
 }
 
 /// The voice buttons: [`segments_with_tips_enabled`] a little narrower, the chosen one in the
-/// colors `chosen_colors` (its fill and its text) instead of the accent.
+/// colors `chosen_colors` (its fill and its text) instead of the accent. A right click on one
+/// opens `menu`.
 pub(crate) fn voice_segments(
     ui: &mut egui::Ui,
     items: &[(&str, &str, &str, bool)],
     chosen: usize,
     chosen_colors: Option<(Color32, Color32)>,
+    menu: SegmentMenu<'_>,
 ) -> Option<usize> {
-    segments_with_tips_sized(ui, items, chosen, 12.0, 22.0, 22.0, false, chosen_colors)
+    segments_with_tips_sized(
+        ui,
+        items,
+        chosen,
+        12.0,
+        22.0,
+        22.0,
+        false,
+        chosen_colors,
+        Some(menu),
+    )
 }
 
 /// [`segments_with_tips_enabled`] in a smaller size, for a narrow column (the EQ bands'
@@ -204,7 +216,7 @@ pub(crate) fn segments_compact_with_tips(
     items: &[(&str, &str, &str, bool)],
     chosen: usize,
 ) -> Option<usize> {
-    segments_with_tips_sized(ui, items, chosen, 8.5, 18.0, 24.0, false, None)
+    segments_with_tips_sized(ui, items, chosen, 8.5, 18.0, 24.0, false, None, None)
 }
 
 /// [`segments_with_tips_enabled`] stacked downwards, for a choice that stood in a column
@@ -214,8 +226,11 @@ pub(crate) fn segments_with_tips_vertical(
     items: &[(&str, &str, &str, bool)],
     chosen: usize,
 ) -> Option<usize> {
-    segments_with_tips_sized(ui, items, chosen, 12.0, 22.0, 36.0, true, None)
+    segments_with_tips_sized(ui, items, chosen, 12.0, 22.0, 36.0, true, None, None)
 }
+
+/// Shows the right-click menu of a segment.
+type SegmentMenu<'a> = &'a mut dyn FnMut(&mut egui::Ui, usize);
 
 /// The segment row at `font_size` and `height`, each segment at least `min_width` wide;
 /// stacked downwards when `vertical`.
@@ -229,6 +244,7 @@ fn segments_with_tips_sized(
     min_width: f32,
     vertical: bool,
     chosen_colors: Option<(Color32, Color32)>,
+    mut menu: Option<SegmentMenu<'_>>,
 ) -> Option<usize> {
     let tokens = style::tokens(ui);
     let (chosen_fill, chosen_text) = chosen_colors.unwrap_or((tokens.accent, tokens.on_accent));
@@ -277,6 +293,9 @@ fn segments_with_tips_sized(
                     ink,
                 );
                 let response = response.on_hover_text(*tip);
+                if let Some(menu) = &mut menu {
+                    response.context_menu(|ui| menu(ui, index));
+                }
                 if *enabled && response.clicked() {
                     clicked = Some(index);
                 }

@@ -102,6 +102,9 @@ fn voice_edit(rng: &mut Rng, song: &Song) -> String {
     if rng.number(0, 2) == 0 {
         return format!("swap_voices {range} from_voice={one} to_voice={other}");
     }
+    if rng.number(0, 4) == 0 {
+        return format!("clear_voices {range}");
+    }
     let strings = rng.one(&[
         "",
         " strings=5,6",

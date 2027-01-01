@@ -1222,6 +1222,11 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let (from, to) = voices_arg(args, range)?;
             Ok(Command::SwapVoices { range, from, to })
         }
+        "clear_voices" => {
+            let range = range_arg(args)?;
+            let voice = optional_position(args, "clear_voice")?.map(VoiceIndex::new);
+            Ok(Command::ClearVoices { range, voice })
+        }
         "transpose_passage" => {
             let range = range_arg(args)?;
             let steps = args.take("steps");

@@ -83,6 +83,75 @@ pub(crate) fn swap(
     })
 }
 
+/// Merges `voice`, or every voice after the first, into the first one in the bars of `range`,
+/// on every staff that uses them.
+pub(crate) fn clear(
+    song: &mut Song,
+    range: Selection,
+    voice: Option<VoiceIndex>,
+) -> Result<Change, ModelError> {
+    let voices = cleared(voice);
+    let last = range.last_measure();
+    let staves = staves(song, range, VoiceIndex::new(0));
+    song.keep_sync_points(|song| {
+        let mut changes: Vec<Change> = Vec::new();
+        for at in staves {
+            if !is_used(song, at, last, &voices) {
+                continue;
+            }
+            match song.clear_voices(at, last, &voices) {
+                Ok(change) => changes.push(change),
+                Err(error) => {
+                    for change in changes.iter().rev() {
+                        let _ = song.revert(change);
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        if changes.is_empty() {
+            return Err(ModelError::Invalid(clear_problem(voice)));
+        }
+        Ok(Change::batch(changes))
+    })
+}
+
+/// The voices `Command::ClearVoices` empties: `voice`, or every one after the first.
+fn cleared(voice: Option<VoiceIndex>) -> Vec<VoiceIndex> {
+    match voice {
+        Some(voice) => vec![voice],
+        None => [1, 2, 3].map(VoiceIndex::new).to_vec(),
+    }
+}
+
+fn clear_problem(voice: Option<VoiceIndex>) -> String {
+    match voice {
+        Some(voice) if voice.get() == 0 => "the other voices are merged into voice 1".to_owned(),
+        Some(voice) => format!("{voice} is not used there"),
+        None => "only voice 1 is used there".to_owned(),
+    }
+}
+
+/// Whether one of `voices` after the first has beats, notes or rests, from `at` to `last`.
+fn is_used(
+    song: &Song,
+    at: BeatPosition,
+    last: gscore_model::MeasureIndex,
+    voices: &[VoiceIndex],
+) -> bool {
+    let end = last.get().saturating_add(1).min(song.measure_count());
+    (at.measure.get()..end).any(|measure| {
+        let bar = song.measure_at(BeatPosition {
+            measure: gscore_model::MeasureIndex::new(measure),
+            ..at
+        });
+        bar.is_some_and(|bar| {
+            let mut voices = voices.iter().filter(|voice| voice.get() > 0);
+            voices.any(|voice| bar.voice(*voice).is_some_and(|voice| !voice.is_empty()))
+        })
+    })
+}
+
 /// Why nothing would be swapped: the first staff's reason, when no staff has any notes.
 fn swap_problem(
     song: &Song,
@@ -201,6 +270,9 @@ impl TabEditor {
             }) => Some([anchor, focus].map(|spot| time(place(spot, voice)))),
             _ => None,
         };
+        // The cursor goes along with the notes of a voice that is merged into the first one.
+        let emptied = matches!(&command, Command::ClearVoices { voice, .. }
+            if cleared(*voice).contains(&cursor.voice));
         let outcome = self.execute(command, cursor, merge)?;
         let now = |(at, time): (BeatPosition, Duration)| beat_at(self.song(), at, time);
         if self.has_several_cursors() {
@@ -245,6 +317,9 @@ impl TabEditor {
         };
         self.set_cursor(cursor);
         self.set_selection(selection);
+        if emptied {
+            self.choose_voice(VoiceIndex::new(0));
+        }
         Ok(outcome)
     }
 }
@@ -297,10 +372,29 @@ impl Command {
         Command::SwapVoices { range, from, to }
     }
 
+    /// The edit that merges `voice`, or every voice after the first, into voice 1: in the
+    /// selected bars, else in the cursor's whole track.
+    pub fn voice_clear(
+        song: &Song,
+        cursor: Cursor,
+        selection: Option<Selection>,
+        voice: Option<VoiceIndex>,
+    ) -> Self {
+        let bars = selection.filter(|range| matches!(range, Selection::Measures { .. }));
+        let range = bars.unwrap_or(Selection::Measures {
+            anchor: gscore_model::MeasureIndex::new(0),
+            focus: gscore_model::MeasureIndex::new(song.measure_count().saturating_sub(1)),
+            track: Some(cursor.track),
+        });
+        Command::ClearVoices { range, voice }
+    }
+
     /// Whether it moves notes between voices, whose rests come and go with that.
     pub(crate) fn changes_voices(&self) -> bool {
         match self {
-            Command::MoveToVoice { .. } | Command::SwapVoices { .. } => true,
+            Command::MoveToVoice { .. }
+            | Command::SwapVoices { .. }
+            | Command::ClearVoices { .. } => true,
             Command::Batch { commands } => commands.iter().any(Command::changes_voices),
             _ => false,
         }
@@ -317,6 +411,14 @@ impl Command {
                 to,
             } => song.voice_move_problem(&notes(song, *range, filter, *from), *to),
             Command::SwapVoices { range, from, to } => swap_problem(song, *range, *from, *to),
+            Command::ClearVoices { range, voice } => {
+                let voices = cleared(*voice);
+                let staves = staves(song, *range, VoiceIndex::new(0));
+                let used = staves
+                    .into_iter()
+                    .any(|at| is_used(song, at, range.last_measure(), &voices));
+                (!used).then(|| ModelError::Invalid(clear_problem(*voice)))
+            }
             _ => None,
         };
         problem.map(|error| match error {

@@ -623,6 +623,64 @@ mod tests {
         assert!(!apart(&mut harness));
     }
 
+    /// The right-click menu of a voice's button: the whole track, or only the selected bars.
+    #[test]
+    fn a_right_click_on_a_voice_clears_it() {
+        let mut harness = app();
+        for line in [
+            "insert_measure measure=2",
+            "set_fret track=1 measure=2 beat=1 string=4 fret=7",
+            "move_to_voice track=1 from=1 to=1 strings=6 to_voice=2",
+            "move_to_voice track=1 from=2 to=2 strings=4 to_voice=2",
+        ] {
+            edit(&mut harness, line);
+        }
+        let menu = |harness: &mut App, voice: &str| {
+            harness.get_by_label(voice).scroll_to_me();
+            harness.run_steps(8);
+            harness.get_by_label(voice).click_secondary();
+            harness.run_steps(3);
+        };
+        let used = |harness: &App| {
+            let song = harness.state().document().unwrap().song();
+            [0, 1].map(|bar| {
+                let at = Cursor {
+                    measure: gscore_model::MeasureIndex::new(bar),
+                    ..Cursor::start(TrackIndex::new(0))
+                };
+                let bar = song.measure_at(at.position()).unwrap();
+                bar.voice(VoiceIndex::new(1))
+                    .is_some_and(|voice| !voice.is_empty())
+            })
+        };
+        press(&mut harness, "Voice 2");
+        let bar = Selection::Measures {
+            anchor: gscore_model::MeasureIndex::new(1),
+            focus: gscore_model::MeasureIndex::new(1),
+            track: Some(TrackIndex::new(0)),
+        };
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor.set_selection(Some(bar));
+        harness.run();
+        menu(&mut harness, "Voice 2");
+        harness.snapshot("voice_menu");
+        harness.get_by_label("Clear voice 2").click();
+        harness.run();
+        assert_eq!(used(&harness), [true, false]);
+        assert_eq!(cursor(&harness).voice.get(), 0, "the cursor goes along");
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor.set_selection(None);
+        harness.run();
+        menu(&mut harness, "Voice 1");
+        assert!(harness.query_by_label("Clear voice 1").is_none());
+        harness.get_by_label("Clear all voices").click();
+        harness.run();
+        assert_eq!(used(&harness), [false, false]);
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        harness.run();
+        assert_eq!(used(&harness), [true, false], "one undo step");
+    }
+
     #[test]
     fn a_second_click_on_a_voice_goes_to_its_first_note() {
         let mut harness = app();

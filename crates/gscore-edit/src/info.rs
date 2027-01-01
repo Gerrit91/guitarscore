@@ -2274,6 +2274,32 @@ pub(crate) const SWAP_VOICES: CommandInfo = CommandInfo {
     ],
 };
 
+const CLEAR_VOICE: ParamInfo = ParamInfo {
+    name: "clear_voice",
+    required: false,
+    default: Some("every voice after the first"),
+    help: "The voice to merge into voice 1, 2 to 4",
+};
+
+pub(crate) const CLEAR_VOICES: CommandInfo = CommandInfo {
+    id: "clear_voices",
+    aliases: &[],
+    label: "Clear voices",
+    help: "Merges one voice, or every voice after the first, into voice 1 in whole bars. Notes \
+           go there as with `move_to_voice`, and rests disappear. Where voice 1 has another \
+           rhythm or a note on the string, nothing changes. One undo step.",
+    params: &[
+        RANGE_TRACK,
+        RANGE_STAFF,
+        RANGE_VOICE,
+        RANGE_FROM,
+        FROM_BEAT,
+        RANGE_TO,
+        TO_BEAT,
+        CLEAR_VOICE,
+    ],
+};
+
 const PASSAGE_SEMITONES: ParamInfo = ParamInfo {
     name: "semitones",
     required: false,
@@ -2490,6 +2516,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     FIX_BARS,
     MOVE_TO_VOICE,
     SWAP_VOICES,
+    CLEAR_VOICES,
     SET_BEAT_EFFECT,
     BATCH,
     UNDO,

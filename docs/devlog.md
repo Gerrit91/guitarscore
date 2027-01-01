@@ -13873,3 +13873,8 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
 - Voices are told apart only where one after the first has notes: rests left by deleted notes
   gave the cursor its voice color. A second click on a voice with only rests goes to the first
   of them, and Delete removes it.
+- A right click on a voice's button clears it or every voice (`clear_voices`; also in the score's
+  Voices menu and the command palette): the notes merge into voice 1 as with a move, in the
+  selected bars or the whole track, and rests disappear. Where a bar is in the way nothing
+  changes and the message names every such bar. A rest with a text or a chord is no rhythm of
+  its own any more when notes are moved: what is written at it stays.

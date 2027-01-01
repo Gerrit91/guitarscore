@@ -1310,6 +1310,10 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             }
             let (from, to) = (VoiceIndex::new(1), VoiceIndex::new(3));
             commands.push(Command::SwapVoices { range, from, to });
+            commands.push(Command::ClearVoices {
+                range,
+                voice: on.then_some(from),
+            });
             commands.push(Command::MoveToVoice {
                 range,
                 filter: filter.clone(),

@@ -477,6 +477,17 @@ impl Menu<'_> {
     fn voices(&mut self, ui: &mut egui::Ui, notes: bool) {
         let own = self.snapshot.cursor.voice;
         super::paged_menu::submenu(ui, "Voices", |ui| {
+            let cursors = (own.get() > 0).then_some(Some(own));
+            for voice in cursors.into_iter().chain([None]) {
+                let clear = super::edit_palette::clear_voice_entry(ui, self.snapshot, voice);
+                let clear = clear.map(|command| GridAction::Command {
+                    command,
+                    merge: false,
+                });
+                self.choices
+                    .extend(clear.map(|clear| MenuChoice::Grid(Box::new(clear))));
+            }
+            ui.separator();
             for info in gscore_edit::ACTIONS {
                 let enabled = match info.action.voice_action() {
                     Some(VoiceAction::Move(to)) => notes && to != own,
