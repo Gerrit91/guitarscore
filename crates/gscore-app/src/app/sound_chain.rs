@@ -3592,6 +3592,48 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Closes the Sound chain window; its next frame gives the sound back to the song.
+    fn close_sound_chain(&mut self) {
+        self.sound_chain = None;
+        self.save_settings();
+    }
+
+    /// A click on `track`'s stomp box: opens its window, or closes it.
+    pub(super) fn toggle_sound_chain(&mut self, track: usize) {
+        if self
+            .open_chains()
+            .track
+            .is_some_and(|(open, _)| open == track)
+        {
+            self.close_sound_chain();
+        } else {
+            self.open_sound_chain(track);
+        }
+    }
+
+    /// A click on the stomp box of a kit's `part`: opens its chain, or closes the window.
+    pub(super) fn toggle_sound_chain_part(&mut self, track: usize, part: DrumPart) {
+        if self.open_chains().track == Some((track, Some(part))) {
+            self.close_sound_chain();
+        } else {
+            self.open_sound_chain_part(track, part);
+        }
+    }
+
+    /// The sound chain windows that are open.
+    pub(super) fn open_chains(&self) -> super::grid::OpenChains {
+        super::grid::OpenChains {
+            track: self
+                .sound_chain
+                .as_ref()
+                .map(|window| (window.track, window.part)),
+            reverb: self.reverb_bus_window.is_some(),
+            compressor: self.compressor_bus_window.is_some(),
+            chorus: self.chorus_bus_window.is_some(),
+            master: self.master_chain_window.is_some(),
+        }
+    }
+
     /// Opens the Sound chain window for `track`, showing `part` of a drum kit (its own
     /// board and level); from the mixer's part strip.
     pub(super) fn open_sound_chain_part(&mut self, track: usize, part: DrumPart) {

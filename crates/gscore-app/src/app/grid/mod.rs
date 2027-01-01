@@ -183,30 +183,30 @@ pub(super) enum GridAction {
     SetGridZoom(f32),
     /// Set the track column's width (dragged at its edge); `done` once the drag ends.
     SetTrackColumn { width: f32, done: bool },
-    /// Open the window of the mixer's reverb bus.
-    OpenReverbBus,
+    /// Open (or close) the window of the mixer's reverb bus.
+    ToggleReverbBus,
     /// Set the mixer's reverb bus (an edit of the song, heard at once).
     ReverbBus { bus: crate::settings::ReverbBus },
-    /// Open the window of the mixer's compressor bus.
-    OpenCompressorBus,
+    /// Open (or close) the window of the mixer's compressor bus.
+    ToggleCompressorBus,
     /// Set the mixer's compressor bus (an edit of the song, heard at once).
     CompressorBus { bus: crate::settings::CompressorBus },
-    /// Open the window of the mixer's chorus bus.
-    OpenChorusBus,
+    /// Open (or close) the window of the mixer's chorus bus.
+    ToggleChorusBus,
     /// Set the mixer's chorus bus (an edit of the song, heard at once).
     ChorusBus { bus: crate::settings::ChorusBus },
-    /// Open the master's sound chain window.
-    OpenMasterChain,
-    /// Open `track`'s sound chain window.
-    OpenSoundChain { track: usize },
+    /// Open (or close) the master's sound chain window.
+    ToggleMasterChain,
+    /// Open (or close) `track`'s sound chain window.
+    ToggleSoundChain { track: usize },
     /// Open the editor of the plugin block at `place` of `track`'s chain.
     OpenPluginEditor {
         track: usize,
         place: usize,
         name: String,
     },
-    /// Open the sound chain of `part` of a drum track.
-    OpenSoundChainPart { track: usize, part: DrumPart },
+    /// Open (or close) the sound chain of `part` of a drum track.
+    ToggleSoundChainPart { track: usize, part: DrumPart },
     /// A drum part's level, pan, room send, mute or solo, kept with the song.
     DrumPart {
         track: usize,
@@ -296,6 +296,7 @@ impl GuitarScoreApp {
         let recording_loaded = self.loaded_recording().is_some();
         let colors = self.row_colors();
         let (monitored, input_view) = self.input_view();
+        let chains = self.open_chains();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -600,6 +601,7 @@ impl GuitarScoreApp {
                 reveal: tab.grid_reveal.take(),
                 monitor_available: input_view.is_some(),
                 monitored,
+                chains,
                 input: input_view,
             },
             &levels,
@@ -844,22 +846,22 @@ impl GuitarScoreApp {
                 self.view.set_grid_zoom(zoom);
                 self.save_settings();
             }
-            GridAction::OpenReverbBus => self.open_reverb_bus_window(),
+            GridAction::ToggleReverbBus => self.toggle_reverb_bus_window(),
             GridAction::ReverbBus { bus } => self.set_song_reverb_bus(bus),
-            GridAction::OpenCompressorBus => self.open_compressor_bus_window(),
+            GridAction::ToggleCompressorBus => self.toggle_compressor_bus_window(),
             GridAction::CompSend { track, value } => self.set_comp_send(track, value),
             GridAction::DrumRoomSend { track, value } => {
                 self.set_track_drum_room_send(track, value)
             }
             GridAction::CompressorBus { bus } => self.set_song_compressor_bus(bus),
-            GridAction::OpenChorusBus => self.open_chorus_bus_window(),
+            GridAction::ToggleChorusBus => self.toggle_chorus_bus_window(),
             GridAction::ChorusBus { bus } => self.set_song_chorus_bus(bus),
-            GridAction::OpenMasterChain => self.open_master_chain_window(),
-            GridAction::OpenSoundChain { track } => self.open_sound_chain(track),
+            GridAction::ToggleMasterChain => self.toggle_master_chain_window(),
+            GridAction::ToggleSoundChain { track } => self.toggle_sound_chain(track),
             // Opening a window needs the context; `show_grid` handles it there.
             GridAction::OpenPluginEditor { .. } | GridAction::Menu(_) => {}
-            GridAction::OpenSoundChainPart { track, part } => {
-                self.open_sound_chain_part(track, part);
+            GridAction::ToggleSoundChainPart { track, part } => {
+                self.toggle_sound_chain_part(track, part);
             }
             GridAction::PasteBlock { track, part, block } => match part {
                 Some(part) => self.paste_block_into_part(track, part, block),
@@ -1087,6 +1089,24 @@ impl GuitarScoreApp {
     }
 }
 
+/// Which sound chain windows are open.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct OpenChains {
+    /// The track whose Sound chain window is open, and the drum part it shows.
+    pub(super) track: Option<(usize, Option<DrumPart>)>,
+    pub(super) reverb: bool,
+    pub(super) compressor: bool,
+    pub(super) chorus: bool,
+    pub(super) master: bool,
+}
+
+impl OpenChains {
+    /// Whether `track`'s window is open, whatever part of a kit it shows.
+    fn of_track(self, track: usize) -> bool {
+        self.track.is_some_and(|(open, _)| open == track)
+    }
+}
+
 /// What the grid needs to know about the app while drawing.
 #[derive(Clone, Copy)]
 pub(super) struct GridView<'a> {
@@ -1147,6 +1167,8 @@ pub(super) struct GridView<'a> {
     monitor_available: bool,
     /// The track the input is monitored through.
     monitored: Option<usize>,
+    /// The sound chain windows that are open: their stomp boxes are blue.
+    chains: OpenChains,
     /// The Mixer's Input strip (desktop).
     input: Option<strips::InputView>,
 }

@@ -36,6 +36,13 @@ impl GuitarScoreApp {
         }
     }
 
+    /// A click on its stomp box: opens the window, or closes it.
+    pub(super) fn toggle_compressor_bus_window(&mut self) {
+        if self.compressor_bus_window.take().is_none() {
+            self.open_compressor_bus_window();
+        }
+    }
+
     /// The compressor bus's window, while it is open.
     pub(super) fn show_compressor_bus_window(&mut self, ctx: &egui::Context) {
         let Some(mut window) = self.compressor_bus_window.take() else {

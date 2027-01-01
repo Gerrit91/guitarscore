@@ -284,10 +284,20 @@ pub(crate) fn toolbar_button_tinted(
     sized_button_tinted(ui, icon, label, tip, BUTTON, TOOLBAR_SHRINK, Some(color))
 }
 
-/// A button larger than the compact ones, for an action that must not be overlooked (a
-/// track's sound chain).
-pub(crate) fn large_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
-    sized_button(ui, icon, label, tip, vec2(38.0, 32.0), 4.0)
+/// A button larger than the compact ones, for a window that must not be overlooked (a
+/// track's sound chain); in the accent color while the window is `open`.
+pub(crate) fn large_window_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    open: bool,
+) -> Response {
+    let response = sized_accent_button(ui, icon, label, tip, open, vec2(38.0, 32.0), 4.0);
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_toggled(open.into());
+    });
+    response
 }
 
 /// The size of the buttons on a track's sound cards: larger than the compact ones, so the

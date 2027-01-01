@@ -36,6 +36,13 @@ impl GuitarScoreApp {
         }
     }
 
+    /// A click on its stomp box: opens the window, or closes it.
+    pub(super) fn toggle_chorus_bus_window(&mut self) {
+        if self.chorus_bus_window.take().is_none() {
+            self.open_chorus_bus_window();
+        }
+    }
+
     /// The chorus bus's window, while it is open.
     pub(super) fn show_chorus_bus_window(&mut self, ctx: &egui::Context) {
         let Some(mut window) = self.chorus_bus_window.take() else {

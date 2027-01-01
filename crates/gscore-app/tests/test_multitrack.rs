@@ -215,6 +215,50 @@ fn the_master_strip_opens_its_sound_chain() {
     harness.snapshot_options("mixer_stomp_master", &meter_tolerance());
 }
 
+/// Every stomp box of the mixer is on while its window is open and closes it again.
+#[test]
+fn a_mixer_strips_stomp_box_shows_its_open_window_and_closes_it() {
+    use egui::accesskit::Toggled;
+    use egui_kittest::kittest::NodeT;
+    let _gpu = common::lock_gpu();
+    let mut harness = app_with_mixer_view_at(1900.0);
+    harness.get_by_label("Show the drum parts").click();
+    harness.run();
+    let on = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<String> {
+        harness
+            .query_all_by_label_contains("Sound chain for ")
+            .filter(|node| node.accesskit_node().toggled() == Some(Toggled::True))
+            .filter_map(|node| node.accesskit_node().label())
+            .collect()
+    };
+    let drums = {
+        let song = harness.state().document().unwrap().song();
+        let mut tracks = song.tracks();
+        let drums = tracks.find(|track| track.is_percussion()).unwrap();
+        format!("Sound chain for {}", drums.name())
+    };
+    let kick = "Sound chain for the kick part".to_owned();
+    for (label, expected) in [
+        ("Sound chain for Clean Guitar", None),
+        ("Sound chain for the reverb bus", None),
+        ("Sound chain for the comp bus", None),
+        ("Sound chain for the chorus bus", None),
+        ("Sound chain for the master", None),
+        // A part belongs to its track, whose stomp box is on with it.
+        (kick.as_str(), Some(vec![drums, kick.clone()])),
+    ] {
+        harness.get_by_label(label).click_accesskit();
+        harness.run();
+        harness.run();
+        let expected = expected.unwrap_or_else(|| vec![label.to_owned()]);
+        assert_eq!(on(&harness), expected, "{label} is on");
+        harness.get_by_label(label).click_accesskit();
+        harness.run();
+        harness.run();
+        assert!(on(&harness).is_empty(), "{label} closes its window");
+    }
+}
+
 #[test]
 fn a_drum_tracks_parts_open_and_close_beside_its_strip() {
     let _gpu = common::lock_gpu();

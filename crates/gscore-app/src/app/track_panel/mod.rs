@@ -338,6 +338,10 @@ impl GuitarScoreApp {
         let mut commands: Vec<(Command, bool)> = Vec::new();
         let mut open_tuning = false;
         let mut properties = false;
+        let chain_open = self
+            .open_chains()
+            .track
+            .is_some_and(|(open, _)| open == index);
         let mut open_sound = false;
         let mut sound_actions = SoundActions::default();
         // Every track with sound settings has a Tone presets table: the modelled tones,
@@ -410,7 +414,7 @@ impl GuitarScoreApp {
                                     ui,
                                     sound_panel.as_ref(),
                                     &plugin_offer,
-                                    &mut open_sound,
+                                    (chain_open, &mut open_sound),
                                     &mut sound_actions,
                                 );
                             },
@@ -520,7 +524,7 @@ impl GuitarScoreApp {
         self.take_hovered_tone(ui.ctx(), index);
         self.sound_card_actions(index, card_actions);
         if open_sound {
-            self.open_sound_chain(index);
+            self.toggle_sound_chain(index);
         }
         if properties {
             self.open_track_properties(index);
@@ -921,7 +925,7 @@ fn sound(
     ui: &mut egui::Ui,
     panel: Option<&super::track_engine::SoundPanel>,
     plugins: &super::sound_chain::PluginOffer,
-    open: &mut bool,
+    (is_open, clicked): (bool, &mut bool),
     actions: &mut SoundActions,
 ) {
     let Some(panel) = panel else {
@@ -937,15 +941,16 @@ fn sound(
         // nothing to open.
         if player.engine != gscore_play::TrackEngine::MidiOut {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let button = icons::large_button(
+                let button = icons::large_window_button(
                     ui,
                     Icon::StompBox,
                     "Sound chain",
                     "Sound chain: what plays this track, the strings' sound and the effects \
                      after them",
+                    is_open,
                 );
                 if button.clicked() {
-                    *open = true;
+                    *clicked = true;
                 }
             });
         }
