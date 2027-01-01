@@ -13951,3 +13951,6 @@ None made it panic.
 - Saving called these a defect, and no longer does: a section without a name, spaces around lyrics
   and a tempo's label, notes hidden in a rest, a dynamic outside ppp to fff, two tempos at one
   place. Grace notes of different speeds in a chord are named as a limit of the format.
+- Saving as GP3-5 wrote every tempo change on the first track, on a beat far away when that track
+  rested. Each now goes on the beat of any track nearest its place, two at one place on two tracks;
+  a gradual change that starts from a new tempo keeps that tempo.

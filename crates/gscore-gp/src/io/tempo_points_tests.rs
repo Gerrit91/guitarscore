@@ -221,3 +221,46 @@ fn gradual_changes_one_after_the_other_keep_every_tempo() {
         assert_eq!(marks(&through(&song, (7, 0, 0))), found, "beat {beat}");
     }
 }
+
+/// The first track rests for the whole bar: the change goes on a beat of another track that
+/// starts there, and two at one place on two beats.
+#[test]
+fn a_tempo_change_is_written_where_it_is_when_the_first_track_rests() {
+    let mut song = gp5_song(&[(1, 2, 90, 0), (2, 1, 70, 2), (2, 3, 60, 0)]);
+    let mut resting = song.tracks[0].clone();
+    for measure in &mut resting.measures {
+        measure.voices[0].beats.truncate(1);
+        let beat = &mut measure.voices[0].beats[0];
+        beat.duration.value = 1;
+        beat.effect.mix_table_change = None;
+    }
+    song.tracks.insert(0, resting);
+    let marks = |song: &Song| -> Vec<(i64, i32, bool)> {
+        let points = song.tempo_points().into_iter().filter(|p| p.tick > 0);
+        points.map(|p| (p.tick, p.tempo, p.gradual)).collect()
+    };
+    let written = marks(&song);
+    assert!(written.contains(&(6 * 960, 90, false)), "{written:?}");
+    assert!(written.contains(&(11 * 960, 70, false)), "{written:?}");
+    assert!(written.contains(&(11 * 960, 60, false)), "{written:?}");
+    for version in [(3, 0, 0), (4, 0, 6), (5, 1, 0)] {
+        assert_eq!(marks(&through(&song, version)), written, "{version:?}");
+    }
+}
+
+/// At once to 120 and from there gradually to 80: two changes at one place, on two tracks.
+#[test]
+fn a_gradual_change_from_a_tempo_of_its_own_keeps_it() {
+    let mut song = gp5_song(&[(1, 0, 90, 0), (2, 0, 80, 2)]);
+    song.measure_headers[2].tempo = 120;
+    song.tracks.push(song.tracks[0].clone());
+    let marks = |song: &Song| -> Vec<(i64, i32, bool)> {
+        let points = song.tempo_points().into_iter().filter(|p| p.tick > 0);
+        points.map(|p| (p.tick, p.tempo, p.gradual)).collect()
+    };
+    let written = marks(&song);
+    assert!(written.contains(&(8 * 960, 120, true)), "{written:?}");
+    for version in [(3, 0, 0), (4, 0, 6), (5, 1, 0)] {
+        assert_eq!(marks(&through(&song, version)), written, "{version:?}");
+    }
+}

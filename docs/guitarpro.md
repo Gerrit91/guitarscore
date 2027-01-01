@@ -641,3 +641,6 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     rest beat are left out; dynamics are kept within ppp to 127; a marker's title of spaces is
     empty. GP7: an unnamed section is written with its color (`gsColor`) and read without a
     name. Regression tests are in `src/io/old_files_tests.rs`.
+    Written as GP3-5, a tempo change goes on the nearest beat of any track
+    (`apply_tempo_points_to_tables`). GP3 has vibrato and harmonics for a whole beat only, so
+    a tied note beside such a note takes them on.
