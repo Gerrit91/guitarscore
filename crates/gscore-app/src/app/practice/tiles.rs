@@ -8,6 +8,8 @@ use super::TARGET;
 use crate::app::icons::{self, Icon};
 use crate::app::style;
 
+/// The round corners of the tiles and the player's buttons.
+pub(super) const ROUND: f32 = 14.0;
 /// Room above a row of tiles for the badges that stick out of their corners.
 pub(super) const BADGE_ROOM: f32 = 8.0;
 
@@ -63,8 +65,8 @@ pub(super) fn tile_button(
         None if response.hovered() => (tokens.control_hover, ink),
         None => (tokens.control, ink),
     };
-    ui.painter().rect_filled(rect, 10.0, fill);
-    let icon_rect = Rect::from_center_size(rect.center(), vec2(20.0, 20.0));
+    ui.painter().rect_filled(rect, ROUND, fill);
+    let icon_rect = Rect::from_center_size(rect.center(), vec2(22.0, 22.0));
     icons::paint(ui.painter(), icon_rect, ink, icon);
     if let Some(badge) = &look.badge {
         let font = FontId::new(11.0, FontFamily::Name(crate::fonts::BOLD.into()));
@@ -83,82 +85,84 @@ pub(super) fn tile_button(
     response
 }
 
-/// A tile split in two halves side by side, each an icon (its name for screen readers),
-/// filled while it is on: a choice between two things (what is heard). Returns the half
+/// One choice of [`segments`]: its sign and word, whether it is chosen and, when it cannot
+/// be, why.
+pub(super) struct Segment {
+    pub(super) icon: Icon,
+    pub(super) label: &'static str,
+    pub(super) on: bool,
+    pub(super) why_not: Option<&'static str>,
+}
+
+/// Choices side by side in one tile, the chosen one filled (what is heard). Returns the one
 /// tapped.
-pub(super) fn split_tile(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    halves: [(Icon, &str, bool); 2],
-) -> Option<usize> {
+pub(super) fn segments(ui: &mut egui::Ui, rect: Rect, choices: &[Segment]) -> Option<usize> {
+    /// Between the tile's edge and a choice's filling.
+    const INSET: f32 = 4.0;
+    const SIGN: f32 = 16.0;
     let tokens = style::tokens(ui);
-    ui.painter().rect_filled(rect, 10.0, tokens.control);
-    // The seam on whole pixels, one pixel wide: each half's fill stops short of it, so
-    // the line stays straight and as thin whichever half is filled.
-    let pixel = 1.0 / ui.ctx().pixels_per_point();
-    let seam = (rect.center().x / pixel).round() * pixel;
+    ui.painter().rect_filled(rect, ROUND, tokens.control);
+    let inner = rect.shrink(INSET);
+    let width = inner.width() / choices.len().max(1) as f32;
     let mut tapped = None;
-    for (at, (icon, label, on)) in halves.into_iter().enumerate() {
-        let half = if at == 0 {
-            Rect::from_min_max(rect.min, Pos2::new(seam, rect.max.y))
+    for (at, choice) in choices.iter().enumerate() {
+        let left = inner.left() + width * at as f32;
+        let part = Rect::from_min_size(Pos2::new(left, inner.top()), vec2(width, inner.height()));
+        let id = ui.scope_id().with(("practice_segment", choice.label));
+        let enabled = choice.why_not.is_none();
+        let sense = if enabled {
+            Sense::click()
         } else {
-            Rect::from_min_max(Pos2::new(seam + pixel, rect.min.y), rect.max)
+            Sense::hover()
         };
-        let response = ui.interact(
-            half,
-            ui.scope_id().with(("practice_split", label)),
-            Sense::click(),
-        );
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
-        let response = response.on_hover_text(label);
-        let ink = ui.style().interact(&response).fg_stroke.color;
-        let corners = if at == 0 {
-            egui::CornerRadius {
-                nw: 10,
-                sw: 10,
-                ne: 0,
-                se: 0,
-            }
-        } else {
-            egui::CornerRadius {
-                nw: 0,
-                sw: 0,
-                ne: 10,
-                se: 10,
-            }
+        let response = ui.interact(part, id, sense);
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, choice.on, choice.label)
+        });
+        let response = match choice.why_not {
+            Some(why) => response.on_hover_text(why),
+            None => response,
         };
-        let (fill, ink) = if on {
-            (Some(tokens.accent), tokens.on_accent)
+        let fill = if choice.on {
+            Some(tokens.accent)
         } else if response.is_pointer_button_down_on() {
-            (Some(tokens.control_active), ink)
-        } else if response.hovered() {
-            (Some(tokens.control_hover), ink)
+            Some(tokens.control_active)
+        } else if enabled && response.hovered() {
+            Some(tokens.control_hover)
         } else {
-            (None, ink)
+            None
         };
         if let Some(fill) = fill {
-            ui.painter().rect_filled(half, corners, fill);
+            ui.painter().rect_filled(part, ROUND - INSET, fill);
         }
-        let icon_rect = Rect::from_center_size(half.center(), vec2(16.0, 16.0));
-        icons::paint(ui.painter(), icon_rect, ink, icon);
+        let ink = match (choice.on, enabled) {
+            (true, _) => tokens.on_accent,
+            (false, true) => tokens.text,
+            (false, false) => tokens.text_weak.gamma_multiply(0.6),
+        };
+        let font = FontId::proportional(14.0);
+        let text = ui
+            .painter()
+            .layout_no_wrap(choice.label.to_owned(), font, ink);
+        let used = SIGN + 7.0 + text.size().x;
+        let start = part.center().x - used / 2.0;
+        let sign = Rect::from_center_size(
+            Pos2::new(start + SIGN / 2.0, part.center().y),
+            vec2(SIGN, SIGN),
+        );
+        icons::paint(ui.painter(), sign, ink, choice.icon);
+        let corner = Pos2::new(start + SIGN + 7.0, part.center().y - text.size().y / 2.0);
+        ui.painter().galley(corner, text, ink);
         if response.clicked() {
             tapped = Some(at);
         }
     }
-    ui.painter().rect_filled(
-        Rect::from_min_max(
-            Pos2::new(seam, rect.top() + 8.0),
-            Pos2::new(seam + pixel, rect.bottom() - 8.0),
-        ),
-        0.0,
-        tokens.line,
-    );
     tapped
 }
 
 /// The drawer's button in `rect`, at the end of the player's row: a chevron pointing up
 /// while the drawer is shut (a tap or a swipe up opens it) and down while it is open (a
-/// tap or a swipe down shuts it), filled while it is open. Returns whether the drawer
+/// tap or a swipe down shuts it). Returns whether the drawer
 /// should be open now.
 pub(super) fn handle(ui: &mut egui::Ui, rect: Rect, open: bool) -> bool {
     let response = ui.interact(
@@ -185,9 +189,7 @@ pub(super) fn handle(ui: &mut egui::Ui, rect: Rect, open: bool) -> bool {
         }
     }
     let visuals = ui.style().interact(&response);
-    if open || response.hovered() || response.is_pointer_button_down_on() {
-        ui.painter().rect_filled(rect, 8.0, visuals.weak_bg_fill);
-    }
+    ui.painter().rect_filled(rect, ROUND, visuals.weak_bg_fill);
     let color = visuals.fg_stroke.color;
     let (half, rise) = (8.0, if open { 4.0 } else { -4.0 });
     let centre = rect.center();

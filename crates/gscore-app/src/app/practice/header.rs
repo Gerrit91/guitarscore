@@ -1,9 +1,9 @@
-//! The practice view's parts above the score: what the view is for while no song is
-//! open, and the shown track's chip, floating in the top right corner over the score.
+//! The shown track's chip, floating in the top right corner over the practice view's score.
 
-use egui::{Align2, Color32, FontFamily, FontId, Pos2, Rect, Sense, Stroke, vec2};
+use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, vec2};
 
 use super::TARGET;
+use super::tiles::ROUND;
 use crate::app::GuitarScoreApp;
 use crate::app::style;
 
@@ -82,27 +82,6 @@ fn track_row(ui: &mut egui::Ui, track: &ChipTrack, shown: bool) -> egui::Respons
 }
 
 impl GuitarScoreApp {
-    /// What the view is for, in `rect` (the header while no song is open).
-    pub(super) fn practice_title_block(&self, ui: &mut egui::Ui, rect: Rect) {
-        let tokens = style::tokens(ui);
-        let painter = ui.painter().with_clip_rect(rect);
-        let bold = FontId::new(15.0, FontFamily::Name(crate::fonts::BOLD.into()));
-        painter.text(
-            Pos2::new(rect.left(), rect.center().y - 1.0),
-            Align2::LEFT_BOTTOM,
-            "GuitarScore",
-            bold,
-            tokens.text,
-        );
-        painter.text(
-            Pos2::new(rect.left(), rect.center().y + 1.0),
-            Align2::LEFT_TOP,
-            "Open a song to practise",
-            FontId::proportional(12.0),
-            tokens.text_weak,
-        );
-    }
-
     /// The shown track's chip floating in the top right corner of the score, whose top is
     /// at `top` (in a card of its own, like the drawer).
     pub(super) fn practice_chip_floating(&mut self, ctx: &egui::Context, top: f32) -> Rect {
@@ -117,7 +96,7 @@ impl GuitarScoreApp {
                 egui::Frame::new()
                     .fill(tokens.chrome)
                     .stroke(Stroke::new(1.0, tokens.line))
-                    .corner_radius(22.0)
+                    .corner_radius(ROUND)
                     .inner_margin(egui::Margin::same(4))
                     .show(ui, |ui| {
                         let (rect, _) =
@@ -200,7 +179,7 @@ impl GuitarScoreApp {
         let tokens = style::tokens(ui);
         let visuals = ui.style().interact(&response);
         let painter = ui.painter();
-        painter.rect_filled(rect, rect.height() / 2.0, visuals.weak_bg_fill);
+        painter.rect_filled(rect, ROUND - 4.0, visuals.weak_bg_fill);
         // The track's colour and instrument as the song grid marks them.
         let name_left = mark(
             painter,

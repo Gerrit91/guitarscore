@@ -3,6 +3,7 @@
 
 use egui::{Align2, Color32, FontFamily, FontId, Pos2, Rect, RichText, Sense, Stroke, vec2};
 
+use super::tiles::ROUND;
 use super::{SPEED_STEP, TARGET};
 use crate::app::GuitarScoreApp;
 use crate::app::icons::{self, Icon};
@@ -16,7 +17,7 @@ impl GuitarScoreApp {
     pub(super) fn practice_speed(&mut self, ui: &mut egui::Ui, rect: Rect) {
         let tokens = style::tokens(ui);
         let speed = self.playback.speed();
-        ui.painter().rect_filled(rect, 10.0, tokens.control);
+        ui.painter().rect_filled(rect, ROUND, tokens.control);
         let minus = Rect::from_min_size(rect.min, vec2(TARGET, rect.height()));
         let plus = Rect::from_min_size(
             Pos2::new(rect.right() - TARGET, rect.top()),
@@ -164,10 +165,9 @@ pub(super) fn switch_row(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui:
     } else {
         tokens.text_weak
     };
-    let size = vec2(46.0, 28.0);
     let track = Rect::from_min_size(
-        Pos2::new(row.right() - size.x, row.center().y - size.y / 2.0),
-        size,
+        Pos2::new(row.right() - SWITCH.x, row.center().y - SWITCH.y / 2.0),
+        SWITCH,
     );
     ui.painter()
         .with_clip_rect(Rect::from_min_max(
@@ -181,27 +181,36 @@ pub(super) fn switch_row(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui:
             FontId::proportional(14.0),
             text,
         );
+    switch(ui, response.id, track, state);
+    response
+}
+
+/// A switch's size.
+pub(super) const SWITCH: egui::Vec2 = vec2(46.0, 28.0);
+
+/// Paints the switch of the widget `id` at `track`.
+pub(super) fn switch(ui: &egui::Ui, id: egui::Id, track: Rect, on: bool) {
+    let tokens = style::tokens(ui);
     // The knob glides to its side.
-    let how_on = ui.ctx().animate_bool(response.id, state);
-    let fill = if state {
+    let how_on = ui.ctx().animate_bool(id, on);
+    let fill = if on {
         tokens.accent
     } else {
         tokens.control_hover
     };
-    ui.painter().rect_filled(track, size.y / 2.0, fill);
-    let radius = size.y / 2.0 - 3.0;
+    ui.painter().rect_filled(track, track.height() / 2.0, fill);
+    let radius = track.height() / 2.0 - 3.0;
     let x = egui::lerp(
         (track.left() + 3.0 + radius)..=(track.right() - 3.0 - radius),
         how_on,
     );
-    let knob = if enabled {
+    let knob = if ui.is_enabled() {
         Color32::WHITE
     } else {
         tokens.text_weak
     };
     ui.painter()
         .circle_filled(Pos2::new(x, track.center().y), radius, knob);
-    response
 }
 
 /// A touch-sized − or + (`plus`), drawn as lines so it sits exactly in the middle.
@@ -235,43 +244,29 @@ pub(super) fn sign_button(
     response
 }
 
-/// A touch-sized icon button: a switch (`Some(on)`, filled, highlighted while on) or a
-/// plain action (`None`, filled only under the finger). `tip` is its tooltip: the label,
-/// with the action's keys from the keymap when it has some.
+/// One of the player's buttons beside play, shaped as the drawer's tiles.
 pub(super) fn icon_button(
     ui: &mut egui::Ui,
     rect: Rect,
     icon: Icon,
     label: &str,
     tip: &str,
-    on: Option<bool>,
 ) -> egui::Response {
     let response = ui.interact(
         rect,
         ui.scope_id().with(("practice_button", label)),
         Sense::click(),
     );
-    response.widget_info(|| match on {
-        Some(on) => egui::WidgetInfo::selected(egui::Role::Button, true, on, label),
-        None => egui::WidgetInfo::labeled(egui::Role::Button, true, label),
-    });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     let response = response.on_hover_text(tip);
     let visuals = ui.style().interact(&response);
-    let fill = match on {
-        Some(true) => Some(ui.visuals().selection.bg_fill.gamma_multiply(0.45)),
-        Some(false) => Some(visuals.weak_bg_fill),
-        None => (response.hovered() || response.is_pointer_button_down_on())
-            .then_some(visuals.weak_bg_fill),
-    };
-    if let Some(fill) = fill {
-        ui.painter().rect_filled(rect, 8.0, fill);
-    }
+    ui.painter().rect_filled(rect, ROUND, visuals.weak_bg_fill);
     let icon_rect = Rect::from_center_size(rect.center(), vec2(22.0, 22.0));
     icons::paint(ui.painter(), icon_rect, visuals.fg_stroke.color, icon);
     response
 }
 
-/// The round play/pause button in the accent colour, with `tip` as its tooltip.
+/// The play/pause button, a tile in the accent colour, with `tip` as its tooltip.
 pub(super) fn play_button(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -288,8 +283,7 @@ pub(super) fn play_button(
     } else {
         tokens.accent
     };
-    ui.painter()
-        .circle_filled(rect.center(), rect.width().min(rect.height()) / 2.0, fill);
+    ui.painter().rect_filled(rect, ROUND, fill);
     let icon_rect = Rect::from_center_size(rect.center(), vec2(24.0, 24.0));
     icons::paint(ui.painter(), icon_rect, Color32::WHITE, icon);
     response

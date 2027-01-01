@@ -1,9 +1,7 @@
-//! The practice view's drawer: everything but the player, as tiles. The loop, the speed
-//! and its trainer, the count-in and the click; the shown track's mute and solo, the
-//! transposition and the score's size; the mixer, the shown track's sound chain and its
-//! staves; the tuner, settings, saving and opening; the song's sections to jump to and
-//! whether Stop goes back; the song's video, shown or minimized, and what is heard, its
-//! original sound or the score.
+//! The practice view's drawer: everything but the player. What is switched while playing is a
+//! tile: the loop, the speed and its trainer, the count-in and the click, whether Stop goes
+//! back, the shown track's mute and solo, the song's video and what is heard, its original
+//! sound or the score. Everything else is a row in the cards under them, which scroll.
 //!
 //! A chevron button at the end of the player's row pulls it up and puts it away. On a
 //! phone it sits in the bottom bar above the player; from [`FLOATING`] on it floats in a
@@ -17,11 +15,13 @@ use gscore_model::TrackStaves;
 
 use crate::app::GuitarScoreApp;
 use crate::app::icons::Icon;
+use crate::app::media_video::HeardSource;
 use crate::app::style;
 
 use super::PracticeChoice;
 use super::TARGET;
-use super::tiles::{BADGE_ROOM, Tile, back_button, count_in_row, split_tile, tile_button};
+use super::rows::{End, Row, Symbol, card};
+use super::tiles::{BADGE_ROOM, Segment, Tile, back_button, count_in_row, segments, tile_button};
 use super::widgets::{stepper_row, switch_row, trainer_settings};
 
 /// From this screen width on, the drawer floats instead of widening the bottom bar.
@@ -62,43 +62,44 @@ pub(super) enum Item {
     Songs,
 }
 
-/// The rows of tiles, each with how many columns it spans; a row is only as wide as the
-/// tiles it shows, and centred.
+/// The rows of tiles, what is switched while playing, each with how many columns it spans.
+/// Every row is as wide as the drawer.
 const LAYOUT: &[&[(Item, usize)]] = &[
+    // Only with a recording or a video to hear; without a video the choice takes its place.
+    &[(Item::Video, 1), (Item::Hear, 4)],
     &[(Item::Loop, 1), (Item::Speed, 3), (Item::Trainer, 1)],
-    &[
-        (Item::Sections, 1),
-        (Item::ReturnOnStop, 1),
-        (Item::Video, 1),
-        (Item::Hear, 1),
-    ],
     &[
         (Item::CountIn, 1),
         (Item::Click, 1),
+        (Item::ReturnOnStop, 1),
         (Item::Mute, 1),
         (Item::Solo, 1),
-        (Item::Transpose, 1),
-    ],
-    &[
-        (Item::Mixer, 1),
-        (Item::Sound, 1),
-        (Item::Staves, 1),
-        (Item::Size, 1),
-        (Item::Tuner, 1),
-    ],
-    &[
-        (Item::Songs, 1),
-        (Item::Settings, 1),
-        (Item::Save, 1),
-        (Item::Pdf, 1),
-        (Item::FullInterface, 1),
-    ],
-    &[
-        (Item::DarkScore, 1),
-        (Item::ScreenOn, 1),
-        (Item::ByWidth, 1),
     ],
 ];
+
+/// The cards under the tiles: how the song sounds and looks, the song's file, the app.
+const CARDS: &[&[Item]] = &[
+    &[
+        Item::Sections,
+        Item::Mixer,
+        Item::Tuner,
+        Item::Transpose,
+        Item::Sound,
+        Item::Staves,
+        Item::Size,
+        Item::DarkScore,
+    ],
+    &[Item::Songs, Item::Save, Item::Pdf],
+    &[
+        Item::Settings,
+        Item::ScreenOn,
+        Item::ByWidth,
+        Item::FullInterface,
+    ],
+];
+/// A card's row, and the space between two cards.
+const ROW: f32 = 46.0;
+const CARD_GAP: f32 = 12.0;
 
 impl GuitarScoreApp {
     /// The drawer inside the bottom bar (a phone): the tiles while it is open, above the
@@ -157,7 +158,8 @@ impl GuitarScoreApp {
     fn practice_tile_shown(&self, item: Item) -> bool {
         match item {
             Item::ScreenOn | Item::ByWidth => cfg!(target_arch = "wasm32"),
-            Item::Video | Item::Hear => self.linked_video().is_some(),
+            Item::Video => self.linked_video().is_some(),
+            Item::Hear => self.linked_media().is_some(),
             // Only a song with sections has some to jump to.
             Item::Sections => self.document().is_some_and(|document| {
                 !super::sections::song_sections(document.song()).is_empty()
@@ -194,14 +196,16 @@ impl GuitarScoreApp {
         }
         let tile = vec2(tile_width(width), TILE.y);
         for row in LAYOUT {
-            let shown: Vec<(Item, usize)> = row
+            let mut shown: Vec<(Item, usize)> = row
                 .iter()
                 .copied()
                 .filter(|(item, _)| self.practice_tile_shown(*item))
                 .collect();
-            if shown.is_empty() {
+            let spans: usize = shown.iter().map(|(_, span)| *span).sum();
+            let Some((_, last)) = shown.last_mut() else {
                 continue;
-            }
+            };
+            *last = last.saturating_add(COLUMNS.saturating_sub(spans));
             let used = row_width(&shown, tile.x);
             ui.add_space(BADGE_ROOM);
             let (strip, _) = ui.allocate_exact_size(vec2(width, tile.y), Sense::hover());
@@ -216,11 +220,157 @@ impl GuitarScoreApp {
                 x += size.x + TILE_GAP;
             }
         }
+        ui.add_space(CARD_GAP);
+        self.practice_cards(ui, width);
+    }
+
+    /// The cards of rows under the tiles, scrolling in the height that leaves the score (or,
+    /// floating beside it, the track's chip) to be seen.
+    fn practice_cards(&mut self, ui: &mut egui::Ui, width: f32) {
+        let most = drawer_height(ui.ctx());
+        let tiles = LAYOUT.iter().filter(|row| {
+            let mut items = row.iter();
+            items.any(|(item, _)| self.practice_tile_shown(*item))
+        });
+        let above = tiles.count() as f32 * (TILE.y + BADGE_ROOM) + CARD_GAP + super::PLAY + 24.0;
+        let high = (most - above).max(2.0 * ROW);
+        let mut tapped = None;
+        egui::ScrollArea::vertical()
+            .id_salt("practice_cards")
+            .max_height(high)
+            // At once: it would grow over some frames, and the tiles would move under a finger.
+            .min_scrolled_height(high)
+            .auto_shrink([false, true])
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .show(ui, |ui| {
+                ui.set_width(width);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (at, items) in CARDS.iter().enumerate() {
+                    if at > 0 {
+                        ui.add_space(CARD_GAP);
+                    }
+                    let shown = items.iter().copied();
+                    let (items, rows): (Vec<Item>, Vec<Row>) = shown
+                        .filter(|item| self.practice_tile_shown(*item))
+                        .filter_map(|item| Some((item, self.practice_row(item)?)))
+                        .unzip();
+                    let hit = ui.push_id(at, |ui| card(ui, ROW, &rows)).inner;
+                    tapped = tapped.or_else(|| hit.and_then(|hit| items.get(hit).copied()));
+                }
+            });
+        if let Some(item) = tapped {
+            self.practice_row_tapped(item, &ui.ctx().clone());
+        }
+    }
+
+    /// `item`'s row in its card.
+    fn practice_row(&self, item: Item) -> Option<Row> {
+        let row = |icon: Icon, text: &str| Row::new(Symbol::Icon(icon), text);
+        let more = |text: String| End::More(text);
+        Some(match item {
+            Item::Sections => row(Icon::Sections, "Sections"),
+            Item::Mixer => row(Icon::Mixer, "Mixer"),
+            Item::Tuner => row(Icon::Tuner, "Tuner"),
+            Item::Transpose => {
+                let (_, value) = self.practice_transposition();
+                row(Icon::TuningFork, "Transpose").end(more(value))
+            }
+            Item::Sound => {
+                let track = self.track_name(self.tabs.get(self.active)?.track);
+                row(Icon::StompBox, "Sound")
+                    .tip(format!("Sound of {track}: its instrument and tone"))
+                    .end(more(track))
+            }
+            Item::Staves => row(Icon::Eye, "Staves"),
+            Item::Size => {
+                let zoom = self.settings.practice_zoom * 100.0;
+                row(Icon::ZoomIn, "Size and spacing").end(more(format!("{zoom:.0} %")))
+            }
+            Item::DarkScore => {
+                let dark = self.view.theme.is_dark(self.system_dark());
+                row(Icon::Moon, "Dark score").end(End::Switch(dark))
+            }
+            Item::Songs => {
+                Row::new(Symbol::Song, "Songs").tip("Songs: the recent songs; this one stays open")
+            }
+            Item::Save => {
+                let label = if cfg!(target_arch = "wasm32") {
+                    "Download (.gp)"
+                } else {
+                    "Save"
+                };
+                let keys = self.key_hint(gscore_edit::ActionId::Save);
+                row(Icon::Save, label).tip(format!("{label}{keys}"))
+            }
+            Item::Pdf => row(Icon::Pdf, "Save as PDF"),
+            Item::Settings => {
+                let keys = self.key_hint(gscore_edit::ActionId::OpenSettings);
+                row(Icon::Settings, "Settings").tip(format!("Settings{keys}"))
+            }
+            Item::ScreenOn => row(Icon::ScreenOn, "Keep the screen on")
+                .end(End::Switch(self.settings.keep_screen_on)),
+            Item::ByWidth => row(Icon::FitWidth, "Choose by screen width")
+                .tip("Choose by screen width: on a wide screen the full interface shows")
+                .end(End::Switch(self.practice_by_width())),
+            Item::FullInterface => {
+                let keys = self.key_hint(gscore_edit::ActionId::TogglePracticeView);
+                row(Icon::FullInterface, "Full interface").tip(format!("Full interface{keys}"))
+            }
+            Item::Loop
+            | Item::Speed
+            | Item::Trainer
+            | Item::CountIn
+            | Item::Click
+            | Item::ReturnOnStop
+            | Item::Mute
+            | Item::Solo
+            | Item::Video
+            | Item::Hear => return None,
+        })
+    }
+
+    /// Whether the screen's width chooses between this view and the full interface.
+    fn practice_by_width(&self) -> bool {
+        PracticeChoice::parse(&self.settings.practice_view) == PracticeChoice::Auto
+    }
+
+    /// Does what `item`'s row is for: switches it, opens its page, or puts the drawer away
+    /// for what opens over the score.
+    fn practice_row_tapped(&mut self, item: Item, ctx: &egui::Context) {
+        match item {
+            Item::DarkScore => {
+                self.view.theme = if self.view.theme.is_dark(self.system_dark()) {
+                    crate::state::ThemeChoice::Light
+                } else {
+                    crate::state::ThemeChoice::Dark
+                };
+            }
+            Item::Songs => self.show_practice_songs(true),
+            Item::Save => {
+                self.practice.drawer = false;
+                self.save_song(ctx);
+            }
+            Item::Pdf => {
+                self.practice.drawer = false;
+                self.ask_export(crate::export::ExportFormat::Pdf, ctx);
+            }
+            Item::ScreenOn => self.settings.keep_screen_on = !self.settings.keep_screen_on,
+            // A switch that stays: off keeps this view whatever the width.
+            Item::ByWidth => self.set_practice_view(if self.practice_by_width() {
+                PracticeChoice::On
+            } else {
+                PracticeChoice::Auto
+            }),
+            Item::FullInterface => {
+                self.practice.drawer = false;
+                self.set_practice_view(PracticeChoice::Off);
+            }
+            page => self.practice.page = Some(page),
+        }
     }
 
     /// Draws `item` in `rect` and does what it was asked to.
     fn practice_tile(&mut self, ui: &mut egui::Ui, item: Item, rect: Rect) {
-        let ctx = ui.ctx().clone();
         match item {
             Item::Loop => {
                 let looping = self.playback.loop_selection();
@@ -261,120 +411,6 @@ impl GuitarScoreApp {
                 }
             }
             Item::Mute | Item::Solo => self.practice_mute_solo(ui, item, rect),
-            Item::Transpose => {
-                let (transposition, value) = self.practice_transposition();
-                let look = Tile::default().badge((transposition != 0).then_some(value));
-                if tile_button(ui, rect, Icon::TuningFork, "Transpose", "Transpose", &look)
-                    .clicked()
-                {
-                    self.practice.page = Some(item);
-                }
-            }
-            Item::Mixer => {
-                let open = self.practice.mixer;
-                let look = Tile::switch(ui, open);
-                if tile_button(ui, rect, Icon::Mixer, "Mixer", "Mixer", &look).clicked() {
-                    self.practice.drawer = false;
-                    self.practice.mixer = !open;
-                }
-            }
-            Item::Sound => {
-                let Some(track) = self.tabs.get(self.active).map(|tab| tab.track) else {
-                    return;
-                };
-                let label = format!(
-                    "Sound of {}: its instrument and tone",
-                    self.track_name(track)
-                );
-                if tile_button(ui, rect, Icon::StompBox, "Sound", &label, &Tile::default())
-                    .clicked()
-                {
-                    self.practice.page = Some(item);
-                }
-            }
-            Item::Staves => {
-                if tile_button(ui, rect, Icon::Eye, "Staves", "Staves", &Tile::default()).clicked()
-                {
-                    self.practice.page = Some(item);
-                }
-            }
-            Item::Size => {
-                let zoom = self.settings.practice_zoom;
-                let look = Tile::default().badge(Some(format!("{:.0}%", zoom * 100.0)));
-                if tile_button(ui, rect, Icon::ZoomIn, "Score size", "Score size", &look).clicked()
-                {
-                    self.practice.page = Some(item);
-                }
-            }
-            Item::Tuner => {
-                if tile_button(ui, rect, Icon::Tuner, "Tuner", "Tuner", &Tile::default()).clicked()
-                {
-                    self.practice.page = Some(item);
-                }
-            }
-            Item::Settings => {
-                if tile_button(
-                    ui,
-                    rect,
-                    Icon::Settings,
-                    "Settings",
-                    &format!(
-                        "Settings{}",
-                        self.key_hint(gscore_edit::ActionId::OpenSettings)
-                    ),
-                    &Tile::default(),
-                )
-                .clicked()
-                {
-                    self.practice.page = Some(item);
-                }
-            }
-            Item::Save => {
-                let label = if cfg!(target_arch = "wasm32") {
-                    "Download (.gp)"
-                } else {
-                    "Save"
-                };
-                if tile_button(
-                    ui,
-                    rect,
-                    Icon::Save,
-                    label,
-                    &format!("{label}{}", self.key_hint(gscore_edit::ActionId::Save)),
-                    &Tile::default(),
-                )
-                .clicked()
-                {
-                    self.practice.drawer = false;
-                    self.save_song(&ctx);
-                }
-            }
-            Item::Pdf => {
-                let look = Tile::default();
-                if tile_button(ui, rect, Icon::Pdf, "Save as PDF", "Save as PDF", &look).clicked() {
-                    self.practice.drawer = false;
-                    self.ask_export(crate::export::ExportFormat::Pdf, &ctx);
-                }
-            }
-            Item::FullInterface => {
-                let look = Tile::default();
-                if tile_button(
-                    ui,
-                    rect,
-                    Icon::FullInterface,
-                    "Full interface",
-                    &format!(
-                        "Full interface{}",
-                        self.key_hint(gscore_edit::ActionId::TogglePracticeView)
-                    ),
-                    &look,
-                )
-                .clicked()
-                {
-                    self.practice.drawer = false;
-                    self.set_practice_view(PracticeChoice::Off);
-                }
-            }
             Item::Video => {
                 let shown = !self.video.hidden;
                 let look = Tile::switch(ui, shown);
@@ -382,30 +418,7 @@ impl GuitarScoreApp {
                     self.show_practice_video(!shown);
                 }
             }
-            Item::Hear => {
-                let heard = self
-                    .linked_video()
-                    .map(|(_, state)| self.heard_media(&state))
-                    .unwrap_or_default();
-                let halves = [
-                    (Icon::Camera, "Original", heard.video),
-                    (Icon::Notes, "Score", heard.song),
-                ];
-                if let Some(at) = split_tile(ui, rect, halves) {
-                    // The original sound comes with its picture.
-                    if at == 0 {
-                        self.show_practice_video(true);
-                    }
-                    self.hear_only(at == 0);
-                    self.practice.video_sound_kept = false;
-                }
-            }
-            Item::Sections => {
-                let look = Tile::default();
-                if tile_button(ui, rect, Icon::Sections, "Sections", "Sections", &look).clicked() {
-                    self.practice.page = Some(item);
-                }
-            }
+            Item::Hear => self.practice_hear(ui, rect),
             Item::ReturnOnStop => {
                 let back = self.settings.return_on_stop;
                 let look = Tile::switch(ui, back);
@@ -422,54 +435,8 @@ impl GuitarScoreApp {
                     self.set_return_on_stop(!back);
                 }
             }
-            Item::ScreenOn => self.practice_screen_on(ui, rect),
-            Item::DarkScore => {
-                let dark = self.view.theme.is_dark(self.system_dark());
-                let look = Tile::switch(ui, dark);
-                if tile_button(ui, rect, Icon::Moon, "Dark score", "Dark score", &look).clicked() {
-                    self.view.theme = if dark {
-                        crate::state::ThemeChoice::Light
-                    } else {
-                        crate::state::ThemeChoice::Dark
-                    };
-                }
-            }
-            Item::ByWidth => {
-                // A switch that stays: off keeps this view whatever the width.
-                let auto =
-                    PracticeChoice::parse(&self.settings.practice_view) == PracticeChoice::Auto;
-                let look = Tile::switch(ui, auto);
-                if tile_button(
-                    ui,
-                    rect,
-                    Icon::FitWidth,
-                    "Choose by screen width",
-                    "Choose by screen width: on a wide screen the full interface shows",
-                    &look,
-                )
-                .clicked()
-                {
-                    self.set_practice_view(if auto {
-                        PracticeChoice::On
-                    } else {
-                        PracticeChoice::Auto
-                    });
-                }
-            }
-            Item::Songs => {
-                if tile_button(
-                    ui,
-                    rect,
-                    Icon::Open,
-                    "Songs",
-                    "Songs: the recent songs; this one stays open",
-                    &Tile::default(),
-                )
-                .clicked()
-                {
-                    self.show_practice_songs(true);
-                }
-            }
+            // A row in a card.
+            _ => {}
         }
     }
 
@@ -536,8 +503,19 @@ impl GuitarScoreApp {
                             .clamp(crate::state::ZOOM_RANGE.0, crate::state::ZOOM_RANGE.1);
                     });
                     self.settings.practice_zoom = zoomed;
+                    ui.add_space(8.0);
+                    let spacing = self.practice_note_spacing(&ctx);
+                    if let Some(step) = spacing_row(ui, spacing) {
+                        step.id()
+                            .clone_into(&mut self.settings.practice_note_spacing);
+                    }
                 }
                 Item::Staves => self.practice_staves(ui),
+                Item::Mixer => {
+                    // Under the page's title, above the player.
+                    let most = drawer_height(&ctx) - 2.0 * TARGET - 40.0;
+                    self.practice_mixer(ui, most.max(2.0 * TARGET));
+                }
                 Item::Sound => self.practice_sound(ui, width),
                 Item::Tuner => self.tuner_page(ui, width),
                 Item::Settings => self.practice_settings(ui, width),
@@ -553,6 +531,13 @@ impl GuitarScoreApp {
             }
         });
         ui.add_space(4.0);
+    }
+
+    /// Opens the drawer at the mixer's page, or puts it away while that page shows.
+    pub(in crate::app) fn toggle_practice_mixer(&mut self) {
+        let shown = self.practice.drawer && self.practice.page == Some(Item::Mixer);
+        self.practice.drawer = !shown;
+        self.practice.page = (!shown).then_some(Item::Mixer);
     }
 
     /// The shown track's sound: what plays it and its tone or instrument from a list, as
@@ -713,29 +698,43 @@ impl GuitarScoreApp {
         }
     }
 
-    /// The browser's switch that keeps the screen awake while the song plays.
-    fn practice_screen_on(&mut self, ui: &mut egui::Ui, rect: Rect) {
-        #[cfg(target_arch = "wasm32")]
-        {
-            let on = self.settings.keep_screen_on;
-            let look = Tile::switch(ui, on);
-            if tile_button(
-                ui,
-                rect,
-                Icon::ScreenOn,
-                "Keep the screen on",
-                "Keep the screen on",
-                &look,
-            )
-            .clicked()
-            {
-                self.settings.keep_screen_on = !on;
-            }
+    /// What is heard: the score's own sound, the recording or the video's, whichever the song
+    /// has. One that cannot play here is greyed.
+    fn practice_hear(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let Some(state) = self.linked_media() else {
+            return;
+        };
+        let heard = self.heard_media(&state);
+        let choice = |icon, label, on, why_not| Segment {
+            icon,
+            label,
+            on,
+            why_not,
+        };
+        let mut sources = vec![HeardSource::Score];
+        let mut choices = vec![choice(Icon::Notes, "Score", heard.song, None)];
+        if state.source.is_some() {
+            let missing = (!self.recording_plays_or_decodes())
+                .then_some("The recording's file is not on this device");
+            sources.push(HeardSource::Audio);
+            choices.push(choice(Icon::Waveform, "Audio", heard.recording, missing));
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let _ = (ui, rect);
+        if state.has_video() {
+            let missing = (!self.video.available())
+                .then_some("Videos play only where GuitarScore runs in a browser");
+            sources.push(HeardSource::Video);
+            choices.push(choice(Icon::Camera, "YouTube", heard.video, missing));
         }
+        let Some(source) = segments(ui, rect, &choices).and_then(|at| sources.get(at).copied())
+        else {
+            return;
+        };
+        // The video's sound comes with its picture.
+        if source == HeardSource::Video {
+            self.show_practice_video(true);
+        }
+        self.hear_only(source);
+        self.practice.video_sound_kept = false;
     }
 
     /// The shown track's mute (`Item::Mute`) or solo, coloured as in the mixer.
@@ -792,14 +791,59 @@ impl GuitarScoreApp {
     }
 }
 
+/// The room between the notes: its name, the step and, under them, a slider a finger's height
+/// across the page. Returns the step chosen, if it is another.
+fn spacing_row(
+    ui: &mut egui::Ui,
+    spacing: gscore_layout::NoteSpacing,
+) -> Option<gscore_layout::NoteSpacing> {
+    let steps = gscore_layout::NoteSpacing::ALL;
+    let mut at = steps
+        .iter()
+        .position(|step| *step == spacing)
+        .unwrap_or_default();
+    ui.horizontal(|ui| {
+        ui.label("Note spacing");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(spacing.name());
+        });
+    });
+    ui.scope(|ui| {
+        ui.spacing_mut().slider_width = ui.available_width();
+        ui.spacing_mut().interact_size.y = TARGET;
+        let last = steps.len().saturating_sub(1);
+        let slider = ui.add(
+            egui::Slider::new(&mut at, 0..=last)
+                .show_value(false)
+                .trailing_fill(true),
+        );
+        ui.ctx().accesskit_node_builder(slider.id, |node| {
+            node.set_label("Note spacing slider");
+        });
+    });
+    steps.get(at).copied().filter(|step| *step != spacing)
+}
+
+/// How tall the open drawer may get, its player included: it leaves the score (or, floating
+/// beside it, the track's chip) to be seen.
+fn drawer_height(ctx: &egui::Context) -> f32 {
+    let screen = ctx.content_rect().size();
+    if screen.x >= FLOATING {
+        (screen.y - 132.0).min(700.0)
+    } else {
+        screen.y * 0.6
+    }
+}
+
 /// The title of `item`'s page in the drawer.
 fn page_title(item: Item) -> &'static str {
     match item {
         Item::Trainer => "Speed trainer",
         Item::CountIn => "Count-in",
         Item::Transpose => "Transpose",
-        Item::Size => "Score size",
+        Item::Size => "Size and spacing",
         Item::Staves => "Staves",
+        Item::Mixer => "Mixer",
         Item::Sound => "Sound",
         Item::Tuner => "Tuner",
         Item::Settings => "Settings",
@@ -851,9 +895,13 @@ mod tests {
     #[test]
     fn every_tile_has_a_place_of_its_own_and_no_row_overflows() {
         let mut seen: Vec<Item> = Vec::new();
+        for item in CARDS.iter().copied().flatten() {
+            assert!(!seen.contains(item), "two rows for one control: {item:?}");
+            seen.push(*item);
+        }
         for row in LAYOUT {
             let spans: usize = row.iter().map(|(_, span)| *span).sum();
-            assert!(spans <= COLUMNS, "a row wider than the drawer: {row:?}");
+            assert_eq!(spans, COLUMNS, "a row as wide as the drawer: {row:?}");
             for (item, span) in *row {
                 assert!(!seen.contains(item), "two tiles for one control: {item:?}");
                 seen.push(*item);

@@ -26,12 +26,23 @@ fn practice_stepping_file(
     step: f32,
     file: &str,
 ) -> Harness<'static, GuitarScoreApp> {
+    practice_scaled(size, step, file, 1.0)
+}
+
+/// [`practice_stepping_file`] with `scale` pixels to a point, as a phone's screen has.
+fn practice_scaled(
+    size: egui::Vec2,
+    step: f32,
+    file: &str,
+    scale: f32,
+) -> Harness<'static, GuitarScoreApp> {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata")
         .join(file);
     let mut harness = Harness::builder()
         .with_size(size)
         .with_step_dt(step)
+        .with_pixels_per_point(scale)
         .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
     let started = Instant::now();
     while harness.state().is_busy() {
@@ -47,6 +58,25 @@ fn practice_stepping_file(
     harness.get_by_label("More controls").click();
     harness.run_steps(4);
     harness
+}
+
+/// Taps a row of the drawer's cards, scrolled to as a finger would.
+#[allow(clippy::expect_used)] // a test's step
+fn tap_row(harness: &mut Harness<'static, GuitarScoreApp>, label: &str) {
+    let row = |harness: &Harness<'static, GuitarScoreApp>| {
+        let mut rows = harness
+            .query_all_by_label(label)
+            .filter(|node| matches!(node.accesskit_node().role(), Role::Button | Role::Switch));
+        rows.next().expect("the row").rect()
+    };
+    let node = harness.query_all_by_label(label).next().expect("the row");
+    node.scroll_to_me();
+    harness.run_steps(8);
+    let at = row(harness).center();
+    harness.hover_at(at);
+    harness.drag_at(at);
+    harness.drop_at(at);
+    harness.run_steps(4);
 }
 
 #[test]
@@ -84,8 +114,7 @@ fn the_player_and_everything_else_are_in_the_drawer() {
 #[test]
 fn the_full_interface_tile_leaves_the_practice_view() {
     let mut harness = practice(egui::vec2(1180.0, 820.0));
-    harness.get_by_label("Full interface").click();
-    harness.run_steps(4);
+    tap_row(&mut harness, "Full interface");
     assert_eq!(harness.state().settings().practice_view, "off");
 }
 
@@ -95,11 +124,9 @@ fn the_dark_score_tile_switches_the_page_dark_and_back() {
     for size in [egui::vec2(1180.0, 820.0), egui::vec2(390.0, 760.0)] {
         let mut harness = practice(size);
         assert_eq!(harness.state().view().theme, ThemeChoice::Light);
-        harness.get_by_label("Dark score").click();
-        harness.run_steps(4);
+        tap_row(&mut harness, "Dark score");
         assert_eq!(harness.state().view().theme, ThemeChoice::Dark, "{size:?}");
-        harness.get_by_label("Dark score").click();
-        harness.run_steps(4);
+        tap_row(&mut harness, "Dark score");
         assert_eq!(harness.state().view().theme, ThemeChoice::Light, "{size:?}");
     }
 }
@@ -131,8 +158,7 @@ fn the_count_in_is_switched_on_and_off_in_the_drawer() {
 #[test]
 fn the_tuner_is_a_drawer_page_that_stops_when_left() {
     let mut harness = practice(egui::vec2(1180.0, 820.0));
-    harness.get_by_role_and_label(Role::Button, "Tuner").click();
-    harness.run_steps(4);
+    tap_row(&mut harness, "Tuner");
     // As the window, it opens listening (the browser: on the tone, until the
     // microphone is allowed), without a Close of its own.
     assert!(
@@ -170,18 +196,14 @@ fn the_tuner_is_a_drawer_page_that_stops_when_left() {
 #[test]
 fn a_phones_tuner_page_fits_listening() {
     let mut harness = practice(egui::vec2(390.0, 760.0));
-    harness.get_by_role_and_label(Role::Button, "Tuner").click();
-    harness.run_steps(4);
+    tap_row(&mut harness, "Tuner");
     harness.snapshot("practice_tuner_listen_phone");
 }
 
 #[test]
 fn the_settings_page_has_the_click_and_opens_every_setting_as_a_sheet() {
     let mut harness = practice(egui::vec2(1180.0, 820.0));
-    harness
-        .get_by_role_and_label(Role::Button, "Settings")
-        .click();
-    harness.run_steps(4);
+    tap_row(&mut harness, "Settings");
     assert!(harness.query_all_by_label("Click volume").next().is_some());
     harness.get_by_label("All settings…").click();
     harness.run_steps(4);
@@ -218,8 +240,7 @@ fn the_songs_tile_shows_the_start_over_the_song_and_back_returns() {
         harness.get_by_label("More controls").click();
         harness.run_steps(4);
     }
-    harness.get_by_label("Songs").click();
-    harness.run_steps(4);
+    tap_row(&mut harness, "Songs");
     assert!(harness.query_by_label("Recent songs").is_some());
     assert!(
         harness.query_by_label("Play").is_none(),
@@ -271,7 +292,8 @@ fn the_player_sits_in_the_drawer_under_its_tiles_with_the_drawers_button() {
                 "nothing overlaps at {size:?}"
             );
             if open {
-                let tile = harness.get_by_label("Save as PDF").rect();
+                let tile = harness.get_by_label("Return on Stop").rect();
+                assert!(tile.top() > 0.0, "all tiles on the screen at {size:?}");
                 assert!(play.top() > tile.bottom(), "play under the tiles");
                 harness.get_by_label("Fewer controls").click();
                 harness.run_steps(4);
@@ -294,8 +316,7 @@ fn the_sound_chain_covers_all_but_the_drawer() {
             harness.run_steps(4);
         }
         // The Sound tile's page, then its way to the whole chain.
-        harness.get_by_label("Sound").click();
-        harness.run_steps(4);
+        tap_row(&mut harness, "Sound");
         harness
             .query_all_by_label_contains("Sound chain of")
             .next()
@@ -369,8 +390,7 @@ fn the_staves_tile_switches_the_shown_tracks_staves_as_an_edit() {
             .staves()
     };
     let before = staves(&harness);
-    harness.get_by_label("Staves").click();
-    harness.run_steps(4);
+    tap_row(&mut harness, "Staves");
     harness.get_by_label("Slash notation").click();
     harness.run_steps(4);
     assert_eq!(staves(&harness).slash(), !before.slash());
@@ -473,7 +493,7 @@ fn the_desktops_title_bar_leads_back_to_the_full_interface() {
 }
 
 #[test]
-fn on_a_phone_the_mixer_is_volume_mute_and_solo() {
+fn the_mixer_is_a_page_with_volume_mute_and_solo() {
     let mut harness = practice(egui::vec2(390.0, 760.0));
     harness.get_by_label("Mixer").click();
     harness.run_steps(6);
@@ -497,12 +517,24 @@ fn on_a_phone_the_mixer_is_volume_mute_and_solo() {
             .is_some_and(|track| track.is_muted()),
         "the row's mute mutes the track"
     );
-    // On a wide screen the strips show them all.
+    harness.remove_cursor();
+    harness.snapshot("practice_mixer_phone");
+    harness.get_by_label("Back").click();
+    harness.run_steps(4);
+    assert!(
+        harness.query_by_label("Loop").is_some(),
+        "back to the tiles"
+    );
+    // The same page on a wide screen, and by its key from anywhere.
     let mut wide = practice(egui::vec2(1180.0, 820.0));
-    wide.get_by_label("Mixer").click();
+    wide.get_by_label("Fewer controls").click();
+    wide.run_steps(4);
+    wide.key_press(egui::Key::F3);
     wide.run_steps(6);
-    assert!(wide.query_by_label("Reverb Rhythm Guitar").is_some());
-    assert!(wide.query_by_label("Sends Rhythm Guitar").is_none());
+    assert!(wide.query_by_label("Mute Rhythm Guitar").is_some());
+    wide.key_press(egui::Key::F3);
+    wide.run_steps(6);
+    assert!(wide.query_by_label("Mute Rhythm Guitar").is_none());
 }
 
 /// Nothing pops up over the practice view when something goes wrong: the message waits,
@@ -578,8 +610,7 @@ fn practice_with_sections() -> Harness<'static, GuitarScoreApp> {
 #[test]
 fn the_sections_tile_goes_to_a_section_and_selects_it() {
     let mut harness = practice_with_sections();
-    harness.get_by_label("Sections").click();
-    harness.run_steps(4);
+    tap_row(&mut harness, "Sections");
     assert!(
         harness.query_by_label("Loop").is_none(),
         "a page of its own"
@@ -636,8 +667,7 @@ fn the_songs_start_opens_a_link_in_the_window_to_paste_it_into() {
         harness.query_by_label("Open a link").is_none(),
         "no tile of its own"
     );
-    harness.get_by_label("Songs").click();
-    harness.run_steps(4);
+    tap_row(&mut harness, "Songs");
     harness.get_by_label("Open a link…").click();
     harness.run_steps(4);
     assert!(harness.query_by_label("Share Link").is_some());
@@ -660,8 +690,133 @@ fn greyed_staff_switches_say_why() {
         harness.run_steps(4);
     };
     let mut harness = practice(egui::vec2(390.0, 760.0));
-    harness.get_by_label("Staves").click();
-    harness.run_steps(4);
+    tap_row(&mut harness, "Staves");
     run(&mut harness, "set_track_staves track=1 staves=tab");
     says(&mut harness, "Tablature", "At least one staff must stay on");
+}
+
+/// The start as a phone shows it: the logo, the song that is open, the ways to open
+/// another, and the recent songs.
+#[test]
+fn a_phones_start_has_its_rows_in_cards() {
+    let mut harness = practice_scaled(egui::vec2(390.0, 760.0), 0.25, "basic/multi_staff.gp", 2.0);
+    let testdata = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic");
+    for file in ["note_lengths.gp", "steel_guitar_dadgad.gp"] {
+        let ctx = harness.ctx.clone();
+        harness.state_mut().open(testdata.join(file), &ctx);
+        while harness.state().is_busy() {
+            harness.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        harness.run_steps(4);
+    }
+    if harness.query_by_label("Songs").is_none() {
+        harness.get_by_label("More controls").click();
+        harness.run_steps(4);
+    }
+    tap_row(&mut harness, "Songs");
+    let _ = harness.get_by_label("GuitarScore logo");
+    for row in [
+        "Open a song\u{2026}",
+        "Open a link\u{2026}",
+        "multi_staff.gp",
+    ] {
+        let rect = harness.get_by_label(row).rect();
+        assert!(rect.height() >= 44.0, "{row}: a finger's height");
+    }
+    harness.remove_cursor();
+    harness.run_steps(4);
+    harness.snapshot("practice_start_phone");
+    // A recent song opens from its row.
+    harness.get_by_label("multi_staff.gp").click();
+    harness.run_steps(8);
+    assert!(harness.query_by_label("Recent songs").is_none());
+}
+
+/// On a wide screen the start's cards stay a column in the middle.
+#[test]
+fn the_starts_cards_stay_in_the_middle_of_a_wide_screen() {
+    let mut harness = practice(egui::vec2(1400.0, 800.0));
+    tap_row(&mut harness, "Songs");
+    let row = harness.get_by_label("Open a song\u{2026}").rect();
+    assert_eq!((row.center().x, row.width()), (700.0, 560.0));
+}
+
+/// The drawer as a phone shows it: full rows of tiles, then the cards, which scroll.
+#[test]
+fn a_phones_drawer_has_tiles_for_playing_and_cards_for_the_rest() {
+    let mut harness = practice_scaled(egui::vec2(390.0, 760.0), 0.25, "basic/multi_staff.gp", 2.0);
+    harness.remove_cursor();
+    harness.run_steps(4);
+    harness.snapshot("practice_drawer_phone");
+    let loops = harness.get_by_label("Loop").rect();
+    assert!(loops.top() > 200.0, "the score stays to be seen: {loops:?}");
+    let last = harness.get_by_label("Full interface");
+    last.scroll_to_me();
+    harness.run_steps(8);
+    harness.snapshot("practice_drawer_phone_end");
+}
+
+/// The floating drawer on a screen of `size`: beside the score, all its tiles on the screen.
+fn floating_drawer(size: egui::Vec2, name: &str) {
+    let mut harness = practice(size);
+    harness.remove_cursor();
+    harness.run_steps(4);
+    let top = harness.get_by_label("Loop").rect().top();
+    assert!(top > 0.0, "{size:?}: {top}");
+    harness.snapshot(name);
+}
+
+#[test]
+fn a_phone_held_sideways_has_every_tile_on_the_screen() {
+    floating_drawer(egui::vec2(844.0, 390.0), "practice_drawer_sideways");
+}
+
+#[test]
+fn a_tablets_drawer_stays_clear_of_the_tracks_chip() {
+    floating_drawer(egui::vec2(1180.0, 820.0), "practice_drawer_tablet");
+}
+
+/// The practice view has a note spacing of its own: dense on a phone (two bars a line, held
+/// upright or sideways), normal on a larger screen, until the drawer's slider chooses one. The
+/// full interface keeps its own.
+#[test]
+fn the_practice_view_has_its_own_note_spacing() {
+    use gscore_layout::NoteSpacing;
+    let first_line = |harness: &Harness<'static, GuitarScoreApp>| {
+        let layout = harness.state().document().unwrap().shown_layout().unwrap();
+        let places = &layout.places.measures;
+        let bars = places.iter().filter(|place| place.system == 0).count();
+        (bars, places.first().unwrap().right)
+    };
+    let mut harness = practice(egui::vec2(390.0, 760.0));
+    assert_eq!(first_line(&harness).0, 2, "dense on a phone");
+    tap_row(&mut harness, "Size and spacing");
+    harness.run_steps(4);
+    let slider = harness.get_by_label("Note spacing slider").rect();
+    assert!(slider.height() >= 40.0, "a finger's height: {slider:?}");
+    harness.snapshot("practice_size_phone");
+    let end = slider.right_center() - egui::vec2(2.0, 0.0);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerMoved(end));
+        harness.event(egui::Event::PointerButton {
+            pos: end,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(3);
+    }
+    assert_eq!(
+        harness.state().settings().practice_note_spacing,
+        NoteSpacing::VeryWide.id()
+    );
+    assert_eq!(first_line(&harness).0, 1, "the score follows at once");
+    assert_eq!(harness.state().view().note_spacing, NoteSpacing::Normal);
+
+    // The full interface's spacing changes nothing here.
+    let chosen = first_line(&harness);
+    harness.state_mut().view_mut().note_spacing = NoteSpacing::ExtremelyDense;
+    harness.run_steps(6);
+    assert_eq!(first_line(&harness), chosen);
 }

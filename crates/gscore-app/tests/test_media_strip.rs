@@ -3576,7 +3576,7 @@ fn the_practice_view_shows_a_small_video_driven_from_the_drawer() {
     harness.get_by_label("Score").click();
     harness.run_steps(2);
     assert_eq!(heard(&harness), (true, false), "only the score is heard");
-    harness.get_by_label("Original").click();
+    harness.get_by_label("YouTube").click();
     harness.run_steps(2);
     assert_eq!(heard(&harness), (false, true), "only the video is heard");
 
@@ -3598,7 +3598,7 @@ fn the_practice_view_shows_a_small_video_driven_from_the_drawer() {
     harness.get_by_label("Video").click();
     harness.run_steps(3);
     assert_eq!(heard(&harness), (true, false), "the score stays");
-    harness.get_by_label("Original").click();
+    harness.get_by_label("YouTube").click();
     harness.run_steps(3);
     assert!(!harness.state().video_hidden());
     assert_eq!(heard(&harness), (false, true));
@@ -3628,6 +3628,9 @@ fn the_practice_video_hides_behind_the_songs_start() {
         harness.get_by_label("More controls").click();
         harness.run_steps(3);
     }
+    // A row in the drawer's cards: scrolled to first.
+    harness.get_by_label("Songs").scroll_to_me();
+    harness.run_steps(8);
     harness.get_by_label("Songs").click();
     harness.run_steps(4);
     assert!(
@@ -4163,5 +4166,58 @@ fn a_fixed_tempo_waits_for_the_recording_to_be_muted() {
     harness.get_by_label("60 BPM").click();
     settle(&mut harness);
     assert_eq!(harness.state().playback().fixed_tempo(), Some(60));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A song with a recording alone, in the practice view: the drawer changes between the
+/// score's own sound and the recording; with a video too, only the one chosen is heard.
+#[test]
+fn the_practice_drawer_changes_between_score_audio_and_video() {
+    let heard = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        let state: serde_json::Value = serde_json::from_str(song.media_state().unwrap()).unwrap();
+        (
+            !state["song_muted"].as_bool().unwrap_or(false),
+            !state["mute"].as_bool().unwrap_or(false),
+            !state["video_level"]["muted"].as_bool().unwrap_or(false),
+        )
+    };
+    let (mut harness, dir) = linked(false);
+    harness.set_size(egui::vec2(390.0, 760.0));
+    harness
+        .state_mut()
+        .set_practice_view(gscore_app::PracticeChoice::On);
+    harness.run_steps(6);
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run_steps(2);
+    }
+    harness.get_by_label("More controls").click();
+    harness.run_steps(6);
+    assert!(harness.query_by_label("YouTube").is_none(), "no video");
+    for (label, expected) in [("Score", (true, false)), ("Audio", (false, true))] {
+        harness.get_by_label(label).click();
+        harness.run_steps(4);
+        let (song, recording, video) = heard(&harness);
+        assert_eq!((song, recording), expected, "{label}");
+        assert!(video, "a video linked later is not silent");
+    }
+    harness.snapshot("practice_hear_audio");
+
+    harness
+        .state_mut()
+        .set_video_player(Some(Box::new(FakeVideo::new(5_000_000))));
+    link_video(&mut harness);
+    harness.run_steps(6);
+    for (label, expected) in [
+        ("YouTube", (false, false, true)),
+        ("Audio", (false, true, false)),
+        ("Score", (true, false, false)),
+    ] {
+        harness.get_by_label(label).click();
+        harness.run_steps(4);
+        assert_eq!(heard(&harness), expected, "{label}");
+    }
+    harness.snapshot("practice_hear_video");
     let _ = std::fs::remove_dir_all(dir);
 }

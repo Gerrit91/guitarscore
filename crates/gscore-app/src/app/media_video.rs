@@ -325,6 +325,14 @@ impl Default for VideoView {
     }
 }
 
+/// What the practice view plays: the score's own sound, the recording or the video's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HeardSource {
+    Score,
+    Audio,
+    Video,
+}
+
 impl VideoView {
     /// Whether the installed player (if any) can show a video.
     pub(super) fn available(&self) -> bool {
@@ -1159,18 +1167,34 @@ impl GuitarScoreApp {
         picture
     }
 
-    /// Hears only the video's own sound (`video`) or only the score, ending any solo: the
-    /// practice drawer's sound choice. Nothing changes without a linked video.
-    pub(super) fn hear_only(&mut self, video: bool) {
-        let Some((_, state)) = self.linked_video() else {
+    /// The open song's recording and video, if it links either (play along on or off); none in
+    /// a diff or merge view.
+    pub(super) fn linked_media(&self) -> Option<MediaState> {
+        let tab = self.tabs.get(self.active).filter(|tab| tab.shows_media())?;
+        let state = MediaState::of_song(tab.document.song())?;
+        (state.source.is_some() || state.has_video()).then_some(state)
+    }
+
+    /// Hears only `source`, ending any solo: the practice drawer's sound choice. Nothing
+    /// changes in a song that links neither a recording nor a video.
+    pub(super) fn hear_only(&mut self, source: HeardSource) {
+        let Some(state) = self.linked_media() else {
             return;
         };
         let mut next = state.clone();
+        // The score alone needs nothing of the play along, the others do.
+        next.enabled |= source != HeardSource::Score;
         next.recording.soloed = false;
         next.video_level.soloed = false;
         next.song_soloed = false;
-        next.video_level.muted = !video;
-        next.song_muted = video;
+        // Only what is linked: a video added later is not to start silent.
+        if next.source.is_some() {
+            next.recording.muted = source != HeardSource::Audio;
+        }
+        if next.has_video() {
+            next.video_level.muted = source != HeardSource::Video;
+        }
+        next.song_muted = source != HeardSource::Score;
         if next != state {
             self.apply_command(
                 Command::SetSongMedia {
