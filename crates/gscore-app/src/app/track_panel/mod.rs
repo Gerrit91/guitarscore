@@ -1247,7 +1247,7 @@ impl GuitarScoreApp {
         let mut actions = SoundActions::default();
         let mut chosen = None;
         let player = &panel.player;
-        if let Some(source) = super::tone_picker::source_switch(ui, player) {
+        if let Some(source) = super::tone_picker::practice_source_switch(ui, player) {
             actions.source = Some(source);
         }
         ui.add_space(6.0);

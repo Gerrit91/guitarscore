@@ -59,10 +59,15 @@ impl Listening {
                 corrections.get(i).copied().unwrap_or_default(),
             ))
         });
-        display(ui, &mut self.readout, target, state);
+        let level = if window {
+            style::tokens(ui).control
+        } else {
+            style::tokens(ui).control_hover
+        };
+        display(ui, &mut self.readout, target, state, level);
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            ui.spacing_mut().item_spacing = vec2(if window { 4.0 } else { 3.0 }, 4.0);
             ui.spacing_mut().button_padding.x = 4.0;
             if ui
                 .add(egui::Button::new("Chromatic").selected(self.target.is_none()))
@@ -97,11 +102,12 @@ impl Listening {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let mut muted = !self.passthrough;
-            if ui
-                .add(style::switch(&mut muted, "Mute monitor"))
-                .on_hover_text(PASSTHROUGH_HELP)
-                .changed()
-            {
+            let switch = if window {
+                ui.add(style::switch(&mut muted, "Mute monitor"))
+            } else {
+                crate::app::practice::switch_row(ui, &mut muted, "Mute monitor")
+            };
+            if switch.on_hover_text(PASSTHROUGH_HELP).changed() || muted == self.passthrough {
                 self.passthrough = !muted;
             }
         }
@@ -177,6 +183,23 @@ impl Listening {
 /// clicked. The practice drawer's page (not the `window`) leaves the channel out.
 fn input_line(ui: &mut Ui, app: &GuitarScoreApp, window: bool) -> bool {
     let input = &app.settings.audio_input;
+    // The drawer's page is low: one line there, its name cut before the button.
+    #[cfg(not(target_arch = "wasm32"))]
+    if !window {
+        let name = input.name.as_deref().or(input.device.as_deref());
+        let name = name.unwrap_or("No input selected");
+        let line = vec2(ui.available_width(), ui.spacing().interact_size.y);
+        return ui
+            .allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
+                let settings = ui.button("Audio I/O…").clicked();
+                ui.label(RichText::new(format!("A4 = {} Hz", input.reference_a)).weak());
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(egui::Label::new(name).truncate());
+                });
+                settings
+            })
+            .inner;
+    }
     #[cfg(not(target_arch = "wasm32"))]
     ui.label(
         input
@@ -257,6 +280,7 @@ fn display(
     readout: &mut readout::Readout,
     target: Option<(u8, f32)>,
     state: InputState,
+    level: egui::Color32,
 ) {
     let meter = readout.meter;
     let tokens = style::tokens(ui);
@@ -354,5 +378,5 @@ fn display(
     } else {
         readout.dot = None;
     }
-    ui.horizontal(|ui| crate::app::input_level::show(ui, meter.map(|m| m.peak)));
+    ui.horizontal(|ui| crate::app::input_level::show_on(ui, meter.map(|m| m.peak), level));
 }

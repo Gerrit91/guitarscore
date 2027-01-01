@@ -20,8 +20,10 @@ use crate::app::style;
 
 use super::PracticeChoice;
 use super::TARGET;
-use super::rows::{End, Row, Symbol, card};
-use super::tiles::{BADGE_ROOM, Segment, Tile, back_button, count_in_row, segments, tile_button};
+use super::rows::{End, INSET, Row, Symbol, caption, card, line, panel};
+use super::tiles::{
+    BADGE_ROOM, Segment, Tile, back_button, count_in_row, segment_row, segments, tile_button,
+};
 use super::widgets::{stepper_row, switch_row, trainer_settings};
 
 /// From this screen width on, the drawer floats instead of widening the bottom bar.
@@ -458,13 +460,33 @@ impl GuitarScoreApp {
             tokens.text,
         );
         ui.add_space(4.0);
-        ui.scope(|ui| {
+        // The Sections and the Mixer scroll their own rows; another page scrolls as a whole
+        // where the screen is too low for it, as a phone's held sideways.
+        let high = ctx.content_rect().height();
+        let room = if ctx.content_rect().width() >= FLOATING {
+            // The drawer's own margins, and the window's title bar.
+            high - 2.0 * TARGET - 96.0
+        } else {
+            high * 0.8 - 2.0 * TARGET - 40.0
+        };
+        let room = match item {
+            Item::Sections | Item::Mixer => f32::INFINITY,
+            _ => room.max(2.0 * TARGET),
+        };
+        let page = egui::ScrollArea::vertical()
+            .id_salt(("practice_page", page_title(item)))
+            .max_height(room)
+            .min_scrolled_height(room.min(high))
+            .auto_shrink([false, true]);
+        page.show(ui, |ui| {
             ui.set_width(width);
             match item {
                 Item::Trainer => {
                     let trainer = self.playback.trainer();
                     let mut changed = trainer;
-                    trainer_settings(ui, &mut changed, self.playback.trainer_passes());
+                    panel(ui, INSET, |ui| {
+                        trainer_settings(ui, &mut changed, self.playback.trainer_passes());
+                    });
                     if changed != trainer {
                         self.set_speed_trainer(changed);
                     }
@@ -472,8 +494,11 @@ impl GuitarScoreApp {
                 Item::CountIn => {
                     let (on, bars) = (self.playback.count_in(), self.playback.count_in_bars());
                     let (mut switched, mut chosen) = (on, None);
-                    switch_row(ui, &mut switched, "Count in before playing");
-                    ui.add_enabled_ui(switched, |ui| chosen = count_in_row(ui, bars));
+                    panel(ui, INSET, |ui| {
+                        switch_row(ui, &mut switched, "Count in before playing");
+                        line(ui);
+                        ui.add_enabled_ui(switched, |ui| chosen = count_in_row(ui, bars));
+                    });
                     if switched != on {
                         self.set_count_in(switched);
                     }
@@ -484,7 +509,9 @@ impl GuitarScoreApp {
                 Item::Transpose => {
                     let (_, value) = self.practice_transposition();
                     let mut step = None;
-                    stepper_row(ui, "Transpose (semitones)", &value, |up| step = Some(up));
+                    panel(ui, INSET, |ui| {
+                        stepper_row(ui, "Semitones", &value, |up| step = Some(up));
+                    });
                     if let Some(up) = step {
                         let action = if up {
                             gscore_edit::ActionId::TransposeUpSemitone
@@ -497,28 +524,32 @@ impl GuitarScoreApp {
                 Item::Size => {
                     let zoom = self.settings.practice_zoom;
                     let mut zoomed = zoom;
-                    stepper_row(ui, "Score size", &format!("{:.0} %", zoom * 100.0), |up| {
-                        let factor = if up { 1.1 } else { 1.0 / 1.1 };
-                        zoomed = (zoom * factor)
-                            .clamp(crate::state::ZOOM_RANGE.0, crate::state::ZOOM_RANGE.1);
+                    let spacing = self.practice_note_spacing(&ctx);
+                    let step = panel(ui, INSET, |ui| {
+                        stepper_row(ui, "Score size", &format!("{:.0} %", zoom * 100.0), |up| {
+                            let factor = if up { 1.1 } else { 1.0 / 1.1 };
+                            zoomed = (zoom * factor)
+                                .clamp(crate::state::ZOOM_RANGE.0, crate::state::ZOOM_RANGE.1);
+                        });
+                        line(ui);
+                        ui.add_space(6.0);
+                        spacing_row(ui, spacing)
                     });
                     self.settings.practice_zoom = zoomed;
-                    ui.add_space(8.0);
-                    let spacing = self.practice_note_spacing(&ctx);
-                    if let Some(step) = spacing_row(ui, spacing) {
+                    if let Some(step) = step {
                         step.id()
                             .clone_into(&mut self.settings.practice_note_spacing);
                     }
                 }
-                Item::Staves => self.practice_staves(ui),
+                Item::Staves => panel(ui, INSET, |ui| self.practice_staves(ui)),
                 Item::Mixer => {
                     // Under the page's title, above the player.
                     let most = drawer_height(&ctx) - 2.0 * TARGET - 40.0;
                     self.practice_mixer(ui, most.max(2.0 * TARGET));
                 }
-                Item::Sound => self.practice_sound(ui, width),
+                Item::Sound => self.practice_sound(ui),
                 Item::Tuner => self.tuner_page(ui, width),
-                Item::Settings => self.practice_settings(ui, width),
+                Item::Settings => self.practice_settings(ui),
                 Item::Sections => {
                     if self.practice_sections(ui) {
                         // Back to the tiles: the score shows the section chosen.
@@ -542,7 +573,7 @@ impl GuitarScoreApp {
 
     /// The shown track's sound: what plays it and its tone or instrument from a list, as
     /// tall as the screen leaves room for; a button opens the whole Sound chain.
-    fn practice_sound(&mut self, ui: &mut egui::Ui, width: f32) {
+    fn practice_sound(&mut self, ui: &mut egui::Ui) {
         let Some(track) = self.tabs.get(self.active).map(|tab| tab.track) else {
             return;
         };
@@ -550,13 +581,10 @@ impl GuitarScoreApp {
         let height = ui.ctx().content_rect().height();
         let visible = ((height - 320.0) / 22.0).floor().clamp(3.0, 8.0) as usize;
         self.sound_choice(ui, track, visible);
-        ui.add_space(6.0);
-        let open = ui.add_sized(
-            vec2(width, TARGET),
-            egui::Button::new(format!("Sound chain of {}…", self.track_name(track)))
-                .corner_radius(8.0),
-        );
-        if open.clicked() {
+        ui.add_space(CARD_GAP);
+        let name = format!("Sound chain of {}…", self.track_name(track));
+        let open = card(ui, ROW, &[Row::new(Symbol::Icon(Icon::StompBox), &name)]);
+        if open.is_some() {
             self.practice.page = None;
             self.practice.drawer = false;
             self.open_sound_chain(track);
@@ -565,45 +593,42 @@ impl GuitarScoreApp {
 
     /// The settings a rehearsal reaches for: the click's volume and sound (the drawer's own
     /// tiles have the rest); a button opens every setting, as a sheet.
-    fn practice_settings(&mut self, ui: &mut egui::Ui, width: f32) {
-        ui.horizontal(|ui| {
-            ui.set_min_height(TARGET);
-            ui.label("Click volume");
-            let mut percent = (self.playback.metronome_volume() * 100.0).round();
-            ui.spacing_mut().slider_width = (ui.available_width() - 60.0).max(60.0);
-            let slider = ui.add(
-                super::super::grid::mixer::volume_slider(&mut percent, 0.0..=100.0)
-                    .show_value(true)
-                    .fixed_decimals(0)
-                    .suffix(" %"),
-            );
-            ui.ctx()
-                .accesskit_node_builder(slider.id, |node| node.set_label("Click volume"));
-            if slider.changed() {
-                self.set_metronome_volume(percent / 100.0);
-            }
-        });
-        ui.label("Click sound");
-        let chosen = self.playback.click_sound();
-        ui.horizontal_wrapped(|ui| {
-            for sound in gscore_play::ClickSound::ALL {
-                let tokens = style::tokens(ui);
-                let button = ui.add(
-                    style::choice_button(chosen == sound, sound.label(), tokens)
-                        .min_size(vec2(0.0, TARGET - 8.0)),
+    fn practice_settings(&mut self, ui: &mut egui::Ui) {
+        panel(ui, INSET, |ui| {
+            ui.horizontal(|ui| {
+                ui.set_min_height(TARGET);
+                ui.label("Click volume");
+                let mut percent = (self.playback.metronome_volume() * 100.0).round();
+                ui.spacing_mut().slider_width = (ui.available_width() - 72.0).max(60.0);
+                let slider = ui.add(
+                    super::super::grid::mixer::volume_slider(&mut percent, 0.0..=100.0)
+                        .show_value(true)
+                        .fixed_decimals(0)
+                        .suffix(" %"),
                 );
-                if button.clicked() {
-                    self.set_click_sound(sound);
-                    self.preview_click();
+                ui.ctx()
+                    .accesskit_node_builder(slider.id, |node| node.set_label("Click volume"));
+                if slider.changed() {
+                    self.set_metronome_volume(percent / 100.0);
                 }
-            }
+            });
         });
-        ui.add_space(6.0);
-        let all = ui.add_sized(
-            vec2(width, TARGET),
-            egui::Button::new("All settings…").corner_radius(8.0),
+        ui.add_space(CARD_GAP);
+        caption(ui, "Click sound");
+        let chosen = self.playback.click_sound();
+        let sounds = gscore_play::ClickSound::ALL;
+        let choices = sounds.map(|sound| Segment::new(sound.label(), chosen == sound));
+        if let Some(&sound) = segment_row(ui, &choices).and_then(|at| sounds.get(at)) {
+            self.set_click_sound(sound);
+            self.preview_click();
+        }
+        ui.add_space(CARD_GAP);
+        let all = card(
+            ui,
+            ROW,
+            &[Row::new(Symbol::Icon(Icon::Settings), "All settings…")],
         );
-        if all.clicked() {
+        if all.is_some() {
             self.practice.page = None;
             self.practice.drawer = false;
             self.open_settings_window();
@@ -674,6 +699,9 @@ impl GuitarScoreApp {
                 // The last staff that is on stays on.
                 let enabled = possible && !(on && count == 1);
                 let mut switched = on;
+                if label != "Standard notation" {
+                    line(ui);
+                }
                 let why = if possible {
                     "At least one staff must stay on"
                 } else {
@@ -706,10 +734,9 @@ impl GuitarScoreApp {
         };
         let heard = self.heard_media(&state);
         let choice = |icon, label, on, why_not| Segment {
-            icon,
-            label,
-            on,
+            icon: Some(icon),
             why_not,
+            ..Segment::new(label, on)
         };
         let mut sources = vec![HeardSource::Score];
         let mut choices = vec![choice(Icon::Notes, "Score", heard.song, None)];

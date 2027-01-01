@@ -20,6 +20,14 @@ mod start;
 mod tiles;
 mod widgets;
 
+pub(super) use tiles::{Segment, segment_row};
+pub(super) use widgets::switch_row;
+
+/// A drawer page's card (see [`rows::panel`]) for a page another module draws.
+pub(super) fn panel<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    rows::panel(ui, 10.0, add)
+}
+
 use egui::Rect;
 
 use crate::app::media_video::HeardSource;
@@ -134,6 +142,9 @@ pub(super) struct PracticeState {
     /// called up from (the drawer's Songs tile): Back, or that song again, returns to it at
     /// once; another song that opens ends it.
     songs: Option<super::tab::TabId>,
+    /// How often the start was called up: each time it has a scroll position of its own, so
+    /// it begins at its top, where the way back to the open song is.
+    songs_shown: u64,
 }
 
 /// The room the practice view leaves its video: the screen (below the title bar), and what
@@ -233,6 +244,7 @@ impl GuitarScoreApp {
         self.practice.songs = None;
         if show && let Some(tab) = self.tabs.get(self.active) {
             self.practice.songs = Some(tab.id);
+            self.practice.songs_shown = self.practice.songs_shown.wrapping_add(1);
             self.practice.drawer = false;
             self.practice.page = None;
             self.stop_playback();

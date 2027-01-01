@@ -46,6 +46,7 @@ impl GuitarScoreApp {
         let around = ui.max_rect();
         ui.painter().rect_filled(around, 0.0, tokens.chrome);
         egui::ScrollArea::vertical()
+            .id_salt(("practice_start", self.practice.songs_shown))
             .auto_shrink(false)
             .show(ui, |ui| {
                 let room = ui.available_rect_before_wrap();

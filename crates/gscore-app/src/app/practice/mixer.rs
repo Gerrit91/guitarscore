@@ -123,14 +123,16 @@ impl GuitarScoreApp {
             muted: None,
             soloed: None,
         });
-        let high = most.min(rows_height(rows.len()));
+        // The card has a margin above and below.
+        let high = (most - 12.0).min(rows_height(rows.len()));
         let mut asked = Vec::new();
-        egui::ScrollArea::vertical()
+        let list = egui::ScrollArea::vertical()
             .id_salt("practice_mixer")
             .max_height(high)
             .min_scrolled_height(high)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
+            .auto_shrink([false, true]);
+        super::rows::panel(ui, 10.0, |ui| {
+            list.show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = ROW_GAP;
                 for (index, row) in rows.iter().enumerate() {
                     // Tracks may share a name: each row's widgets are told apart by its
@@ -139,6 +141,7 @@ impl GuitarScoreApp {
                     asked.push((row.kind, row.muted, row.soloed, change.inner));
                 }
             });
+        });
         for (kind, muted, soloed, asked) in asked {
             self.apply_mix_row(kind, muted, soloed, asked);
         }

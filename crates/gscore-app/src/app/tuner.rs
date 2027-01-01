@@ -278,17 +278,28 @@ impl GuitarScoreApp {
 }
 
 /// The row that switches between the reference tone and listening, with the space under it.
+impl TunerState {
+    /// Listens, or plays a tone.
+    fn choose(&mut self, listens: bool) {
+        if !listens {
+            self.listen = None;
+        } else if self.listen.is_none() {
+            self.tone = Tone::default();
+            self.listen = Some(listen::Listening::default());
+        }
+    }
+}
+
 fn modes(ui: &mut egui::Ui, tuner: &mut TunerState) {
     ui.horizontal(|ui| {
         let tokens = style::tokens(ui);
         let tone = style::choice_button(tuner.listen.is_none(), "Play a tone", tokens);
         let listen = style::choice_button(tuner.listen.is_some(), "Listen", tokens);
         if ui.add(tone).clicked() {
-            tuner.listen = None;
+            tuner.choose(false);
         }
-        if ui.add(listen).clicked() && tuner.listen.is_none() {
-            tuner.tone = Tone::default();
-            tuner.listen = Some(listen::Listening::default());
+        if ui.add(listen).clicked() {
+            tuner.choose(true);
         }
     });
     ui.add_space(6.0);
@@ -342,10 +353,15 @@ fn body(
     ui.add_space(8.0);
     let mut note = tuner.note;
     let mut picked = false;
+    // In the drawer a finger steps the note.
+    let step = |sign| {
+        let wide = if window { 0.0 } else { 40.0 };
+        egui::Button::new(sign).min_size(vec2(wide, 0.0))
+    };
     ui.horizontal(|ui| {
         ui.label(RichText::new("Note").color(style::tokens(ui).text_weak));
         if ui
-            .add_enabled(note > LOWEST_NOTE, egui::Button::new("−"))
+            .add_enabled(note > LOWEST_NOTE, step("−"))
             .on_hover_text("A semitone lower")
             .clicked()
         {
@@ -376,7 +392,7 @@ fn body(
             node.set_label("Note to play");
         });
         if ui
-            .add_enabled(note < HIGHEST_NOTE, egui::Button::new("+"))
+            .add_enabled(note < HIGHEST_NOTE, step("+"))
             .on_hover_text("A semitone higher")
             .clicked()
         {
@@ -470,16 +486,29 @@ impl GuitarScoreApp {
         let Some(mut tuner) = self.tuner.take() else {
             return;
         };
-        modes(ui, &mut tuner);
+        let listens = tuner.listen.is_some();
+        let choices = [
+            super::practice::Segment::new("Listen", listens),
+            super::practice::Segment::new("Play a tone", !listens),
+        ];
+        match super::practice::segment_row(ui, &choices) {
+            Some(0) => tuner.choose(true),
+            Some(_) => tuner.choose(false),
+            None => {}
+        }
+        ui.add_space(10.0);
         if let Some(listen) = &mut tuner.listen {
             // Audio I/O… opens the settings as a sheet over the page, which stays.
-            listen.show(ui, self, &strings, capo, false);
+            super::practice::panel(ui, |ui| listen.show(ui, self, &strings, capo, false));
             self.tuner = Some(tuner);
             return;
         }
         tuner.tone.remember_error();
         tuner.tone.reference = Some(self.settings.audio_input.reference_a);
-        let (request, _) = body(ui, &mut tuner, width, &strings, self, false);
+        // The note's row keeps to what the card and its larger buttons leave.
+        let (request, _) = super::practice::panel(ui, |ui| {
+            body(ui, &mut tuner, width - 30.0, &strings, self, false)
+        });
         match request {
             Some(ToneRequest::Play(note)) => tuner
                 .tone
