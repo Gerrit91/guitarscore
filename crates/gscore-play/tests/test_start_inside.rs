@@ -95,7 +95,13 @@ fn a_count_in_leads_into_the_held_note_with_its_bend_where_it_is() {
     let bent = [TestNote::new(3, 2).with_bend(4)];
     let song = testing::song_with_notes(&[(1, &bent)]).unwrap();
     let sequence = Sequence::new(&song, None).unwrap();
-    let clicks = count_in(&song, at(0, 0), 1, Click::default()).unwrap();
+    let clicks = count_in(
+        &song,
+        at(0, 0),
+        gscore_play::CountIn::default(),
+        Click::default(),
+    )
+    .unwrap();
     let start = 2 * QUARTER;
     let led = lead_in(&sequence, &clicks, start);
     let ons: Vec<u64> = led

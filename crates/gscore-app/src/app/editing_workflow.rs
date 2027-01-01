@@ -305,6 +305,7 @@ fn command_palette_goes_to_places_songs_and_windows() {
         ("return on stop", Switch::ReturnOnStop),
         ("metronome on", Switch::Metronome),
         ("count-in", Switch::CountIn),
+        ("count-in always", Switch::CountInFourFour),
         ("mute track", Switch::Mute),
         ("solo track", Switch::Solo),
         ("volume automation", Switch::VolumeLane),

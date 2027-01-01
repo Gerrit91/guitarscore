@@ -363,6 +363,7 @@ fn group(id: ActionId) -> &'static str {
         | ActionId::ToggleDesignMode
         | ActionId::ResetDesign
         | ActionId::TogglePracticeView
+        | ActionId::ToggleHighlightsShown
         | ActionId::ToggleMultitrack => "View",
         ActionId::OpenSettings | ActionId::CommandPalette => "Tool",
         _ => "Note",
@@ -421,6 +422,7 @@ fn sign(id: ActionId) -> Option<Sign> {
         ActionId::ZoomIn => Sign::Icon(Icon::ZoomIn),
         ActionId::ZoomOut => Sign::Icon(Icon::ZoomOut),
         ActionId::ToggleMixer => Sign::Icon(Icon::Mixer),
+        ActionId::ToggleHighlightsShown => Sign::Icon(Icon::Eye),
         ActionId::ToggleFullscreen => Sign::Icon(Icon::WindowMaximize),
         ActionId::TogglePracticeView => Sign::Icon(Icon::Notes),
         ActionId::ToggleMultitrack | ActionId::PreviousTrack | ActionId::NextTrack => {
@@ -468,6 +470,7 @@ fn other_names(id: ActionId) -> &'static str {
         }
         ActionId::ToggleDoubleSharp | ActionId::ToggleDoubleFlat => "accidental, enharmonic",
         ActionId::ToggleSustainPedal => "piano, damper, ped",
+        ActionId::RemoveHighlight | ActionId::ToggleHighlightsShown => "color, mark, marker",
         ActionId::ToggleTimer => "time, minutes, seconds, clock",
         ActionId::ToggleSlashed => "rhythm slash, slashed beat",
         ActionId::ToggleStemUp | ActionId::ToggleStemDown => "stem direction, flip",

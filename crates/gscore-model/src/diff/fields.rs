@@ -105,6 +105,12 @@ pub(crate) fn beat_fields(
     push(&mut out, "wah", wah_text(a.wah), wah_text(b.wah));
     push(&mut out, "barre", barre_text(a.barre), barre_text(b.barre));
     push(&mut out, "golpe", golpe_text(a.golpe), golpe_text(b.golpe));
+    push(
+        &mut out,
+        "highlight",
+        highlight_text(a.highlight),
+        highlight_text(b.highlight),
+    );
     push(&mut out, "slashed", yes_no(a.slashed), yes_no(b.slashed));
     push(&mut out, "timer", yes_no(a.timer), yes_no(b.timer));
     push(
@@ -250,6 +256,12 @@ pub(crate) fn note_fields(a: &NoteContent, b: &NoteContent) -> Vec<FieldChange> 
         );
     }
     push(&mut out, "ghost note", yes_no(a.ghost), yes_no(b.ghost));
+    push(
+        &mut out,
+        "highlight",
+        highlight_text(a.highlight),
+        highlight_text(b.highlight),
+    );
     if a.accent != b.accent {
         push(
             &mut out,

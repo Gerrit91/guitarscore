@@ -463,6 +463,8 @@ pub struct Settings {
     pub hide_empty_staves: bool,
     /// Whether runs of rests are written as multi-bar rests (on by default).
     pub multi_bar_rests: bool,
+    /// Show the colors behind highlighted beats and notes.
+    pub highlights: bool,
     /// The song grid's track column width, as dragged.
     pub grid_track_column: f32,
     /// Height the song grid was dragged to; `None`: it follows the number of tracks. (The
@@ -556,6 +558,10 @@ pub struct Settings {
     pub count_in: bool,
     /// How many bars the count-in clicks (1 to 4).
     pub count_in_bars: u8,
+    /// The count-in clicks half a bar instead.
+    pub count_in_half: bool,
+    /// The count-in clicks quarter notes in 4/4, whatever the song's time signature is.
+    pub count_in_four_four: bool,
     /// Whether a looped selection is counted in again each time it starts over.
     pub count_in_loops: bool,
     /// Whether the metronome (during a count-in: the count-in) icon brightens on the beat.
@@ -702,6 +708,7 @@ impl Default for Settings {
             legacy_page_view: None,
             hide_empty_staves: true,
             multi_bar_rests: true,
+            highlights: true,
             grid_track_column: crate::state::GRID_TRACK_COLUMN,
             grid_height_chosen: None,
             grid_height_tracks: None,
@@ -741,6 +748,8 @@ impl Default for Settings {
             metronome: false,
             count_in: false,
             count_in_bars: 1,
+            count_in_half: false,
+            count_in_four_four: false,
             count_in_loops: false,
             blink_on_beat: true,
             transparent_images: false,
@@ -823,6 +832,7 @@ impl Settings {
         self.legacy_page_view = None;
         self.hide_empty_staves = view.hide_empty_staves;
         self.multi_bar_rests = view.multi_bar_rests;
+        self.highlights = view.highlights;
         self.grid_track_column = view.grid_track_column();
     }
 
@@ -845,6 +855,7 @@ impl Settings {
         };
         view.hide_empty_staves = self.hide_empty_staves;
         view.multi_bar_rests = self.multi_bar_rests;
+        view.highlights = self.highlights;
         view.set_grid_track_column(self.grid_track_column);
     }
 
@@ -899,6 +910,25 @@ impl Settings {
         }
         self.count_in_bars = self.count_in_bars.clamp(1, gscore_play::MAX_COUNT_IN_BARS);
         self.recent_files.truncate(MAX_RECENT_FILES);
+    }
+
+    /// What the count-in counts.
+    pub fn count_in_kind(&self) -> gscore_play::CountIn {
+        gscore_play::CountIn {
+            length: if self.count_in_half {
+                gscore_play::CountInLength::Half
+            } else {
+                gscore_play::CountInLength::Bars(self.count_in_bars)
+            },
+            four_four: self.count_in_four_four,
+        }
+    }
+
+    /// Keeps what the count-in counts.
+    pub fn set_count_in_kind(&mut self, kind: gscore_play::CountIn) {
+        self.count_in_bars = kind.length.bars();
+        self.count_in_half = kind.length == gscore_play::CountInLength::Half;
+        self.count_in_four_four = kind.four_four;
     }
 
     /// Whether `path` is pinned to the top of the recent files.

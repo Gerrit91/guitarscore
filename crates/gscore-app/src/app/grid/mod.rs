@@ -136,6 +136,23 @@ pub(super) enum GridAction {
     /// Swap the bars of the sections that start at `from` and `at` (dragging a section's
     /// name in the master row onto another section).
     SwapSections { from: usize, to: usize },
+    /// Make the section that starts at `to` a copy of the one from bar `first` to bar `last`
+    /// (the same with Ctrl).
+    CopySections {
+        first: usize,
+        last: usize,
+        to: usize,
+    },
+    /// Put a copy of the section from bar `first` to bar `last` in before bar `at` (the same
+    /// with Ctrl and Shift).
+    InsertSections {
+        first: usize,
+        last: usize,
+        at: usize,
+    },
+    /// Write a copy of the selected bars over others, or in between two (dragging them with
+    /// Ctrl, or with Ctrl and Shift).
+    DropBars(crate::app::bar_drag::BarDrop),
     /// Move the `count` bars starting at `from` so they start at `to`, in every track
     /// (dragging the bar selection).
     MoveBars {
@@ -775,6 +792,11 @@ impl GuitarScoreApp {
             }
             GridAction::SwapSections { from, to } => self.swap_sections(from, to),
             GridAction::MoveBars { from, count, to } => self.move_bars(from, count, to),
+            GridAction::CopySections { first, last, to } => self.copy_sections(first, last, to),
+            GridAction::InsertSections { first, last, at } => {
+                self.insert_sections(first, last, at);
+            }
+            GridAction::DropBars(drop) => self.drop_bars(drop),
             GridAction::ClearSelection => {
                 let Some(tab) = self.tabs.get_mut(self.active) else {
                     return;

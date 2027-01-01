@@ -106,6 +106,68 @@ impl Default for Click {
     }
 }
 
+/// How long a count-in is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CountInLength {
+    /// Half a bar, for slow songs. A bar with an odd number of beats is counted in whole.
+    Half,
+    /// Whole bars, 1 to [`MAX_COUNT_IN_BARS`].
+    Bars(u8),
+}
+
+impl CountInLength {
+    /// Every length, the shortest first.
+    pub fn all() -> impl DoubleEndedIterator<Item = CountInLength> {
+        let bars = (1..=MAX_COUNT_IN_BARS).map(CountInLength::Bars);
+        std::iter::once(CountInLength::Half).chain(bars)
+    }
+
+    /// How many bars it has or, of half a bar, needs at most.
+    pub fn bars(self) -> u8 {
+        match self {
+            CountInLength::Half => 1,
+            CountInLength::Bars(bars) => bars.clamp(1, MAX_COUNT_IN_BARS),
+        }
+    }
+}
+
+/// What a count-in counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CountIn {
+    /// How long it is.
+    pub length: CountInLength,
+    /// It counts quarter notes in 4/4, whatever time signature the song has there.
+    pub four_four: bool,
+}
+
+impl Default for CountIn {
+    fn default() -> Self {
+        CountIn {
+            length: CountInLength::Bars(1),
+            four_four: false,
+        }
+    }
+}
+
+impl CountIn {
+    /// The time signature it counts in before the bar of `at`.
+    pub fn signature(self, song: &Song, at: BeatPosition) -> Result<TimeSignature, ModelError> {
+        let written = song
+            .track(TrackIndex::new(0))
+            .filter(|_| !self.four_four)
+            .and_then(|track| track.measure(at.measure));
+        written.map_or_else(
+            || TimeSignature::new(4, 4),
+            |measure| measure.time_signature(),
+        )
+    }
+}
+
+/// Whether half a bar of `signature` has whole beats, so that it can be counted in.
+pub fn has_half_bar(signature: TimeSignature) -> bool {
+    signature.numerator().is_multiple_of(2)
+}
+
 /// The event that chooses `sound` for the clicks after it, at `tick`.
 pub(crate) fn sound_event(sound: ClickSound, tick: u64) -> TimedEvent {
     TimedEvent {
@@ -174,25 +236,23 @@ pub(crate) fn click_events_at(span: &MeasureSpan, volume: f32) -> Vec<TimedEvent
     events
 }
 
-/// `bars` measures of clicks (1 to [`MAX_COUNT_IN_BARS`]) before playback starts at `at`,
-/// using the tempo and time signature of its measure, as `click` says. It clicks whether or
+/// The clicks of `count` before playback starts at `at`, using the tempo of its measure, as
+/// `click` says. It clicks whether or
 /// not the metronome clicks during the song.
 pub fn count_in(
     song: &Song,
     at: BeatPosition,
-    bars: u8,
+    count: CountIn,
     click: Click,
 ) -> Result<Sequence, ModelError> {
-    let four_four = TimeSignature::new(4, 4)?;
-    let signature = song
-        .track(TrackIndex::new(0))
-        .and_then(|track| track.measure(at.measure))
-        .map(|measure| measure.time_signature())
-        .transpose()?
-        .unwrap_or(four_four);
+    let signature = count.signature(song, at)?;
     let bar = ticks(signature.measure_length());
-    let bars = u64::from(bars.clamp(1, MAX_COUNT_IN_BARS));
-    let end = bar.saturating_mul(bars);
+    let bars = u64::from(count.length.bars());
+    let end = if count.length == CountInLength::Half && has_half_bar(signature) {
+        bar / 2
+    } else {
+        bar.saturating_mul(bars)
+    };
     let mut events = vec![sound_event(click.sound, 0)];
     for index in 0..bars {
         let start = bar.saturating_mul(index);
@@ -205,7 +265,8 @@ pub fn count_in(
             lead: 0,
             signature,
         };
-        events.extend(click_events_at(&span, click.volume));
+        let clicks = click_events_at(&span, click.volume);
+        events.extend(clicks.into_iter().filter(|event| event.tick < end));
     }
     events.sort_by_key(|event| (event.tick, event.event.is_note()));
     Ok(Sequence {
@@ -430,7 +491,7 @@ mod tests {
             beat: BeatIndex::new(0),
         };
         let sequence = Sequence::new(&song, None).unwrap();
-        let clicks = count_in(&song, at(1), 1, Click::default()).unwrap();
+        let clicks = count_in(&song, at(1), CountIn::default(), Click::default()).unwrap();
         let bar = clicks.end;
         let start = sequence.tick_of(&song, at(1)).unwrap();
         let joined = lead_in(&sequence, &clicks, start);
@@ -475,7 +536,7 @@ mod tests {
             voice: VoiceIndex::new(0),
             beat: BeatIndex::new(0),
         };
-        let count = count_in(&song, at, 1, Click::default()).unwrap();
+        let count = count_in(&song, at, CountIn::default(), Click::default()).unwrap();
         assert_eq!(count.end, 4 * u64::from(PPQ));
         assert_eq!(count.micros(), 2_000_000);
         // The sound first, then four clicks and their offs.
@@ -492,12 +553,68 @@ mod tests {
             volume: 1.0,
             sound: ClickSound::Beep,
         };
-        let two = count_in(&song, at, 2, beep).unwrap();
+        let bars = |bars| CountIn {
+            length: CountInLength::Bars(bars),
+            ..CountIn::default()
+        };
+        let two = count_in(&song, at, bars(2), beep).unwrap();
         assert_eq!(two.end, 8 * u64::from(PPQ));
         assert_eq!(two.events.len(), 17);
         assert!(matches!(
             two.events[0].event,
             MidiEvent::Control { value: 1, .. }
         ));
+    }
+
+    #[test]
+    fn half_a_bar_and_four_four_are_counted_in() {
+        let mut song = testing::song(&[GUITAR_6], 1).unwrap();
+        let at = BeatPosition {
+            staff: gscore_model::StaffIndex::new(0),
+            track: TrackIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(0),
+        };
+        let quarter = u64::from(PPQ);
+        let eighth = quarter / 2;
+        // The signature, half a bar, in 4/4; then where the clicks are and where the song starts.
+        let cases = [
+            ((4, 4), true, false, quarter, 2),
+            ((6, 8), true, false, eighth, 3),
+            ((2, 4), true, false, quarter, 1),
+            // No half: the whole bar.
+            ((3, 4), true, false, quarter, 3),
+            ((7, 8), true, false, eighth, 7),
+            // In 4/4 there always is one, at the song's quarter notes.
+            ((7, 8), true, true, quarter, 2),
+            ((7, 8), false, true, quarter, 4),
+            ((3, 4), false, true, quarter, 4),
+            ((7, 8), false, false, eighth, 7),
+        ];
+        for ((over, under), half, four_four, beat, clicks) in cases {
+            let _ = song.set_time_signature(at.measure, over, under).unwrap();
+            let length = if half {
+                CountInLength::Half
+            } else {
+                CountInLength::Bars(1)
+            };
+            let count = CountIn { length, four_four };
+            let counted = count_in(&song, at, count, Click::default()).unwrap();
+            let on = |event: &&TimedEvent| matches!(event.event, MidiEvent::NoteOn { .. });
+            let found: Vec<u64> = counted.events.iter().filter(on).map(|e| e.tick).collect();
+            let expected: Vec<u64> = (0..clicks).map(|index| index * beat).collect();
+            assert_eq!(found, expected, "{over}/{under} {count:?}");
+            assert_eq!(counted.end, clicks * beat, "{over}/{under} {count:?}");
+            let notes = |on: bool| {
+                let is = |e: &&TimedEvent| match e.event {
+                    MidiEvent::NoteOn { .. } => on,
+                    MidiEvent::NoteOff { .. } => !on,
+                    _ => false,
+                };
+                counted.events.iter().filter(is).count()
+            };
+            assert_eq!(notes(true), notes(false), "every click ends");
+        }
     }
 }

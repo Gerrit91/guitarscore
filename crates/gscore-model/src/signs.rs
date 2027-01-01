@@ -180,6 +180,11 @@ impl BeatView<'_> {
         Barre::from_gp(&self.inner.kept)
     }
 
+    /// The color behind the whole beat, if any.
+    pub fn highlight(&self) -> Option<crate::Highlight> {
+        self.inner.highlight
+    }
+
     /// The golpe written with the beat, if any.
     pub fn golpe(&self) -> Option<Golpe> {
         Golpe::from_name(self.inner.kept.golpe.as_deref()?)

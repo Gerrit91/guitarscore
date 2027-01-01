@@ -65,7 +65,8 @@ mod wire_notes;
 pub use build::OneVoice;
 pub use channels::ChannelAllocator;
 pub use click::{
-    CLICK_SOUND_CONTROLLER, CLICK_TRACK, Click, ClickSound, MAX_COUNT_IN_BARS, count_in, lead_in,
+    CLICK_SOUND_CONTROLLER, CLICK_TRACK, Click, ClickSound, CountIn, CountInLength,
+    MAX_COUNT_IN_BARS, count_in, has_half_bar, lead_in,
 };
 pub use device::{
     DEVICE_TRACK, DeviceState, SoundMessages, device_event, device_events, device_message,

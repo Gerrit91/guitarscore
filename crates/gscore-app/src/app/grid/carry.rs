@@ -6,6 +6,7 @@
 use egui::{Align2, Color32, FontId, Painter, Rect, Response, Stroke, pos2};
 
 use super::{CELL_PADDING, GridView, MEASURE_WIDTH, ROW_HEIGHT};
+use crate::app::bar_drag::{How, copies};
 use crate::app::style;
 use crate::document::GridData;
 use crate::state::MeasureSelection;
@@ -62,7 +63,7 @@ impl Carry {
     }
 
     /// The last bar.
-    fn end(&self) -> usize {
+    pub(super) fn end(&self) -> usize {
         self.start
             .saturating_add(self.count.max(1))
             .saturating_sub(1)
@@ -82,23 +83,61 @@ impl Carry {
         )
     }
 
-    /// Over them, the line between the two bars that make room for the ones moved.
-    fn gap(&self, painter: &Painter, view: GridView, left: f32, (top, bottom): (f32, f32)) {
-        let Drop::Move { to, .. } = self.drop else {
-            return;
+    /// The bar a copy would be put in before, with Ctrl and Shift held: the bar line next to
+    /// the pointer, for a section the next one where a section starts. The song starts at
+    /// `left`.
+    pub(super) fn gap_before(
+        &self,
+        ui: &egui::Ui,
+        grid: &GridData,
+        view: GridView,
+        left: f32,
+    ) -> Option<usize> {
+        if How::now(ui.ctx()) != How::Insert {
+            return None;
+        }
+        let pointer = ui.input(|input| input.pointer.latest_pos())?;
+        let x = (pointer.x - left) / (MEASURE_WIDTH * view.zoom);
+        let bars = view.measure_count;
+        let starts = |bar: &usize| {
+            matches!(self.drop, Drop::Move { .. })
+                || *bar == bars
+                || grid.sections.get(*bar).is_some_and(Option::is_some)
         };
-        let before = match to.cmp(&self.start) {
-            std::cmp::Ordering::Less => to,
-            std::cmp::Ordering::Equal => return,
-            std::cmp::Ordering::Greater => to.saturating_add(self.count),
+        (0..=bars)
+            .filter(starts)
+            .min_by(|one, two| (*one as f32 - x).abs().total_cmp(&(*two as f32 - x).abs()))
+    }
+
+    /// Over them, the line between the two bars that make room for the ones moved, or for a
+    /// copy before bar `insert`.
+    fn gap(
+        &self,
+        painter: &Painter,
+        view: GridView,
+        left: f32,
+        (top, bottom): (f32, f32),
+        insert: Option<usize>,
+    ) {
+        let before = match (insert, self.drop) {
+            (Some(before), _) => before,
+            // A copy goes over other bars, not between them.
+            (None, _) if copies(painter.ctx()) => return,
+            (None, Drop::Swap(_)) => return,
+            (None, Drop::Move { to, .. }) => match to.cmp(&self.start) {
+                std::cmp::Ordering::Less => to,
+                std::cmp::Ordering::Equal => return,
+                std::cmp::Ordering::Greater => to.saturating_add(self.count),
+            },
         };
         let x = left + before as f32 * MEASURE_WIDTH * view.zoom;
         let line = Stroke::new(3.0, view.selection_color);
         painter.vline(x, egui::Rangef::new(top, bottom), line);
     }
 
-    /// Their place, faded, and the section they would trade places with; returns where they hang now. The same
-    /// in the ruler and over the tracks, from `heights.0` to `heights.1`.
+    /// Their place, faded unless a copy goes, and the bars they would trade places with or be
+    /// copied over; returns where they hang now. The same in the ruler and over the tracks, from
+    /// `heights.0` to `heights.1`.
     fn places(
         &self,
         ui: &egui::Ui,
@@ -109,8 +148,20 @@ impl Carry {
     ) -> Rect {
         let own = Self::span(view, left, (self.start, self.end()), heights);
         let back = style::tokens(ui).grid;
-        painter.rect_filled(own, 0.0, back.gamma_multiply(0.7));
-        if let Drop::Swap(Some(target)) = self.drop {
+        let how = How::now(ui.ctx());
+        let copy = how == How::Copy;
+        if how == How::Swap {
+            painter.rect_filled(own, 0.0, back.gamma_multiply(0.7));
+        }
+        let target = match self.drop {
+            _ if how == How::Insert => None,
+            Drop::Swap(target) => target,
+            Drop::Move { to, .. } => {
+                let last = to.saturating_add(self.count).saturating_sub(1);
+                (copy && to != self.start).then_some((to, last))
+            }
+        };
+        if let Some(target) = target {
             let area = Self::span(view, left, target, heights);
             painter.rect_filled(area, 0.0, view.selection_color.gamma_multiply(0.25));
             let edge = Stroke::new(1.5, view.selection_color);
@@ -140,6 +191,12 @@ impl Carry {
         painter.rect_filled(hang, 0.0, view.selection_color.gamma_multiply(0.15));
         let shown = ui.clip_rect();
         for (row, (cells, color)) in grid.cells.iter().zip(colors).enumerate() {
+            // A copy takes only the track the bars are selected in.
+            let only = view.shown_selection().and_then(|selection| selection.track);
+            let only = only.filter(|_| copies(ui.ctx()) && matches!(self.drop, Drop::Move { .. }));
+            if only.is_some_and(|only| only != row) {
+                continue;
+            }
             let top = rect.top() + view.row_offset(row);
             if top > shown.bottom() || top + ROW_HEIGHT < shown.top() {
                 continue;
@@ -163,7 +220,8 @@ impl Carry {
             painter.vline(x, hang.y_range(), edge);
         }
         painter.hline(hang.x_range(), hang.bottom() - 0.75, edge);
-        self.gap(painter, view, rect.left(), (rect.top(), bottom));
+        let insert = self.gap_before(ui, grid, view, rect.left());
+        self.gap(painter, view, rect.left(), (rect.top(), bottom), insert);
     }
 
     /// Their part of the ruler `rect`, where the song starts at `left`: their section's name,
@@ -185,7 +243,8 @@ impl Carry {
             painter.vline(x, hang.y_range(), edge);
         }
         painter.hline(hang.x_range(), hang.top() + 0.75, edge);
-        self.gap(painter, view, left, (rect.top(), rect.bottom()));
+        let insert = self.gap_before(ui, grid, view, left);
+        self.gap(painter, view, left, (rect.top(), rect.bottom()), insert);
         let section = grid.sections.get(self.start).and_then(Option::as_ref);
         let name = match (self.drop, section) {
             (Drop::Swap(_), Some(section)) => section.title.clone(),

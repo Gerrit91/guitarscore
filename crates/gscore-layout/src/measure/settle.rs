@@ -530,7 +530,11 @@ fn obstacles(op: usize, draw: &DrawOp, ctx: &Context<'_>) -> Vec<Obstacle> {
         | DrawOp::Slur { color, .. }
             if matches!(
                 color,
-                ColorToken::Paper | ColorToken::Staff | ColorToken::Barline
+                ColorToken::Paper
+                    | ColorToken::Staff
+                    | ColorToken::Barline
+                    | ColorToken::Highlight(_)
+                    | ColorToken::HighlightEdge(_)
             ) =>
         {
             Vec::new()
@@ -586,7 +590,7 @@ fn obstacles(op: usize, draw: &DrawOp, ctx: &Context<'_>) -> Vec<Obstacle> {
     }
 }
 
-fn is_notehead(glyph: Glyph) -> bool {
+pub(crate) fn is_notehead(glyph: Glyph) -> bool {
     matches!(
         glyph,
         Glyph::NoteheadWhole

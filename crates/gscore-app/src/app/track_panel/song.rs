@@ -10,6 +10,7 @@ use gscore_edit::Command;
 use gscore_model::{MAX_SONG_TEXT_CHARS, Section, SongInfo, SongTextField};
 
 use super::super::GuitarScoreApp;
+use super::super::bar_drag::{How, copies, show_pointer};
 use super::super::grid::GridAction;
 use super::super::grid::carry::{SectionClick, has_section, let_go, section_click};
 use super::super::grid::matrix::BarMenu;
@@ -141,6 +142,12 @@ impl GuitarScoreApp {
         // A drag starts by dropping the selection, so only the dragged section is marked.
         if actions.clear {
             self.apply_grid_action(GridAction::ClearSelection);
+        }
+        if let Some((first, last, at)) = actions.insert {
+            self.insert_sections(first, last, at);
+        }
+        if let Some((first, last, to)) = actions.copy {
+            self.copy_sections(first, last, to);
         }
         if let Some((from, to)) = actions.swap {
             self.swap_sections(from, to);
@@ -275,6 +282,10 @@ struct SectionActions {
     /// Several selected sections (their first and last bar) were dragged onto another
     /// section (its first bar): swap the run with it.
     swap_run: Option<(usize, usize, usize)>,
+    /// The same with Ctrl: the section dropped on becomes a copy of them.
+    copy: Option<(usize, usize, usize)>,
+    /// With Ctrl and Shift: a copy of them goes in before this bar.
+    insert: Option<(usize, usize, usize)>,
     /// What was chosen in a row's right-click menu.
     menu: Vec<MenuChoice>,
 }
@@ -336,6 +347,9 @@ fn sections(
     // every frame: off the rows the drop does nothing.
     let mut hovered = None;
     let mut dropped = false;
+    // With Ctrl and Shift a copy goes between two rows: before this bar.
+    let inserts = How::now(ui.ctx()) == How::Insert;
+    let mut gap = None;
     table::surface(ui, "song_sections_table", table::VISIBLE_ROWS, |ui| {
         // Rows scrolled out of view are still laid out; only the visible part counts.
         let visible = ui.clip_rect();
@@ -345,9 +359,10 @@ fn sections(
             run.is_some_and(|(first, last)| (first..=last).contains(&bar))
         };
         let mut rects = Vec::with_capacity(lines.len());
+        let mut gap_line = None;
         for line in &lines {
             let dragging = state.dragging == Some(line.start) || in_run(state.run, line.start);
-            let target = state.target == Some(line.start);
+            let target = state.target == Some(line.start) && !inserts;
             let here = line.here && state.dragging.is_none();
             let selected = (line.chosen && !dragging) || here || target;
             let accessible = format!("Go to section {}", line.title);
@@ -355,7 +370,9 @@ fn sections(
                 String::new()
             } else {
                 format!(
-                    "Go to \"{}\"\nDouble-click to select {} in every track",
+                    "Go to \"{}\"\nDouble-click to select {} in every track\nDrag it onto \
+                     another to swap them, with Ctrl to copy it there, with Ctrl+Shift to \
+                     insert a copy",
                     line.title, line.bars
                 )
             };
@@ -387,12 +404,14 @@ fn sections(
                 state.target = None;
                 // Found once the rows are drawn.
                 state.grip = f32::NAN;
-                // A row of a selection of several sections drags them all; any other row
+                // A row of a selection of several whole sections drags them all; any other row
                 // drags its own section, and the selection goes.
                 let several = selection.filter(|selection| {
                     line.chosen
                         && selection.track.is_none()
                         && (selection.start() != line.start || selection.end() != line.end)
+                        && lines.iter().any(|line| line.start == selection.start())
+                        && lines.iter().any(|line| line.end == selection.end())
                 });
                 state.run = several.map(|selection| (selection.start(), selection.end()));
                 if state.run.is_none() {
@@ -405,6 +424,20 @@ fn sections(
                     .is_some_and(|pointer| rect.contains(pointer) && visible.contains(pointer))
             {
                 hovered = Some(line.start);
+            }
+            if state.dragging.is_some()
+                && inserts
+                && let Some(pointer) =
+                    pointer.filter(|at| rect.contains(*at) && visible.contains(*at))
+            {
+                let below = pointer.y > rect.center().y;
+                gap = Some(if below {
+                    line.end.saturating_add(1)
+                } else {
+                    line.start
+                });
+                let y = if below { rect.bottom() } else { rect.top() };
+                gap_line = Some((rect.x_range(), y));
             }
             if let_go(&response) {
                 dropped = true;
@@ -427,7 +460,11 @@ fn sections(
         }
         let tokens = style::tokens(ui);
         let (back, painter) = (ui.visuals().extreme_bg_color, ui.painter());
-        painter.rect_filled(place, 3.0, back.gamma_multiply(0.7));
+        let copy = copies(ui.ctx());
+        if !copy {
+            painter.rect_filled(place, 3.0, back.gamma_multiply(0.7));
+        }
+        show_pointer(ui, true);
         let Some(pointer) = pointer.filter(|_| !state.grip.is_nan()) else {
             return;
         };
@@ -440,16 +477,29 @@ fn sections(
         }
         let edge = Stroke::new(1.5, tokens.accent);
         painter.rect_stroke(hang, 3.0, edge, egui::StrokeKind::Inside);
+        if let Some((x, y)) = gap_line {
+            painter.hline(x, y, Stroke::new(3.0, tokens.accent));
+        }
     });
     if state.dragging.is_some() {
         state.target = hovered;
     }
     if dropped {
-        if let Some(from) = state.dragging
+        let run = state.dragging.map(|from| {
+            let own = lines.iter().find(|line| line.start == from);
+            let own = (from, own.map_or(from, |line| line.end));
+            state.run.unwrap_or(own)
+        });
+        if inserts {
+            actions.insert = run.zip(gap).map(|((first, last), at)| (first, last, at));
+        } else if let Some(from) = state.dragging
             && let Some(to) = state.target
             && from != to
         {
             match state.run {
+                _ if copies(ui.ctx()) => {
+                    actions.copy = run.map(|(first, last)| (first, last, to));
+                }
                 Some((first, last)) => actions.swap_run = Some((first, last, to)),
                 None => actions.swap = Some((from, to)),
             }

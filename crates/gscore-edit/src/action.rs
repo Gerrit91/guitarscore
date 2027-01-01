@@ -83,7 +83,7 @@ pub enum ActionId {
     Cut,
     /// Paste at the cursor.
     Paste,
-    /// Paste the copied bars before or after the selection, asking which first.
+    /// Paste, asking first where copied bars go and whether the notes keep their pitch.
     PasteAround,
     /// Undo the last edit.
     Undo,
@@ -322,6 +322,22 @@ pub enum ActionId {
     ToggleSustainPedal,
     /// Palette: write the time the beat is played at over it.
     ToggleTimer,
+    /// Palette: a yellow color behind the selected beats or the note.
+    HighlightYellow,
+    /// Palette: a orange color behind the selected beats or the note.
+    HighlightOrange,
+    /// Palette: a red color behind the selected beats or the note.
+    HighlightRed,
+    /// Palette: a green color behind the selected beats or the note.
+    HighlightGreen,
+    /// Palette: a blue color behind the selected beats or the note.
+    HighlightBlue,
+    /// Palette: a purple color behind the selected beats or the note.
+    HighlightPurple,
+    /// Palette: no color there.
+    RemoveHighlight,
+    /// Show the highlights on the page and in print, or hide them.
+    ToggleHighlightsShown,
     /// Palette: write the beat as a slash.
     ToggleSlashed,
     /// Palette: the beat's stem up, or as the notes decide.
@@ -618,6 +634,13 @@ impl ActionId {
                 | ActionId::EditBarre
                 | ActionId::ToggleSustainPedal
                 | ActionId::ToggleTimer
+                | ActionId::HighlightYellow
+                | ActionId::HighlightOrange
+                | ActionId::HighlightRed
+                | ActionId::HighlightGreen
+                | ActionId::HighlightBlue
+                | ActionId::HighlightPurple
+                | ActionId::RemoveHighlight
                 | ActionId::ToggleSlashed
                 | ActionId::ToggleStemUp
                 | ActionId::ToggleStemDown
@@ -726,11 +749,7 @@ pub const ACTIONS: &[ActionInfo] = &[
     ),
     info(ActionId::Cut, "cut", "Cut"),
     info(ActionId::Paste, "paste", "Paste"),
-    info(
-        ActionId::PasteAround,
-        "paste_around",
-        "Paste before or after…",
-    ),
+    info(ActionId::PasteAround, "paste_around", "Paste with options…"),
     info(ActionId::Undo, "undo", "Undo"),
     info(ActionId::Redo, "redo", "Redo"),
     info(ActionId::PlayPause, "play_pause", "Play/pause"),
@@ -1076,6 +1095,38 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Sustain pedal",
     ),
     info(ActionId::ToggleTimer, "toggle_timer", "Timer"),
+    info(
+        ActionId::HighlightYellow,
+        "highlight_yellow",
+        "Highlight yellow",
+    ),
+    info(
+        ActionId::HighlightOrange,
+        "highlight_orange",
+        "Highlight orange",
+    ),
+    info(ActionId::HighlightRed, "highlight_red", "Highlight red"),
+    info(
+        ActionId::HighlightGreen,
+        "highlight_green",
+        "Highlight green",
+    ),
+    info(ActionId::HighlightBlue, "highlight_blue", "Highlight blue"),
+    info(
+        ActionId::HighlightPurple,
+        "highlight_purple",
+        "Highlight purple",
+    ),
+    info(
+        ActionId::RemoveHighlight,
+        "remove_highlight",
+        "Remove highlight",
+    ),
+    info(
+        ActionId::ToggleHighlightsShown,
+        "toggle_highlights_shown",
+        "Show highlights",
+    ),
     info(ActionId::ToggleSlashed, "toggle_slashed", "Slash"),
     info(ActionId::ToggleStemUp, "toggle_stem_up", "Stem up"),
     info(ActionId::ToggleStemDown, "toggle_stem_down", "Stem down"),
@@ -1411,6 +1462,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 210, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 218, "one entry per ActionId variant");
     }
 }

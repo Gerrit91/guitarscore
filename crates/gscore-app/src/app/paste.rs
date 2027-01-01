@@ -1,8 +1,9 @@
 //! The "paste bars" dialog: where the copied bars go — before or after the selection, or
-//! at a bar typed in — either adding bars or overwriting the ones there.
+//! at a bar typed in — either adding bars or overwriting the ones there. Copied beats go to
+//! the cursor. On a track with other strings the notes can keep their pitch.
 
 use egui::{Margin, RichText, vec2};
-use gscore_edit::{MAX_PASTE_COPIES, PasteOptions};
+use gscore_edit::{MAX_PASTE_COPIES, PasteOptions, SamePitch};
 use gscore_model::{MeasureIndex, VoiceIndex};
 
 use super::GuitarScoreApp;
@@ -28,8 +29,12 @@ pub(super) struct PasteAround {
     end: usize,
     /// The song's bars, to bound the bar field.
     measure_count: usize,
-    /// How many bars were copied.
-    count: usize,
+    /// How many bars were copied; `None` for notes or beats, which go to the cursor.
+    bars: Option<usize>,
+    /// Keep the notes' pitch, not their frets.
+    keep_pitch: bool,
+    /// What that does with the copied notes.
+    same_pitch: SamePitch,
     /// Where the bars go.
     place: Place,
     /// The bar typed in for [`Place::AtBar`] (1-based).
@@ -73,32 +78,184 @@ impl PasteAround {
         }
         self.into_voice = voice;
     }
+
+    /// What comes along with the notes, or not.
+    fn includes(&mut self) -> [&mut bool; 5] {
+        [
+            &mut self.time_signatures,
+            &mut self.tempo,
+            &mut self.sections,
+            &mut self.texts,
+            &mut self.automations,
+        ]
+    }
+}
+
+/// Where copied bars go, how often, and what comes along.
+fn bar_choices(ui: &mut egui::Ui, dialog: &mut PasteAround, count: usize) {
+    let (noun, verb) = if count == 1 {
+        ("bar", "goes")
+    } else {
+        ("bars", "go")
+    };
+    ui.label(
+        RichText::new(format!(
+            "The copied {noun} {verb} before, after or at a bar; the selection \
+             is bars {} to {}.",
+            dialog.start.saturating_add(1),
+            dialog.end.saturating_add(1),
+        ))
+        .weak(),
+    );
+    ui.add_space(6.0);
+    ui.radio_value(&mut dialog.place, Place::Before, "Before the selection");
+    ui.radio_value(&mut dialog.place, Place::After, "After the selection");
+    ui.horizontal(|ui| {
+        ui.radio_value(&mut dialog.place, Place::AtBar, "At bar");
+        let response = ui.add(
+            egui::DragValue::new(&mut dialog.bar)
+                .range(1..=dialog.measure_count.max(1))
+                .speed(0.2),
+        );
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_label("Paste bar");
+        });
+    });
+    ui.add_space(6.0);
+    ui.checkbox(
+        &mut dialog.overwrite,
+        "Overwrite the bars there (otherwise the song gets longer)",
+    )
+    .on_hover_text(
+        "Write the copied bars over the bars at that place, in every track; \
+         off, bars are added and the rest of the song moves right",
+    );
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.label("Copies");
+        let response = ui.add(
+            egui::DragValue::new(&mut dialog.copies)
+                .range(1..=MAX_PASTE_COPIES)
+                .speed(0.2),
+        );
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_label("Paste copies");
+        });
+        ui.label(RichText::new(format!("({} bars)", count.saturating_mul(dialog.copies))).weak());
+    });
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.label("Into voice");
+        let chosen = dialog.into_voice.map_or(0, |to| to.get().saturating_add(1));
+        let items = [
+            ("All", "Every voice"),
+            ("1", "Into voice 1"),
+            ("2", "Into voice 2"),
+            ("3", "Into voice 3"),
+            ("4", "Into voice 4"),
+        ];
+        let tip = "All: every voice of the bars there is replaced. 1 to 4: the \
+                   copied notes go into that voice, and the others there stay";
+        if let Some(index) = tiles::segments(ui, &items, chosen, tip) {
+            dialog.choose_voice(index.checked_sub(1).map(VoiceIndex::new));
+        }
+    });
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Include").weak());
+        for (label, tip, on) in [
+            ("All", "Everything below comes along", true),
+            ("None", "Only the notes are pasted", false),
+        ] {
+            let button = ui.small_button(label).on_hover_text(tip);
+            ui.ctx().accesskit_node_builder(button.id, |node| {
+                node.set_label(if on { "Include all" } else { "Include none" });
+            });
+            if button.clicked() {
+                for included in dialog.includes() {
+                    *included = on;
+                }
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut dialog.time_signatures, "Time signatures");
+        ui.checkbox(&mut dialog.tempo, "Tempo");
+    });
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut dialog.sections, "Sections");
+        ui.checkbox(&mut dialog.texts, "Texts");
+    });
+    ui.checkbox(&mut dialog.automations, "Automations")
+        .on_hover_text(
+            "The tracks' volume, pan and sound changes, and the master's volume \
+             and pan when every track was copied",
+        );
+}
+
+/// The choice to keep the notes' pitch, gray with the reason where it changes nothing, and
+/// under it how many notes will be below the strings.
+fn keep_pitch_row(ui: &mut egui::Ui, dialog: &mut PasteAround) {
+    let why_not = match dialog.same_pitch {
+        SamePitch::Refretted { .. } => None,
+        SamePitch::SameStrings => Some(
+            "The strings are tuned as those the notes were copied from: the pitch stays anyway",
+        ),
+        SamePitch::Drums => Some("Drum sounds have no pitch to keep"),
+        SamePitch::OnCursors => {
+            Some("Notes copied with several cursors go on the strings of the cursors")
+        }
+        SamePitch::TooFewStrings => {
+            Some("More of the copied notes sound together than this track has strings")
+        }
+    };
+    // On the same strings it is kept, whatever is chosen.
+    let mut kept = true;
+    let on = if dialog.same_pitch == SamePitch::SameStrings {
+        &mut kept
+    } else {
+        &mut dialog.keep_pitch
+    };
+    let choice = egui::Checkbox::new(on, "Keep the pitch");
+    ui.add_enabled(why_not.is_none(), choice)
+        .on_hover_text(
+            "This track's strings are tuned differently: the notes get other frets, and \
+             another string where needed, so that they sound the same. Off, the frets stay",
+        )
+        .on_disabled_hover_text(why_not.unwrap_or_default());
+    if let SamePitch::Refretted { below } = dialog.same_pitch
+        && dialog.keep_pitch
+        && below > 0
+    {
+        let notes = if below == 1 {
+            "1 note is too low for these strings: it gets".to_owned()
+        } else {
+            format!("{below} notes are too low for these strings: they get")
+        };
+        let text = format!("{notes} a negative fret number.");
+        ui.label(RichText::new(text).color(ui.visuals().warn_fg_color));
+    }
 }
 
 impl GuitarScoreApp {
-    /// Opens the dialog for the active tab. Only bars can be placed: with notes or beats
-    /// on the clipboard (copied from a selection in the score) the status bar says how to
-    /// copy bars instead, rather than pasting them where they came from unnoticed.
+    /// Opens the dialog for the active tab; the status bar says so when nothing was copied.
     pub(super) fn open_paste_around(&mut self) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
         let editor = tab.document.editor();
-        let Some(count) = editor.clipboard_bars() else {
-            self.status = Some(
-                "Paste bars places copied bars, and the clipboard holds notes or beats: \
-                 copy bars with Ctrl+Shift+C (every track) or from the song grid first"
-                    .to_owned(),
-            );
+        if editor.clipboard_text().is_none() {
+            self.status = Some("Nothing was copied yet".to_owned());
             return;
-        };
+        }
         let measure_count = editor.song().measure_count();
         let (start, end) = match editor.selection() {
-            Some(gscore_edit::Selection::Measures { anchor, focus, .. }) => {
-                (anchor.get(), focus.get())
-            }
-            // Notes or beats copied: the bar under the cursor is the one they go around.
-            _ => {
+            Some(selection) => (
+                selection.first_measure().get(),
+                selection.last_measure().get(),
+            ),
+            // The bar under the cursor is the one they go around.
+            None => {
                 let measure = editor.cursor().measure.get();
                 (measure, measure)
             }
@@ -108,7 +265,9 @@ impl GuitarScoreApp {
             start,
             end,
             measure_count,
-            count,
+            bars: editor.clipboard_bars(),
+            keep_pitch: false,
+            same_pitch: editor.same_pitch(),
             place: Place::After,
             bar: end.saturating_add(2).min(measure_count.max(1)),
             overwrite: false,
@@ -128,9 +287,14 @@ impl GuitarScoreApp {
         let Some(mut dialog) = self.paste_around.take() else {
             return;
         };
-        let title = "Paste bars";
+        let title = if dialog.bars.is_some() {
+            "Paste bars"
+        } else {
+            "Paste beats"
+        };
         let width = 400.0;
-        let size = vec2(width + 32.0, 446.0);
+        let height = if dialog.bars.is_some() { 470.0 } else { 150.0 };
+        let size = vec2(width + 32.0, height);
         let pos = *dialog
             .pos
             .get_or_insert_with(|| style::centered_window_pos(ctx, size));
@@ -148,94 +312,15 @@ impl GuitarScoreApp {
                 }
                 let escape = style::dialog_body(ui, Margin::symmetric(16, 12), |ui| {
                     ui.set_width(width);
-                    let (noun, verb) = if dialog.count == 1 {
-                        ("bar", "goes")
-                    } else {
-                        ("bars", "go")
-                    };
-                    ui.label(
-                        RichText::new(format!(
-                            "The copied {noun} {verb} before, after or at a bar; the selection \
-                             is bars {} to {}.",
-                            dialog.start.saturating_add(1),
-                            dialog.end.saturating_add(1),
-                        ))
-                        .weak(),
-                    );
-                    ui.add_space(6.0);
-                    ui.radio_value(&mut dialog.place, Place::Before, "Before the selection");
-                    ui.radio_value(&mut dialog.place, Place::After, "After the selection");
-                    ui.horizontal(|ui| {
-                        ui.radio_value(&mut dialog.place, Place::AtBar, "At bar");
-                        let response = ui.add(
-                            egui::DragValue::new(&mut dialog.bar)
-                                .range(1..=dialog.measure_count.max(1))
-                                .speed(0.2),
-                        );
-                        ui.ctx().accesskit_node_builder(response.id, |node| {
-                            node.set_label("Paste bar");
-                        });
-                    });
-                    ui.add_space(6.0);
-                    ui.checkbox(
-                        &mut dialog.overwrite,
-                        "Overwrite the bars there (otherwise the song gets longer)",
-                    )
-                    .on_hover_text(
-                        "Write the copied bars over the bars at that place, in every track; \
-                         off, bars are added and the rest of the song moves right",
-                    );
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Copies");
-                        let response = ui.add(
-                            egui::DragValue::new(&mut dialog.copies)
-                                .range(1..=MAX_PASTE_COPIES)
-                                .speed(0.2),
-                        );
-                        ui.ctx().accesskit_node_builder(response.id, |node| {
-                            node.set_label("Paste copies");
-                        });
-                        ui.label(
-                            RichText::new(format!(
-                                "({} bars)",
-                                dialog.count.saturating_mul(dialog.copies)
-                            ))
-                            .weak(),
-                        );
-                    });
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Into voice");
-                        let chosen = dialog.into_voice.map_or(0, |to| to.get().saturating_add(1));
-                        let items = [
-                            ("All", "Every voice"),
-                            ("1", "Into voice 1"),
-                            ("2", "Into voice 2"),
-                            ("3", "Into voice 3"),
-                            ("4", "Into voice 4"),
-                        ];
-                        let tip = "All: every voice of the bars there is replaced. 1 to 4: the \
-                                   copied notes go into that voice, and the others there stay";
-                        if let Some(index) = tiles::segments(ui, &items, chosen, tip) {
-                            dialog.choose_voice(index.checked_sub(1).map(VoiceIndex::new));
+                    match dialog.bars {
+                        Some(count) => bar_choices(ui, &mut dialog, count),
+                        None => {
+                            let text = "The copied beats go to the cursor or over the selection.";
+                            ui.label(RichText::new(text).weak());
+                            ui.add_space(6.0);
                         }
-                    });
-                    ui.add_space(4.0);
-                    ui.label(RichText::new("Include").weak());
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut dialog.time_signatures, "Time signatures");
-                        ui.checkbox(&mut dialog.tempo, "Tempo");
-                    });
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut dialog.sections, "Sections");
-                        ui.checkbox(&mut dialog.texts, "Texts");
-                    });
-                    ui.checkbox(&mut dialog.automations, "Automations")
-                        .on_hover_text(
-                            "The tracks' volume, pan and sound changes, and the master's volume \
-                             and pan when every track was copied",
-                        );
+                    }
+                    keep_pitch_row(ui, &mut dialog);
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         let tokens = style::tokens(ui);
@@ -267,10 +352,18 @@ impl GuitarScoreApp {
                 sections: dialog.sections,
                 texts: dialog.texts,
                 into_voice: dialog.into_voice,
+                keep_pitch: dialog.keep_pitch,
             };
+            let bars = dialog.bars.is_some();
             let pasted = self.document_mut().map(|document| {
                 let editor = document.editor_mut();
-                if dialog.overwrite {
+                if !bars {
+                    if dialog.keep_pitch {
+                        editor.paste_keeping_pitch()
+                    } else {
+                        editor.paste_clipboard()
+                    }
+                } else if dialog.overwrite {
                     editor.paste_measures_overwriting_with(at, options)
                 } else {
                     editor.paste_measures_inserting_with(at, options)

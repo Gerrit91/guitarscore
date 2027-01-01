@@ -284,6 +284,17 @@ impl Fret {
                 right = middle + half;
             }
         }
+        if let Some(color) = self.highlight {
+            let (beside, above) = crate::highlights::NOTE_PAD;
+            ops.push(DrawOp::Rect {
+                rect: Rect {
+                    origin: Point::new(left - beside, line_y - cap / 2.0 - MASK_PAD.1 - above),
+                    width: right - left + 2.0 * beside,
+                    height: cap + 2.0 * (MASK_PAD.1 + above),
+                },
+                color: ColorToken::Highlight(color),
+            });
+        }
         ops.push(DrawOp::Rect {
             rect: Rect {
                 origin: Point::new(left, line_y - cap / 2.0 - MASK_PAD.1),

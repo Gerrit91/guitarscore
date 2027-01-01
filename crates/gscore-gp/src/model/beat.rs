@@ -186,6 +186,46 @@ impl BeatEffects {
     }
 }
 
+/// GuitarScore addition: a color laid behind a beat or a note, to mark it for the reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Highlight {
+    Yellow,
+    Orange,
+    Red,
+    Green,
+    Blue,
+    Purple,
+}
+
+impl Highlight {
+    pub const ALL: [Highlight; 6] = [
+        Highlight::Yellow,
+        Highlight::Orange,
+        Highlight::Red,
+        Highlight::Green,
+        Highlight::Blue,
+        Highlight::Purple,
+    ];
+
+    /// Its name, also in the saved song and in commands.
+    pub fn id(self) -> &'static str {
+        match self {
+            Highlight::Yellow => "yellow",
+            Highlight::Orange => "orange",
+            Highlight::Red => "red",
+            Highlight::Green => "green",
+            Highlight::Blue => "blue",
+            Highlight::Purple => "purple",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|own| own.id().eq_ignore_ascii_case(id.trim()))
+    }
+}
+
 /// A beat contains multiple notes
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct Beat {
@@ -213,6 +253,10 @@ pub struct Beat {
     /// notes, not in the beat, and a share link carries them there too).
     #[serde(skip)]
     pub moved: Vec<MovedMark>,
+    /// GuitarScore addition: the color behind the whole beat (kept in the song's notes, as
+    /// [`Self::moved`] is).
+    #[serde(skip)]
+    pub highlight: Option<Highlight>,
     /// GuitarScore addition: Guitar Pro's opaque layout properties for this beat
     /// (`<XProperties>`), kept verbatim: beam overrides, and whatever Guitar Pro 8 writes
     /// where this code does not yet know a field (a design-mode beat offset, perhaps).
@@ -330,6 +374,7 @@ impl Default for Beat {
             lyrics: Vec::new(),
             spacing: None,
             moved: Vec::new(),
+            highlight: None,
             x_properties: Vec::new(),
             kept: GpifBeatKept::default(),
         }

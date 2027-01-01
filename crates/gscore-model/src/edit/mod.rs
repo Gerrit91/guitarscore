@@ -22,6 +22,7 @@ mod effect_edits;
 mod file_lines;
 mod grand_staff;
 mod headers;
+mod keep_pitch;
 pub(crate) mod line_rules;
 pub(crate) mod measures;
 mod mix;
@@ -29,6 +30,7 @@ mod new_strings;
 mod notes;
 mod paste;
 pub use bar_rests::WrongBar;
+pub use keep_pitch::{OpenStrings, keep_pitch};
 pub use paste::CopiedBeat;
 pub use refinger::{NeckArea, Refingering};
 mod master_automation;
@@ -520,11 +522,13 @@ enum ChangeKind {
         string: StringNumber,
         previous: gscore_gp::NoteType,
     },
-    /// One effect of a note changed; `previous` is the note's whole effect block.
+    /// One effect of a note changed; `previous` is the note's whole effect block, and the
+    /// color behind it is beside that.
     NoteEffect {
         at: BeatPosition,
         string: StringNumber,
         previous: Box<gscore_gp::NoteEffect>,
+        highlight: Option<crate::Highlight>,
     },
     /// How a note and the ones tied to it are written changed.
     Accidentals {
@@ -540,6 +544,7 @@ enum ChangeKind {
         octave: gscore_gp::Octave,
         kept: Box<gscore_gp::GpifBeatKept>,
         x_properties: Vec<gscore_gp::XProperty>,
+        highlight: Option<crate::Highlight>,
     },
     /// A measure's tempo changed; at measure 1 the song's initial tempo changed too.
     MeasureTempo {
@@ -1692,6 +1697,7 @@ impl Song {
                 at,
                 string,
                 previous,
+                highlight,
             } => self.edit_measure_at(*at, |measure| {
                 let beat = beat_in(measure, *at)?;
                 let note = beat
@@ -1702,6 +1708,7 @@ impl Song {
                         ModelError::Invalid(format!("{at} has no {string} to restore"))
                     })?;
                 note.effect = previous.as_ref().clone();
+                note.highlight = *highlight;
                 Ok(())
             }),
             ChangeKind::BeatEffect {
@@ -1710,8 +1717,10 @@ impl Song {
                 octave,
                 kept,
                 x_properties,
+                highlight,
             } => self.edit_measure_at(*at, |measure| {
                 let beat = beat_in(measure, *at)?;
+                beat.highlight = *highlight;
                 beat.effect = previous.as_ref().clone();
                 beat.octave = octave.clone();
                 beat.kept = kept.as_ref().clone();

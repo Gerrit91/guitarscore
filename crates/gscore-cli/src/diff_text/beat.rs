@@ -167,6 +167,9 @@ pub(crate) fn describe_beat(beat: &BeatView<'_>) -> String {
     if let Some(golpe) = beat.golpe() {
         text.push_str(&format!(", golpe {}", golpe.name().to_lowercase()));
     }
+    if let Some(color) = beat.highlight() {
+        text.push_str(&format!(", highlighted {}", color.id()));
+    }
     if beat.has_timer() {
         text.push_str(", timer");
     }
@@ -205,6 +208,9 @@ pub(crate) fn describe_note(note: &NoteView<'_>) -> String {
     let mut effects: Vec<String> = Vec::new();
     if note.is_ghost() {
         effects.push("ghost".to_owned());
+    }
+    if let Some(color) = note.highlight() {
+        effects.push(format!("highlighted {}", color.id()));
     }
     if note.is_hammer() {
         effects.push("hammer-on/pull-off".to_owned());

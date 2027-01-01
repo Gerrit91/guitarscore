@@ -337,6 +337,7 @@ pub(crate) struct BeatContent {
     pub(crate) wah: Option<crate::Wah>,
     pub(crate) barre: Option<crate::Barre>,
     pub(crate) golpe: Option<crate::Golpe>,
+    pub(crate) highlight: Option<crate::Highlight>,
     pub(crate) slashed: bool,
     pub(crate) timer: bool,
     pub(crate) octave: Option<crate::OctaveSign>,
@@ -380,6 +381,7 @@ pub(crate) struct NoteContent {
     pub(crate) fingers: (Option<Finger>, Option<Finger>),
     pub(crate) left_hand_tap: bool,
     pub(crate) string_number: bool,
+    pub(crate) highlight: Option<crate::Highlight>,
 }
 
 impl NoteContent {
@@ -407,6 +409,7 @@ impl NoteContent {
             fingers: (note.finger(Hand::Left), note.finger(Hand::Right)),
             left_hand_tap: note.is_left_hand_tapped(),
             string_number: note.shows_string_number(),
+            highlight: note.highlight(),
         }
     }
 }
@@ -438,6 +441,7 @@ pub(crate) fn beat_content(beat: &BeatView<'_>) -> BeatContent {
         wah: beat.wah(),
         barre: beat.barre(),
         golpe: beat.golpe(),
+        highlight: beat.highlight(),
         slashed: beat.is_slashed(),
         timer: beat.has_timer(),
         octave: beat.octave(),
@@ -482,6 +486,7 @@ fn compare_beat(diff: &mut Diffs, at: &str, a: &BeatContent, b: &BeatContent) {
     diff.check(at, "wah", a.wah, b.wah);
     diff.check(at, "barre", a.barre, b.barre);
     diff.check(at, "golpe", a.golpe, b.golpe);
+    diff.check(at, "highlight", a.highlight, b.highlight);
     diff.check(at, "slashed", a.slashed, b.slashed);
     diff.check(at, "timer", a.timer, b.timer);
     diff.check(at, "octave sign", a.octave, b.octave);
@@ -512,6 +517,7 @@ fn compare_beat(diff: &mut Diffs, at: &str, a: &BeatContent, b: &BeatContent) {
         diff.check(&at, "slides", &na.slides, &nb.slides);
         diff.check(&at, "harmonic", na.harmonic, nb.harmonic);
         diff.check(&at, "ghost note", na.ghost, nb.ghost);
+        diff.check(&at, "highlight", na.highlight, nb.highlight);
         diff.check(&at, "accent", na.accent, nb.accent);
         diff.check(&at, "palm mute", na.palm_mute, nb.palm_mute);
         diff.check(&at, "let ring", na.let_ring, nb.let_ring);

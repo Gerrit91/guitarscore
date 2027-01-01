@@ -210,8 +210,6 @@ pub(super) struct MasterWave {
     /// Each measure's first pass in the recording, (start, end) in microseconds, by the
     /// measure's index (`None` for a measure never played).
     pub(super) bars: Vec<Option<(i64, i64)>>,
-    /// The sync points on a first pass: their measure and where in it (0 to 1).
-    pub(super) markers: Vec<(usize, f32)>,
     /// Where playback is (stopped: the cursor), as a measure and where in it.
     pub(super) position: Option<(usize, f32)>,
 }
@@ -709,30 +707,18 @@ impl GuitarScoreApp {
                 })
             })
             .collect();
-        // A tick's measure and place in it, when that is the measure's first pass.
-        let place = |tick: u64, first_only: bool| {
+        // The position's measure and place in it.
+        let position = self.position_tick(&sequence).and_then(|tick| {
             let span = sequence
                 .measures
                 .iter()
                 .find(|span| (span.start..span.end).contains(&tick))?;
-            if first_only && first_pass(span.measure).map(|first| first.start) != Some(span.start) {
-                return None;
-            }
             let share = (tick - span.start) as f32 / (span.end - span.start).max(1) as f32;
             Some((span.measure.get(), share))
-        };
-        let markers = point_ticks(song, &sequence, &state.points)
-            .into_iter()
-            .flatten()
-            .filter_map(|tick| place(tick, true))
-            .collect();
-        let position = self
-            .position_tick(&sequence)
-            .and_then(|tick| place(tick, false));
+        });
         Some(MasterWave {
             recording,
             bars,
-            markers,
             position,
         })
     }

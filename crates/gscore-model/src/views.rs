@@ -689,6 +689,11 @@ pub struct NoteView<'a> {
 }
 
 impl<'a> NoteView<'a> {
+    /// The color behind this note alone, if any.
+    pub fn highlight(&self) -> Option<crate::Highlight> {
+        self.inner.highlight
+    }
+
     fn new(inner: &'a gscore_gp::Note) -> Self {
         NoteView { inner }
     }

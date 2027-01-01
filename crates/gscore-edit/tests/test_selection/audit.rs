@@ -226,7 +226,7 @@ fn cross_track_ranges_match_direct_voice_copies() {
                 .set_note(
                     pos,
                     StringNumber::new(1).unwrap(),
-                    gscore_model::Fret::new((bar + track * 9) as u8).unwrap(),
+                    Fret::new((bar + track * 9) as u8).unwrap(),
                 )
                 .unwrap();
         }

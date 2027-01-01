@@ -1214,22 +1214,23 @@ impl GuitarScoreApp {
         }
         ui.horizontal(|ui| {
             ui.label("Length");
-            let mut bars = self.playback.count_in_bars();
+            let length = self.playback.count_in_kind().length;
             let response = egui::ComboBox::from_id_salt("settings_count_in_bars")
-                .selected_text(bars_label(bars))
-                .show_ui(ui, |ui| {
-                    for choice in 1..=gscore_play::MAX_COUNT_IN_BARS {
-                        ui.selectable_value(&mut bars, choice, bars_label(choice));
-                    }
-                });
+                .selected_text(super::count_in::length_label(length))
+                .show_ui(ui, |ui| self.count_in_lengths(ui));
             ui.ctx()
                 .accesskit_node_builder(response.response.id, |node| {
                     node.set_label("Count-in length");
                 });
-            if bars != self.playback.count_in_bars() {
-                self.playback.set_count_in_bars(bars);
-            }
         });
+        let mut four_four = self.playback.count_in_kind().four_four;
+        if ui
+            .add(style::switch(&mut four_four, super::count_in::FOUR_FOUR))
+            .on_hover_text(super::count_in::FOUR_FOUR_TIP)
+            .changed()
+        {
+            self.set_count_in_four_four(four_four);
+        }
         let mut loops = self.playback.count_in_loops();
         if ui
             .add(style::switch(&mut loops, "Every time a loop starts"))
@@ -1622,15 +1623,6 @@ fn song_notes(ui: &mut Ui, window: &mut SettingsWindow, height: f32) {
 }
 
 /// The autosave choices, as the combo box shows them.
-/// "1 bar", "2 bars", ...
-pub(super) fn bars_label(bars: u8) -> String {
-    if bars == 1 {
-        "1 bar".to_owned()
-    } else {
-        format!("{bars} bars")
-    }
-}
-
 fn autosave_label(seconds: u64) -> String {
     match seconds {
         0 => "only after many edits".to_owned(),

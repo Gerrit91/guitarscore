@@ -660,10 +660,19 @@ impl MeasureLayout {
             .iter()
             .zip(&xs)
             .flat_map(|(column, &x)| {
-                column
-                    .beats
-                    .iter()
-                    .map(move |&(voice, beat)| BeatPlace { voice, beat, x })
+                // How high and low it goes is seen once it is drawn (`Reach::see`).
+                let (left, right) = column.ink;
+                let reach = crate::place::Reach {
+                    left,
+                    right,
+                    ..Default::default()
+                };
+                column.beats.iter().map(move |&(voice, beat)| BeatPlace {
+                    voice,
+                    beat,
+                    x,
+                    reach,
+                })
             })
             .collect();
         MeasurePlace {

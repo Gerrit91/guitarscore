@@ -789,6 +789,7 @@ fn note_and_beat_effects_edit_and_undo() {
     let note_effects = [
         NoteEffect::Hammer(true),
         NoteEffect::Ghost(true),
+        NoteEffect::Highlight(Some(gscore_model::Highlight::Red)),
         NoteEffect::PalmMute(true),
         NoteEffect::LetRing(true),
         NoteEffect::Staccato(true),
@@ -851,6 +852,7 @@ fn note_and_beat_effects_edit_and_undo() {
         BeatEffect::Golpe(Some(gscore_model::Golpe::Finger)),
         BeatEffect::Golpe(Some(gscore_model::Golpe::Thumb)),
         BeatEffect::Slashed(true),
+        BeatEffect::Highlight(Some(gscore_model::Highlight::Blue)),
         BeatEffect::Stem(Some(true)),
         BeatEffect::Stem(Some(false)),
         BeatEffect::Beam(gscore_model::BeamJoin::Join),

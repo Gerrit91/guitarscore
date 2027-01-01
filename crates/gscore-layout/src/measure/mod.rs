@@ -23,7 +23,9 @@ pub(crate) use align::align;
 pub(crate) use draw::{TIE_IN_ROOM, draw_barline_links};
 pub(crate) use effects::UnderJoins;
 pub(crate) use raise::raise;
-pub(crate) use settle::{level_octaves, mark_area, move_op, numbers_over_octaves, settle_links};
+pub(crate) use settle::{
+    is_notehead, level_octaves, mark_area, move_op, numbers_over_octaves, settle_links,
+};
 
 use gscore_model::{
     BeatIndex, BeatView, Duration, Dynamic, MeasureIndex, MeasureView, TabRhythm, TimeSignature,

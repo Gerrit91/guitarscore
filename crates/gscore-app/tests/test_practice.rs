@@ -910,3 +910,34 @@ const PAGES: [(&str, &str); 8] = [
     ("Size and spacing", "practice_page_size"),
     ("Mixer", "practice_page_mixer"),
 ];
+
+#[test]
+fn a_phones_count_in_page_has_half_a_bar_and_four_four() {
+    use gscore_play::CountInLength::{Bars, Half};
+    let mut harness = practice(egui::vec2(390.0, 760.0));
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let command = gscore_edit::Command::SetTimeSignature {
+        measure: editor.cursor().measure,
+        numerator: 3,
+        denominator: 4,
+    };
+    let _ = editor.execute_command_merged(command, false).unwrap();
+    harness.get_by_label("Count-in").click();
+    harness.run_steps(4);
+    if !harness.state().playback().count_in() {
+        harness.get_by_label("Count in before playing").click();
+        harness.run_steps(4);
+    }
+    let length = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().playback().count_in_kind().length
+    };
+    harness.get_by_label("Half a bar of count-in").click();
+    harness.run_steps(4);
+    assert_eq!(length(&harness), Bars(1), "three beats have no half");
+    harness.snapshot("practice_count_in_phone");
+    harness.get_by_label("Always in 4/4").click();
+    harness.run_steps(4);
+    harness.get_by_label("Half a bar of count-in").click();
+    harness.run_steps(4);
+    assert_eq!(length(&harness), Half);
+}

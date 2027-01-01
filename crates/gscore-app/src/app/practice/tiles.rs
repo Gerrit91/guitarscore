@@ -4,6 +4,8 @@
 
 use egui::{Align2, Color32, FontFamily, FontId, Pos2, Rect, Sense, Stroke, vec2};
 
+use gscore_play::CountInLength;
+
 use super::TARGET;
 use crate::app::icons::{self, Icon};
 use crate::app::style;
@@ -251,8 +253,21 @@ pub(super) fn back_button(ui: &mut egui::Ui, rect: Rect) -> egui::Response {
     response
 }
 
-/// The count-in's length, one to four bars, as a row of choices; returns the one tapped.
-pub(super) fn count_in_row(ui: &mut egui::Ui, bars: u8) -> Option<u8> {
+/// A count-in's length in short: "½", "1", "2", ...
+pub(super) fn count_in_sign(length: CountInLength) -> String {
+    match length {
+        CountInLength::Half => "½".to_owned(),
+        CountInLength::Bars(bars) => bars.to_string(),
+    }
+}
+
+/// The count-in's length, half a bar to four bars, as a row of choices; returns the one
+/// tapped. `no_half` says why half a bar cannot be chosen, if so.
+pub(super) fn count_in_row(
+    ui: &mut egui::Ui,
+    length: CountInLength,
+    no_half: Option<&str>,
+) -> Option<CountInLength> {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), TARGET), Sense::hover());
     let tokens = style::tokens(ui);
     let text = if ui.is_enabled() {
@@ -267,28 +282,43 @@ pub(super) fn count_in_row(ui: &mut egui::Ui, bars: u8) -> Option<u8> {
         FontId::proportional(14.0),
         text,
     );
-    let count = gscore_play::MAX_COUNT_IN_BARS;
     let mut chosen = None;
-    for choice in 1..=count {
-        let from_right = f32::from(count - choice);
+    for (from_right, choice) in CountInLength::all().rev().enumerate() {
+        let from_right = from_right as f32;
+        let why_not = no_half.filter(|_| choice == CountInLength::Half);
+        let enabled = why_not.is_none();
         let rect = Rect::from_min_size(
             Pos2::new(row.right() - (from_right + 1.0) * TARGET, row.top()),
             vec2(TARGET, TARGET),
         );
         let response = ui.interact(
             rect,
-            ui.scope_id().with(("practice_count_in", choice)),
-            Sense::click(),
+            ui.scope_id()
+                .with(("practice_count_in", count_in_sign(choice))),
+            if enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
         );
         response.widget_info(|| {
             egui::WidgetInfo::selected(
                 egui::Role::RadioButton,
-                true,
-                choice == bars,
-                format!("{choice} bars of count-in"),
+                enabled,
+                choice == length,
+                match choice {
+                    CountInLength::Half => "Half a bar of count-in".to_owned(),
+                    CountInLength::Bars(bars) => format!("{bars} bars of count-in"),
+                },
             )
         });
-        let (fill, ink) = if choice == bars {
+        let response = match why_not {
+            Some(why_not) => response.on_hover_text(why_not),
+            None => response,
+        };
+        let (fill, ink) = if !enabled {
+            (tokens.control, tokens.text_weak.gamma_multiply(0.6))
+        } else if choice == length {
             (tokens.accent, tokens.on_accent)
         } else {
             (ui.style().interact(&response).weak_bg_fill, text)
@@ -297,7 +327,7 @@ pub(super) fn count_in_row(ui: &mut egui::Ui, bars: u8) -> Option<u8> {
         ui.painter().text(
             rect.center(),
             Align2::CENTER_CENTER,
-            choice.to_string(),
+            count_in_sign(choice),
             FontId::proportional(15.0),
             ink,
         );

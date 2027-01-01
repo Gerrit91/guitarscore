@@ -58,12 +58,14 @@ impl Song {
                 });
             }
             let previous = Box::new(note.effect.clone());
+            let highlight = note.highlight;
             effect.apply(note)?;
             Ok(Change {
                 kind: ChangeKind::NoteEffect {
                     at,
                     string,
                     previous,
+                    highlight,
                 },
             })
         })
@@ -83,6 +85,7 @@ impl Song {
             let octave = beat.octave.clone();
             let kept = Box::new(beat.kept.clone());
             let x_properties = beat.x_properties.clone();
+            let highlight = beat.highlight;
             effect.apply(beat)?;
             Ok(Change {
                 kind: ChangeKind::BeatEffect {
@@ -91,6 +94,7 @@ impl Song {
                     octave,
                     kept,
                     x_properties,
+                    highlight,
                 },
             })
         })

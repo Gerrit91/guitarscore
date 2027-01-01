@@ -54,6 +54,10 @@ pub enum ColorToken {
     Annotation,
     /// A sound change badge behind its waveform and name.
     SoundChange,
+    /// The color behind a highlighted beat or note.
+    Highlight(gscore_model::Highlight),
+    /// The border around that color.
+    HighlightEdge(gscore_model::Highlight),
     /// The edit cursor.
     Cursor,
     /// Fret numbers of one voice (0 for the first), with

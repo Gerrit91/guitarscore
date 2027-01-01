@@ -11,6 +11,7 @@ use gscore_model::{Song, TrackIndex};
 
 use super::media;
 use super::song_state::{Buses, SongState, TrackSound};
+use gscore_sound_state::highlights::HighlightState;
 use gscore_sound_state::midi::MidiState;
 use gscore_sound_state::moved::MovedState;
 
@@ -134,6 +135,7 @@ pub(crate) fn reduce(
         Vec::new()
     };
     song.clear_midi_points();
+    let highlights = HighlightState::for_link(&song);
     remap_state(&mut state, &moved);
     // The song's own copy: leaving tracks out may have moved sync points to other beats.
     if let Some(media) = song.media_state() {
@@ -172,7 +174,8 @@ pub(crate) fn reduce(
     let state = SongState::with_moved(state, moved);
     let lines = gscore_sound_state::lines::LinesState::of_song(&song);
     let state = SongState::with_lines(state, lines);
-    Ok((song, SongState::with_midi(state, midi)))
+    let state = SongState::with_midi(state, midi);
+    Ok((song, SongState::with_highlights(state, highlights)))
 }
 
 /// Takes out of `sound` what only this computer can use: plugin instruments and Plugin
@@ -363,6 +366,34 @@ mod tests {
                 .collect();
             assert_eq!(places, if sound { vec![(0, 1)] } else { vec![] });
         }
+    }
+
+    #[test]
+    fn highlights_go_along_on_the_tracks_new_place() {
+        let mut song = song(2, 2);
+        let at = gscore_model::BeatPosition {
+            track: TrackIndex::new(1),
+            staff: gscore_model::StaffIndex::new(0),
+            measure: gscore_model::MeasureIndex::new(1),
+            voice: gscore_model::VoiceIndex::new(0),
+            beat: gscore_model::BeatIndex::new(0),
+        };
+        let blue = gscore_model::BeatEffect::Highlight(Some(gscore_model::Highlight::Blue));
+        let _ = song.set_beat_effect(at, blue).unwrap();
+        let options = ShareOptions {
+            tracks: vec![false, true],
+            videos: Vec::new(),
+            sound: false,
+            gp_sound: true,
+        };
+        let (_, state) = reduce(song.clone(), Some(state_of(&song)), &options).unwrap();
+        let highlights = state.unwrap().highlights;
+        assert_eq!(highlights.len(), 1);
+        assert_eq!((highlights[0].track, highlights[0].places[0].bar), (0, 1));
+        assert!(
+            highlights[0].bars.is_empty(),
+            "nobody changes it on the way"
+        );
     }
 
     #[test]

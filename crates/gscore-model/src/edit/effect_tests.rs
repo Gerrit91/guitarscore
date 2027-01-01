@@ -478,6 +478,13 @@ fn barre_golpe_slashes_stems_and_beams_toggle() {
         song.set_beat_effect(at(0), BeatEffect::Barre(Some(nowhere)))
             .is_err()
     );
+    for color in crate::Highlight::ALL {
+        round_trip_beat(
+            BeatEffect::Highlight(Some(color)),
+            |beat| assert_eq!(beat.highlight(), Some(color)),
+            |beat| assert_eq!(beat.highlight(), None),
+        );
+    }
     for golpe in [Golpe::Finger, Golpe::Thumb] {
         round_trip_beat(
             BeatEffect::Golpe(Some(golpe)),

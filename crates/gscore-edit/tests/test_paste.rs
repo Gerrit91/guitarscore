@@ -1,5 +1,6 @@
 //! Cross-track paste boundaries, imported curves and replay of copied ties.
 #![allow(unused_crate_dependencies)]
+#![allow(clippy::unwrap_used)]
 
 mod common;
 
@@ -663,4 +664,109 @@ fn bars_are_pasted_into_one_voice_beside_the_others() {
         assert!(refused.unwrap_err().to_string().contains("several voices"));
         undo(&mut editor, &song);
     }
+}
+
+/// Two guitars, the second tuned a tone lower, and a bar of the first's notes `(string, fret)`.
+fn two_tunings(from: usize, notes: &[(u8, u8)]) -> TabEditor {
+    const D_STANDARD: [i8; 6] = [62, 57, 53, 48, 43, 38];
+    let mut song = testing::song(&[GUITAR_6, &D_STANDARD], 2).unwrap();
+    for (beat, (string, fret)) in notes.iter().enumerate() {
+        let string = StringNumber::new(*string).unwrap();
+        let fret = Fret::new(*fret).unwrap();
+        let _ = song.set_note(at(from, 0, beat), string, fret).unwrap();
+    }
+    TabEditor::new(song, TrackIndex::new(0))
+}
+
+fn one_bar(track: usize, bar: usize) -> Selection {
+    Selection::Measures {
+        anchor: MeasureIndex::new(bar),
+        focus: MeasureIndex::new(bar),
+        track: Some(TrackIndex::new(track)),
+    }
+}
+
+/// String, fret and pitch of the first `count` beats' notes.
+fn frets(editor: &TabEditor, track: usize, bar: usize, count: usize) -> Vec<(u8, i16, u8)> {
+    let song = editor.song();
+    let view = song.track(TrackIndex::new(track)).unwrap();
+    let beats = (0..count).map(|beat| {
+        let beat = song.beat(at(track, bar, beat)).unwrap();
+        let note = beat.notes().next().unwrap();
+        let pitch = view.sounding_pitch(&note).unwrap().get();
+        (
+            note.string().unwrap().get(),
+            note.steps_from_open().unwrap(),
+            pitch,
+        )
+    });
+    beats.collect()
+}
+
+#[test]
+fn bars_keep_their_pitch_on_a_guitar_tuned_lower() {
+    use gscore_edit::{PasteOptions, SamePitch};
+    let mut editor = two_tunings(0, &[(6, 0), (5, 2)]);
+    let before = editor.song().clone();
+    let heard = frets(&editor, 0, 0, 2);
+    editor.set_selection(Some(one_bar(0, 0)));
+    editor.copy_selection().unwrap();
+    assert_eq!(editor.same_pitch(), SamePitch::SameStrings);
+    editor.set_selection(Some(one_bar(1, 1)));
+    assert_eq!(editor.same_pitch(), SamePitch::Refretted { below: 0 });
+    let options = PasteOptions {
+        keep_pitch: true,
+        ..PasteOptions::default()
+    };
+    let bar = MeasureIndex::new(1);
+    editor
+        .paste_measures_overwriting_with(bar, options)
+        .unwrap();
+    let there = frets(&editor, 1, 1, 2);
+    assert_eq!(there, [(6, 2, 40), (5, 4, 47)]);
+    assert!(there.iter().zip(&heard).all(|(now, was)| now.2 == was.2));
+    undo(&mut editor, &before);
+    // Without the option the frets stay, as before.
+    editor.set_selection(Some(one_bar(1, 1)));
+    editor.paste_clipboard().unwrap();
+    assert_eq!(frets(&editor, 1, 1, 2), [(6, 0, 38), (5, 2, 45)]);
+}
+
+#[test]
+fn notes_below_the_strings_are_pasted_as_negative_frets_and_copied_again() {
+    use gscore_edit::SamePitch;
+    let mut editor = two_tunings(1, &[(6, 0), (6, 1), (6, 2)]);
+    let spot = |beat| BeatSpot {
+        measure: MeasureIndex::new(0),
+        beat: BeatIndex::new(beat),
+    };
+    let beats = |track| Selection::Beats {
+        track: TrackIndex::new(track),
+        staff: StaffIndex::new(0),
+        voice: VoiceIndex::new(0),
+        anchor: spot(0),
+        focus: spot(2),
+    };
+    editor.set_selection(Some(beats(1)));
+    editor.copy_selection().unwrap();
+    editor.set_selection(Some(beats(0)));
+    assert_eq!(editor.same_pitch(), SamePitch::Refretted { below: 2 });
+    editor.paste_keeping_pitch().unwrap();
+    let low = [(6, -2, 38), (6, -1, 39), (6, 0, 40)];
+    assert_eq!(frets(&editor, 0, 0, 3), low);
+    // The command is replayed from the journal as it was.
+    let line = editor.last_command().unwrap().to_line();
+    assert_eq!(
+        gscore_edit::parse_line(&line).unwrap(),
+        editor.last_command().cloned()
+    );
+    // Such a note can be copied as any other.
+    editor.copy_selection().unwrap();
+    editor.set_selection(None);
+    editor.set_cursor(Cursor {
+        measure: MeasureIndex::new(1),
+        ..editor.cursor()
+    });
+    editor.paste_clipboard().unwrap();
+    assert_eq!(frets(&editor, 0, 1, 3), low);
 }

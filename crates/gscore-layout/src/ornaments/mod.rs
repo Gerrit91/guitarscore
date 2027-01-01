@@ -192,6 +192,8 @@ pub(crate) struct Fret {
     /// A tie continuation: it reserves its column for the tie curve. In a measure's first
     /// column Guitar Pro writes the tied fret in parentheses (`(7)`); elsewhere it is empty.
     pub(crate) tie_destination: bool,
+    /// The color behind the note.
+    pub(crate) highlight: Option<gscore_model::Highlight>,
 }
 
 impl Fret {

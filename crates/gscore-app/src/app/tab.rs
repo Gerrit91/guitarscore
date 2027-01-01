@@ -112,6 +112,8 @@ pub(super) struct Tab {
     pub(super) held_note: Option<super::voices::Spot>,
     /// The fret being dragged on the tablature in step entry.
     pub(super) fret_drag: Option<super::ghost::FretDrag>,
+    /// The selected bars carried with the mouse in the score.
+    pub(super) bar_drag: Option<super::bar_drag::BarDrag>,
     /// Beat hit when opening the menu, even if the cursor stayed in a selection.
     pub(super) menu_beat: Option<BeatPosition>,
     /// Guitar Pro's design mode on the page: the drag in progress between frames.
@@ -368,6 +370,7 @@ impl Tab {
             drag_edge: None,
             held_note: None,
             fret_drag: None,
+            bar_drag: None,
             menu_beat: None,
             design: super::design::DesignState::default(),
             palette_anchor: None,

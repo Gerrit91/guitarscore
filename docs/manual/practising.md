@@ -14,6 +14,7 @@
 | Slow down | The arrow beside **100 %**, or type `80 %` or `90 bpm` |
 | Get faster with each loop | The speed trainer, left of the speed |
 | Hear a click or count-in | The metronome buttons |
+| Count in half a bar, or always in 4/4 | The arrow beside the count-in |
 | Jump a bar while playing | `←` `→` |
 
 **View › Practice view** (`F2`) is the interface for phones and tablets.

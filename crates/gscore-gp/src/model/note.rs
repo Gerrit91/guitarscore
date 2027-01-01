@@ -40,6 +40,9 @@ pub struct Note {
     /// GuitarScore addition: the GP7 pitch the file wrote for this note, written back
     /// while the note is where it was read (otherwise the writer computes the pitch).
     pub gpif_pitch: Option<Box<KeptPitch>>,
+    /// GuitarScore addition: the color behind this note alone (kept in the song's notes).
+    #[serde(skip)]
+    pub highlight: Option<Highlight>,
 }
 
 /// GuitarScore addition: a note's written pitch, as Guitar Pro spells it (`C`, `#`, 4).
@@ -111,6 +114,7 @@ impl Default for Note {
             x_properties: Vec::new(),
             gpif_articulation: None,
             gpif_pitch: None,
+            highlight: None,
         }
     }
 }

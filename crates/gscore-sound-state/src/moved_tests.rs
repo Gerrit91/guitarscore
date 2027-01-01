@@ -40,6 +40,7 @@ fn the_message_names_bars_and_tracks() {
     let back = PutBack {
         bars: vec![11, 13],
         tracks: vec!["Lead".to_owned()],
+        highlights: Vec::new(),
     };
     assert_eq!(
         back.message().unwrap(),
@@ -49,6 +50,12 @@ fn the_message_names_bars_and_tracks() {
     let many = PutBack {
         bars: (0..10).collect(),
         tracks: Vec::new(),
+        highlights: vec![4],
     };
+    assert!(
+        many.message()
+            .unwrap()
+            .ends_with("Highlights in bar 5 were removed, because the notes there have changed.")
+    );
     assert!(many.message().unwrap().contains("7, 8 and 2 more were"));
 }

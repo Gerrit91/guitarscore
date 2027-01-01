@@ -12,6 +12,7 @@ use gscore_model::{
 use gscore_play::PlayState;
 
 use super::GuitarScoreApp;
+use super::bar_drag::{BarDrag, How};
 use super::edit_palette::PaletteSnapshot;
 use super::edit_staff::Dialog;
 use super::page_menu::{self, MenuChoice};
@@ -474,6 +475,7 @@ impl GuitarScoreApp {
             note_spacing: self.view.note_spacing,
             track_staves: score.staves,
             multi_bar_rests: self.view.multi_bar_rests,
+            highlights: self.view.highlights,
             // An empty bar the cursor is in stays a bar of its own, not part of a
             // multi-bar rest: it is where the next note is entered.
             editing_measure,
@@ -562,6 +564,7 @@ impl GuitarScoreApp {
         let (mut write_note, mut again) = (false, false);
         let mut note_click = None;
         let mut fret_dragged = None;
+        let mut bars_dropped = None;
         let mut held_written = None;
         let mut jumped = false;
         let mut drag_to: Option<Cursor> = None;
@@ -770,6 +773,7 @@ impl GuitarScoreApp {
                 // The selection: one solid band per system line it touches.
                 // Where its ends can be dragged, on the screen.
                 let mut edges: Vec<SelectionEdge> = Vec::new();
+                let mut selected: Vec<Rect> = Vec::new();
                 if let Some(selection) = shown_selection {
                     let staves =
                         staff_selection_bands(&layout, document.shown_song(), selection, voices);
@@ -793,6 +797,7 @@ impl GuitarScoreApp {
                             Vec2::new(band.width, band.height) * scale,
                         );
                         notes_area = Some(notes_area.map_or(rect, |area| area.union(rect)));
+                        selected.push(rect);
                         // A loop in the practice view is lighter, so the playing beat shows
                         // inside it.
                         let alpha = if practice_loop {
@@ -1256,7 +1261,7 @@ impl GuitarScoreApp {
                     let press = ui.input(|input| input.pointer.press_origin());
                     tab.drag_edge = press
                         .and_then(|pos| edge_at(&edges, pos))
-                        .zip(shown_selection)
+                        .zip(document.editor().selection_by_beats())
                         .map(|(edge, selection)| held_at_other_end(selection, edge.start));
                 }
                 let hovered = response.hover_pos().and_then(|pos| edge_at(&edges, pos));
@@ -1273,9 +1278,124 @@ impl GuitarScoreApp {
                     && let Some((selection, focus)) =
                         dragged_to(held, &layout, document.editor().cursor(), to_layout(pos))
                 {
-                    document.editor_mut().set_selection(Some(selection));
-                    document.editor_mut().set_cursor(focus);
-                    tab.selection = measure_selection(selection);
+                    let near = BAR_REACH / scale;
+                    select_up_to(document, &layout, selection, focus, to_layout(pos), near);
+                    tab.selection = document.editor().selection().and_then(measure_selection);
+                }
+                // The selected bars are carried: dropped on others they trade places with them,
+                // with Ctrl a copy goes there, with Ctrl and Shift in between.
+                let carries = !practice
+                    && !design_mode
+                    && !writes
+                    && matches!(shown_selection, Some(Selection::Measures { .. }))
+                    && !ui.input(|input| {
+                        let held = input.modifiers;
+                        held.alt || (held.shift && !held.command)
+                    });
+                let on_selected = |pos: egui::Pos2| selected.iter().any(|rect| rect.contains(pos));
+                let how = How::now(ui.ctx());
+                let copy = how != How::Swap;
+                if carries
+                    && tab.drag_edge.is_none()
+                    && response.drag_started()
+                    && let Some(press) = ui.input(|input| input.pointer.press_origin())
+                    && on_selected(press)
+                    && let Some((_, hit)) = layout.hit(to_layout(press))
+                {
+                    let from_corner = (press - origin) / scale;
+                    tab.bar_drag = shown_selection.and_then(|selection| {
+                        BarDrag::new(selection, hit.measure.get(), from_corner)
+                    });
+                } else if carries
+                    && !response.dragged()
+                    && tab.drag_edge.is_none()
+                    && !(plain && hovered.is_some())
+                    && response.hover_pos().is_some_and(on_selected)
+                {
+                    ui.set_cursor_icon(egui::CursorIcon::Grab);
+                }
+                if let Some(drag) = &mut tab.bar_drag {
+                    let pointer = response.interact_pointer_pos();
+                    if let Some(pointer) = pointer.filter(|_| response.dragged()) {
+                        let over = layout.hit(to_layout(pointer));
+                        let over = over.map(|(_, hit)| hit.measure.get());
+                        let bars = document.song().measure_count();
+                        let on_page = |bars: Selection| -> Vec<Rect> {
+                            staff_selection_bands(&layout, document.shown_song(), bars, false)
+                                .into_iter()
+                                .flatten()
+                                .map(|band| {
+                                    let band = arrangement.rect(band);
+                                    Rect::from_min_size(
+                                        origin + Vec2::new(band.origin.x, band.origin.y) * scale,
+                                        Vec2::new(band.width, band.height) * scale,
+                                    )
+                                })
+                                .collect()
+                        };
+                        // In between: beside the bar under the pointer, at its nearer end. New
+                        // bars go into every track, so the line is drawn in all that are shown.
+                        let bar = |bar: usize| {
+                            on_page(Selection::Measures {
+                                anchor: MeasureIndex::new(bar),
+                                focus: MeasureIndex::new(bar),
+                                track: None,
+                            })
+                        };
+                        let beside = over.filter(|_| how == How::Insert).map(|over| {
+                            let rects = bar(over);
+                            let middle = rects.first().map_or(pointer.x, |rect| rect.center().x);
+                            // Bars drawn as one rest have one place.
+                            let mut next = over.saturating_add(1);
+                            while next < bars && bar(next) == rects {
+                                next = next.saturating_add(1);
+                            }
+                            let right = pointer.x > middle;
+                            (if right { next } else { over }, rects, right)
+                        });
+                        let gap = beside.as_ref().map(|(gap, ..)| *gap);
+                        drag.aim(over, gap, bars, how);
+                        super::bar_drag::show_pointer(ui, false);
+                        super::bar_drag::scroll_at_edge(ui, ui.clip_rect(), pointer);
+                        let target = drag.target().map(on_page).unwrap_or_default();
+                        let paper = canvas::color(theme.paper);
+                        let colors = (paper, selection_ink);
+                        super::bar_drag::paint_places(&painter, &selected, &target, colors, copy);
+                        // The bars themselves hang on the pointer, half transparent.
+                        let by = drag.offset(origin, scale, pointer);
+                        for rect in &selected {
+                            let hang = rect.translate(by);
+                            let shown = hang.intersect(ui.clip_rect());
+                            if !shown.is_positive() {
+                                continue;
+                            }
+                            let mut carried = painter.with_clip_rect(shown);
+                            carried.rect_filled(hang, 2.0, paper.gamma_multiply(0.85));
+                            carried.rect_filled(hang, 2.0, selection_ink.gamma_multiply(0.2));
+                            carried.set_opacity(0.8);
+                            canvas::paint(
+                                &carried,
+                                origin + by,
+                                &layout,
+                                &arrangement,
+                                theme,
+                                zoom,
+                                shown,
+                                canvas::Surface::Screen,
+                                music,
+                            );
+                            let edge = egui::Stroke::new(1.5, selection_ink);
+                            carried.rect_stroke(hang, 2.0, edge, egui::StrokeKind::Inside);
+                        }
+                        if let Some((_, rects, right)) = &beside {
+                            super::bar_drag::paint_gap(&painter, rects, *right, selection_ink);
+                        }
+                    } else {
+                        if super::grid::carry::let_go(&response) {
+                            bars_dropped = drag.dropped();
+                        }
+                        tab.bar_drag = None;
+                    }
                 }
                 // Step entry: a press writes a note, also when the pointer moves before it is
                 // let go. Up or down from a string changes the fret; nothing is selected.
@@ -1355,6 +1475,7 @@ impl GuitarScoreApp {
                 if !designing
                     && !practice
                     && tab.drag_edge.is_none()
+                    && tab.bar_drag.is_none()
                     && tab.held_note.is_none()
                     && tab.fret_drag.is_none()
                     && response.drag_started()
@@ -1365,8 +1486,12 @@ impl GuitarScoreApp {
                         // click that moved a little must select the beat clicked.
                         let press = ui.input(|input| input.pointer.press_origin());
                         if let Some(pos) = press.or_else(|| response.interact_pointer_pos())
-                            && let Some(selection) =
-                                grow_selection_at(document, &layout, to_layout(pos))
+                            && let Some(selection) = grow_selection_at(
+                                document,
+                                &layout,
+                                to_layout(pos),
+                                BAR_REACH / scale,
+                            )
                         {
                             tab.selection = selection;
                         }
@@ -1398,29 +1523,31 @@ impl GuitarScoreApp {
                 if response.dragged()
                     && let Some(anchor) = tab.drag_anchor
                     && let Some(pos) = response.interact_pointer_pos()
-                    && let Some(hit) = layout.hit_in_voice_on(
-                        to_layout(pos),
-                        anchor.track,
-                        anchor.staff,
-                        anchor.voice,
-                    )
                 {
-                    drag_to = Some(Cursor {
-                        measure: hit.measure,
-                        beat: hit.beat,
-                        string: hit.string,
-                        ..anchor
-                    });
+                    let (track, staff, voice) = (anchor.track, anchor.staff, anchor.voice);
+                    let point = on_its_line(&layout, track, staff, to_layout(pos));
+                    drag_to = layout
+                        .hit_in_voice_on(point, track, staff, voice)
+                        .map(|hit| Cursor {
+                            measure: hit.measure,
+                            beat: hit.beat,
+                            string: hit.string,
+                            ..anchor
+                        })
+                        .or(drag_to);
                 }
                 if let (Some(anchor), Some(focus)) = (tab.drag_anchor, drag_to) {
-                    document.editor_mut().set_selection(Some(Selection::Beats {
+                    let beats = Selection::Beats {
                         staff: anchor.staff,
                         track: anchor.track,
                         voice: anchor.voice,
                         anchor: BeatSpot::of(anchor),
                         focus: BeatSpot::of(focus),
-                    }));
-                    document.editor_mut().set_cursor(focus);
+                    };
+                    let pos = response.interact_pointer_pos().unwrap_or_default();
+                    let near = BAR_REACH / scale;
+                    select_up_to(document, &layout, beats, focus, to_layout(pos), near);
+                    tab.selection = document.editor().selection().and_then(measure_selection);
                 }
                 if response.drag_stopped() {
                     tab.drag_anchor = None;
@@ -1505,8 +1632,12 @@ impl GuitarScoreApp {
                         // whole bars, a beat selection by beats; without one, it selects from
                         // the cursor to the beat clicked.
                         if let Some(pos) = response.interact_pointer_pos()
-                            && let Some(selection) =
-                                grow_selection_at(document, &layout, to_layout(pos))
+                            && let Some(selection) = grow_selection_at(
+                                document,
+                                &layout,
+                                to_layout(pos),
+                                BAR_REACH / scale,
+                            )
                         {
                             tab.selection = selection;
                         }
@@ -1584,6 +1715,9 @@ impl GuitarScoreApp {
         }
         if let Some(spot) = note_click {
             self.click_note(spot, None, ui.ctx());
+        }
+        if let Some(drop) = bars_dropped {
+            self.drop_bars(drop);
         }
         let dragged = fret_dragged.map(|(cursor, fret)| {
             let spot = super::voices::Spot { cursor, step: None };
@@ -1873,6 +2007,7 @@ fn grow_selection_at(
     document: &mut crate::document::Document,
     layout: &Layout,
     point: Point,
+    near: f32,
 ) -> Option<Option<MeasureSelection>> {
     let cursor = document.editor().cursor();
     let hit = layout.hit_in_voice_on(point, cursor.track, cursor.staff, cursor.voice)?;
@@ -1882,11 +2017,13 @@ fn grow_selection_at(
         string: hit.string,
         ..cursor
     };
-    let selection =
-        shift_click_selection(document.editor().selection(), cursor, BeatSpot::of(clicked))?;
-    document.editor_mut().set_selection(Some(selection));
-    document.editor_mut().set_cursor(clicked);
-    Some(measure_selection(selection))
+    let selection = shift_click_selection(
+        document.editor().selection_by_beats(),
+        cursor,
+        BeatSpot::of(clicked),
+    )?;
+    select_up_to(document, layout, selection, clicked, point, near);
+    Some(document.editor().selection().and_then(measure_selection))
 }
 
 /// Whether `cursor` is inside `selection` (in the selected track, for a one-track bar
@@ -1947,6 +2084,114 @@ pub(super) fn line_spot(
         measure: measure.measure,
         beat,
     })
+}
+
+/// How near a barline the pointer must come for the beats selected up to there to become their
+/// bars, in points.
+const BAR_REACH: f32 = 12.0;
+
+/// `point`, or the end of its line on the page when it is beside it.
+fn on_its_line(
+    layout: &Layout,
+    track: TrackIndex,
+    staff: gscore_model::StaffIndex,
+    point: Point,
+) -> Point {
+    let Some(places) = layout.staff_places(track, staff) else {
+        return point;
+    };
+    let on_line = places.measures.iter().filter(|bar| {
+        let inside = Point {
+            x: (bar.left + bar.right) / 2.0,
+            ..point
+        };
+        places
+            .hit(inside)
+            .is_some_and(|hit| hit.measure == bar.measure)
+    });
+    let (left, right) = on_line.fold((f32::MAX, f32::MIN), |(left, right), bar| {
+        (left.min(bar.left), right.max(bar.right))
+    });
+    if left >= right {
+        return point;
+    }
+    Point {
+        x: point.x.clamp(left, right - 0.01),
+        ..point
+    }
+}
+
+/// The last beat of `voice` before a barline right of `from`, or the first one after a barline
+/// left of it, when `point` is within `near` of that line (but not nearer to the beat).
+fn beat_at_barline(
+    places: &Places,
+    from: BeatSpot,
+    voice: VoiceIndex,
+    point: Point,
+    near: f32,
+) -> Option<BeatSpot> {
+    let over = places.measure(places.hit(point)?.measure)?;
+    let on_line = |bar: &&gscore_layout::MeasurePlace| bar.system == over.system;
+    places.measures.iter().filter(on_line).find_map(|bar| {
+        let beats = || bar.beats.iter().filter(|beat| beat.voice == voice);
+        let first = beats().min_by_key(|beat| beat.beat)?;
+        let last = beats().max_by_key(|beat| beat.beat)?;
+        // A little past the line still counts.
+        let past = near / 2.0;
+        let ends = (bar.right - near.min((bar.right - last.x) / 2.0))..=bar.right + past;
+        let starts = bar.left - past..=(bar.left + near.min((first.x - bar.left) / 2.0));
+        let beat = if bar.measure >= from.measure && ends.contains(&point.x) {
+            last.beat
+        } else if bar.measure <= from.measure && starts.contains(&point.x) {
+            first.beat
+        } else {
+            return None;
+        };
+        Some(BeatSpot {
+            measure: bar.measure,
+            beat,
+        })
+    })
+}
+
+/// Selects `selection`, dragged or extended to `point`, and puts the cursor at `focus`, its
+/// end there. Beats stay beats, until the pointer comes within `near` of a barline: then the
+/// bars they fill are selected.
+fn select_up_to(
+    document: &mut crate::document::Document,
+    layout: &Layout,
+    selection: Selection,
+    focus: Cursor,
+    point: Point,
+    near: f32,
+) {
+    if let Selection::Beats {
+        track,
+        staff,
+        voice,
+        anchor,
+        ..
+    } = selection
+        && let Some(places) = layout.staff_places(track, staff)
+        && let point = on_its_line(layout, track, staff, point)
+        && let Some(end) = beat_at_barline(places, anchor, voice, point, near)
+        && document.editor_mut().select_filled_bars(Selection::Beats {
+            track,
+            staff,
+            voice,
+            anchor,
+            focus: end,
+        })
+    {
+        document.editor_mut().set_cursor(Cursor {
+            measure: end.measure,
+            beat: end.beat,
+            ..focus
+        });
+        return;
+    }
+    document.editor_mut().set_selection(Some(selection));
+    document.editor_mut().set_cursor(focus);
 }
 
 /// How near the pointer must be to an end of the selection to take hold of it, in points.
@@ -2043,6 +2288,7 @@ fn dragged_to(
             anchor,
             ..
         } => {
+            let point = on_its_line(layout, track, staff, point);
             let hit = layout.hit_in_voice_on(point, track, staff, voice)?;
             let focus = Cursor {
                 staff,
@@ -2565,6 +2811,7 @@ mod tests {
                     voice: VoiceIndex::new(0),
                     beat: BeatIndex::new(beat),
                     x: 10.0 * (beat as f32 + 1.0),
+                    reach: gscore_layout::Reach::default(),
                 })
                 .collect(),
             in_rest_run: false,
@@ -2697,6 +2944,7 @@ mod tests {
                         voice: VoiceIndex::new(0),
                         beat: BeatIndex::new(beat),
                         x: index as f32 * 50.0 + 10.0 * (beat as f32 + 1.0),
+                        reach: gscore_layout::Reach::default(),
                     })
                     .collect()
             },

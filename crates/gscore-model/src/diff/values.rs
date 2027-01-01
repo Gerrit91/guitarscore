@@ -105,6 +105,11 @@ pub(crate) fn barre_text(barre: Option<crate::Barre>) -> String {
     barre.map_or_else(|| "nothing".to_owned(), crate::Barre::label)
 }
 
+/// The color behind a beat or a note.
+pub(crate) fn highlight_text(highlight: Option<crate::Highlight>) -> String {
+    highlight.map_or("nothing", crate::Highlight::id).to_owned()
+}
+
 /// A golpe.
 pub(crate) fn golpe_text(golpe: Option<crate::Golpe>) -> String {
     golpe.map_or_else(|| "nothing".to_owned(), |golpe| golpe.name().to_lowercase())

@@ -196,6 +196,7 @@ pub(super) fn column_items(
                     marks,
                     fret: fret_value,
                     tie_destination: true,
+                    highlight: note.highlight(),
                 }));
                 continue;
             }
@@ -238,6 +239,7 @@ pub(super) fn column_items(
                 marks: note_marks,
                 fret: fret_value,
                 tie_destination: false,
+                highlight: note.highlight(),
             }));
         }
         // A slash stands for the notes: they keep only what is written over the staff.

@@ -1337,6 +1337,7 @@ mod tests {
                     voice: gscore_model::VoiceIndex::new(0),
                     beat: gscore_model::BeatIndex::new(beat.into()),
                     x: 2.0 + 4.0 * f32::from(beat),
+                    reach: gscore_layout::Reach::default(),
                 })
                 .collect(),
             in_rest_run: false,

@@ -147,6 +147,10 @@ pub(crate) enum Face<'a> {
     SimileDouble,
     /// A golpe over the staff (with a finger) or under it (with the thumb).
     Golpe { below: bool },
+    /// A note on its highlight's color; without one, the sign to remove it.
+    Highlight(Option<gscore_model::Highlight>),
+    /// A painter's palette: the highlight colors.
+    Palette,
     /// A sharp and a flat with a line between them: the same note written another way.
     Enharmonic,
     /// A slash on the staff's middle lines, as rhythm slashes are written.
@@ -438,6 +442,28 @@ pub(super) fn paint_face(painter: &Painter, rect: Rect, face: Face<'_>, ink: Col
             painter.circle_stroke(c, 9.5, Stroke::new(1.4, ink));
             lettering(painter, c, text, 12.0, false, ink);
         }
+        Face::Highlight(color) => {
+            let area = Rect::from_center_size(c, vec2(19.0, 19.0));
+            match color {
+                Some(color) => {
+                    let token = gscore_layout::ColorToken::Highlight(color);
+                    let paper = crate::canvas::color(gscore_layout::Theme::LIGHT.color(token));
+                    painter.rect_filled(area, 2.0, paper);
+                    let token = gscore_layout::ColorToken::HighlightEdge(color);
+                    let edge = crate::canvas::color(gscore_layout::Theme::LIGHT.color(token));
+                    let edge = Stroke::new(1.2, edge);
+                    painter.rect_stroke(area, 2.0, edge, egui::StrokeKind::Inside);
+                    let note = Color32::from_rgb(0x10, 0x10, 0x10);
+                    music_glyph(painter, at(0.0, 5.5), "\u{E1D5}", 17.0, note);
+                }
+                None => {
+                    let edge = Stroke::new(1.2, ink);
+                    painter.rect_stroke(area, 2.0, edge, egui::StrokeKind::Inside);
+                    painter.line_segment([area.left_bottom(), area.right_top()], edge);
+                }
+            }
+        }
+        Face::Palette => palette(painter, c, ink),
         Face::Golpe { below } => {
             let side = if below { 1.0 } else { -1.0 };
             for y in [0.0, 5.0] {
@@ -807,6 +833,69 @@ pub(super) fn more_corner(painter: &Painter, rect: Rect, ink: Color32) {
         ink,
         Stroke::NONE,
     ));
+}
+
+/// A painter's palette: an oval with a notch for the thumb and four dabs of color on it.
+fn palette(painter: &Painter, c: Pos2, ink: Color32) {
+    use gscore_model::Highlight;
+    /// Its size in the tile.
+    const SCALE: f32 = 0.85;
+    let at = |x: f32, y: f32| c + vec2(x, y) * SCALE;
+    let curve = |from: Pos2, a: Pos2, b: Pos2, to: Pos2| {
+        egui::epaint::CubicBezierShape::from_points_stroke(
+            [from, a, b, to],
+            false,
+            Color32::TRANSPARENT,
+            Stroke::new(1.3, ink),
+        )
+    };
+    // Around from the lower right: over the top, back along the bottom, and the notch.
+    painter.add(curve(
+        at(4.5, 2.5),
+        at(8.0, 2.5),
+        at(11.0, 2.5),
+        at(11.0, -1.0),
+    ));
+    painter.add(curve(
+        at(11.0, -1.0),
+        at(11.0, -6.0),
+        at(6.0, -9.0),
+        at(0.0, -9.0),
+    ));
+    painter.add(curve(
+        at(0.0, -9.0),
+        at(-6.5, -9.0),
+        at(-11.0, -5.0),
+        at(-11.0, 0.0),
+    ));
+    painter.add(curve(
+        at(-11.0, 0.0),
+        at(-11.0, 5.5),
+        at(-6.0, 9.0),
+        at(0.0, 9.0),
+    ));
+    painter.add(curve(
+        at(0.0, 9.0),
+        at(4.0, 9.0),
+        at(2.5, 6.5),
+        at(2.0, 5.0),
+    ));
+    painter.add(curve(
+        at(2.0, 5.0),
+        at(1.5, 3.5),
+        at(3.0, 2.5),
+        at(4.5, 2.5),
+    ));
+    for (x, y, color) in [
+        (-6.0, 2.0, Highlight::Red),
+        (-5.5, -3.5, Highlight::Yellow),
+        (0.0, -5.5, Highlight::Green),
+        (5.5, -3.0, Highlight::Purple),
+    ] {
+        let token = gscore_layout::ColorToken::HighlightEdge(color);
+        let dab = crate::canvas::color(gscore_layout::Theme::LIGHT.color(token));
+        painter.circle_filled(at(x, y), 2.0 * SCALE, dab);
+    }
 }
 
 #[cfg(test)]

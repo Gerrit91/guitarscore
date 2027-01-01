@@ -3,7 +3,7 @@
 [Tablature](#tablature) · [Standard notation](#standard-notation) ·
 [Step entry](#step-entry) · [Selecting](#selecting) · [Command palette](#command-palette) ·
 [Chords](#chords) · [Voices](#voices) · [Fingering](#fingering) · [Bars](#bars) · [Text](#text) ·
-[History](#history)
+[Highlights](#highlights) · [History](#history)
 
 ## Tablature
 
@@ -87,9 +87,22 @@ Dragging does not select beats here: use `Shift` + arrows, or turn step entry of
 | To select | Do |
 |---|---|
 | Beats | Drag, or `Shift` + arrows |
-| A bar | Double-click |
+| A bar | Double-click, or drag over its beats up to the barline; with `Shift` and the arrow keys, one press after its last beat |
 | The track | Triple-click |
 | Single notes anywhere | `Ctrl`+click each: a cursor for every one |
+
+Selected bars can be dragged onto others. If only one track's bars are selected, only that
+track changes.
+
+| Drop them | Result |
+|---|---|
+| Just so | They swap places with the bars there |
+| With `Ctrl` | A copy replaces the bars there |
+| With `Ctrl+Shift` | A copy goes in between; the song gets longer |
+| After `Escape` | Nothing changes |
+
+`Ctrl+Shift+V` pastes with options. On a track with other strings, **Keep the pitch** gives the
+notes new frets so that they sound the same. Notes too low for the strings get a negative number.
 
 With several cursors, frets, effects, lengths and copying apply to all of them. `Escape` goes
 back to one.
@@ -166,6 +179,18 @@ choose **Whole neck** for the easiest fingering. The score shows the result befo
 The page layout puts lyrics **Below staff** or **Above staff**, or hides them.
 
 **Beat text** is the tile beside it.
+
+## Highlights
+
+Colors behind the notes, for practice, teaching or your own marks. They are printed and exported too.
+Other programs do not show them.
+
+| To | Do |
+|---|---|
+| Mark one note | Put the cursor on it and choose a color from the palette under **Notation** |
+| Mark beats or bars | Select them and choose a color |
+| Take a color away | Choose it again, or the crossed-out tile |
+| Hide all highlights, also in print | **Show highlights** under the colors |
 
 ## History
 
