@@ -21,7 +21,7 @@ use super::carry::{self, Carry, Drop, SectionClick};
 use super::lane::{LaneKind, LaneOwner, Lanes, row_menu};
 use super::rows::{TrackRow, color32};
 use super::{CELL_PADDING, GridAction, GridView, MEASURE_WIDTH, ROW_HEIGHT, RULER_HEIGHT, mixer};
-use crate::app::bar_drag::{BarDrop, How, copies, cursor_icon};
+use crate::app::bar_drag::{BarDrop, How, copies, show_pointer};
 
 /// The width of the lines between the grid's tiles.
 const GRID_LINE_WIDTH: f32 = 1.0;
@@ -391,7 +391,7 @@ fn sections(
     if response.dragged() {
         carried.drop = Drop::Swap(target);
         carried.store(ui.ctx());
-        ui.ctx().set_cursor_icon(cursor_icon(copies(ui.ctx())));
+        show_pointer(ui, false);
     } else {
         let gap = carried.gap_before(ui, grid, view, left);
         if carry::let_go(response)
@@ -513,6 +513,16 @@ pub(super) fn matrix(
         );
     }
 
+    // The media rows' backgrounds follow the stripes setting too.
+    if view.stripes {
+        for row in rows.len()..total {
+            if row % 2 == 1 {
+                let row_rect = row_rect(rect, view, row);
+                painter.rect_filled(row_rect, 0.0, style::tokens(ui).grid_stripe);
+            }
+        }
+    }
+
     // The tile lines, over the squares so the bars with notes are tiles too: one dark
     // line between every two bars and every two rows, as in Guitar Pro. The media rows are
     // tiled as well; the master row below them is not.
@@ -535,16 +545,6 @@ pub(super) fn matrix(
     for row in first_row.min(total)..=total {
         let y = rect.top() + view.row_offset(row);
         painter.line_segment([pos2(left, y), pos2(right, y)], line);
-    }
-
-    // The media rows' backgrounds follow the stripes setting too.
-    if view.stripes {
-        for row in rows.len()..total {
-            if row % 2 == 1 {
-                let row_rect = row_rect(rect, view, row);
-                painter.rect_filled(row_rect, 0.0, style::tokens(ui).grid_stripe);
-            }
-        }
     }
 
     // The cursor's bar, outlined in its track's row: over the squares and the measure
@@ -862,7 +862,7 @@ fn drag_selected_bars(
             carry.drop = Drop::Move { grab, to };
             carry.store(ui.ctx());
         }
-        ui.ctx().set_cursor_icon(cursor_icon(copies(ui.ctx())));
+        show_pointer(ui, false);
         return true;
     }
     let gap = carry.gap_before(ui, grid, view, rect.left());
@@ -920,8 +920,8 @@ fn row_rect(rect: Rect, view: GridView, row: usize) -> Rect {
 }
 
 /// The recording in its own row (`media`): every shown bar's first pass squeezed into
-/// its column, a faint line between bars, the sync points as lines and the position (the
-/// playhead, or stopped the cursor) as a white line.
+/// its column, the tracks' dividers between bars and the position (the playhead, or stopped the
+/// cursor) as a white line. The sync points are in the sync strip only.
 #[allow(clippy::too_many_arguments)]
 fn media_wave(
     painter: &egui::Painter,
@@ -944,17 +944,11 @@ fn media_wave(
             draw_span_peaks(painter, column, shown, &wave.recording, *span, color);
         }
     }
-    let faint = Stroke::new(1.0, Color32::from_white_alpha(14));
+    // As between the tracks' squares.
+    let line = Stroke::new(GRID_LINE_WIDTH, tokens.grid_line);
     for measure in first..=last {
         let x = x_of(measure, 0.0);
-        painter.line_segment([pos2(x, media.top()), pos2(x, media.bottom())], faint);
-    }
-    let marker = Stroke::new(1.5, tokens.accent);
-    for &(measure, share) in &wave.markers {
-        if (first..last).contains(&measure) {
-            let x = x_of(measure, share);
-            painter.line_segment([pos2(x, media.top()), pos2(x, media.bottom())], marker);
-        }
+        painter.line_segment([pos2(x, media.top()), pos2(x, media.bottom())], line);
     }
     if let Some((measure, share)) = wave.position
         && (first..last).contains(&measure)
@@ -1042,8 +1036,9 @@ fn cell_at(
     (track < track_count && measure < view.measure_count).then_some((track, measure))
 }
 
-/// Click puts the cursor on the bar's first beat, drag selects measures, shift-click
-/// extends the selection.
+/// Click puts the cursor on the bar's first beat, a double click selects the bar in every
+/// track, a triple click the track's row; drag selects measures, shift-click extends the
+/// selection.
 #[allow(clippy::too_many_arguments)]
 fn handle_matrix_clicks(
     ui: &egui::Ui,
@@ -1160,6 +1155,17 @@ fn handle_matrix_clicks(
                 (None, _) => MeasureSelection::new(view.cursor_measure).to(measure),
             };
             actions.push(GridAction::Select(selection));
+        } else if let Some((track, measure)) = cell
+            && (response.double_clicked() || response.triple_clicked())
+        {
+            // Twice: the bar in every track; three times: the track's whole row.
+            let selection = if response.triple_clicked() {
+                MeasureSelection::on(track, 0).to(view.measure_count.saturating_sub(1))
+            } else {
+                MeasureSelection::new(measure)
+            };
+            actions.push(GridAction::Select(selection));
+            actions.push(GridAction::MoveCursor { track, measure });
         } else if let Some((track, measure)) = cell {
             // A plain click only places the cursor on the bar's first beat.
             actions.push(GridAction::Place { track, measure });

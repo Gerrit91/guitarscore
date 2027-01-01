@@ -55,7 +55,7 @@ pub(crate) fn install_keys(
         let im = gtk4::IMMulticontext::clone(im);
         let im_commit = Rc::clone(im_commit);
         move |_controller, key, keycode, state| {
-            let modifiers = gdk_modifiers(state);
+            let modifiers = key_modifiers(state, key, true, &input.borrow().held);
             let physical = physical_key(keycode);
             // A non-Latin logical key falls back to its physical position, as egui asks
             // (the keyboard-first shortcuts keep working on every layout).
@@ -138,7 +138,7 @@ pub(crate) fn install_keys(
             let _ = im_commit.borrow_mut().take();
             let mut input = input.borrow_mut();
             input.held.remove(&key.into_glib());
-            let modifiers = gdk_modifiers(state);
+            let modifiers = key_modifiers(state, key, false, &input.held);
             if input.modifiers != modifiers {
                 input.modifiers = modifiers;
                 input.push(egui::Event::ModifiersChanged(modifiers));
@@ -156,19 +156,6 @@ pub(crate) fn install_keys(
                 repeat: false,
                 modifiers,
             });
-        }
-    });
-
-    controller.connect_modifiers({
-        let input = Rc::clone(input);
-        move |_controller, state| {
-            let mut input = input.borrow_mut();
-            let modifiers = gdk_modifiers(state);
-            if input.modifiers != modifiers {
-                input.modifiers = modifiers;
-                input.push(egui::Event::ModifiersChanged(modifiers));
-            }
-            glib::Propagation::Proceed
         }
     });
 
@@ -432,12 +419,8 @@ fn event_modifiers(gesture: &gtk4::GestureClick, fallback: egui::Modifiers) -> e
         .map_or(fallback, |event| gdk_modifiers(event.modifier_state()))
 }
 
-/// Keeps the tracked modifier state current from the events that carry one. The key
-/// controller's `modifiers` signal fires for key events only, and on X11 (and for a Wayland
-/// key that arrives before its `wl_keyboard.modifiers`) the state of a Shift press is the
-/// state before the Shift, while its release still has it. Pointer motion and the pointer
-/// buttons carry the state as it is now, so a Shift-click and the click after a released
-/// Shift both see the truth.
+/// Keeps the tracked modifier state current from the events that carry one: the pointer's have
+/// the state as it is now, a key's the state before it (see [`key_modifiers`]).
 fn sync_event_modifiers(input: &Rc<RefCell<Input>>, event: &gdk::Event) {
     if !matches!(
         event.event_type(),
@@ -454,12 +437,52 @@ fn sync_event_modifiers(input: &Rc<RefCell<Input>>, event: &gdk::Event) {
     ) {
         return;
     }
-    let modifiers = gdk_modifiers(event.modifier_state());
+    let state = event.modifier_state();
     let mut input = input.borrow_mut();
+    let modifiers = event.downcast_ref::<gdk::KeyEvent>().map_or_else(
+        || gdk_modifiers(state),
+        |key| {
+            let pressed = event.event_type() == gdk::EventType::KeyPress;
+            key_modifiers(state, key.keyval(), pressed, &input.held)
+        },
+    );
     if input.modifiers != modifiers {
         input.modifiers = modifiers;
         input.push(egui::Event::ModifiersChanged(modifiers));
     }
+}
+
+/// The modifiers held once `key` is pressed or released. A key event's `state` is the one
+/// before it: a Shift press came without Shift and its release still with it, so what Shift
+/// changes on the screen waited for the pointer to move. `held` are the keys that are down.
+fn key_modifiers(
+    state: gdk::ModifierType,
+    key: gdk::Key,
+    pressed: bool,
+    held: &std::collections::HashSet<u32>,
+) -> egui::Modifiers {
+    use gdk::Key;
+    /// The keys of each modifier, left and right (Alt is Meta while Shift is held).
+    const KEYS: [(gdk::ModifierType, &[Key]); 3] = [
+        (gdk::ModifierType::SHIFT_MASK, &[Key::Shift_L, Key::Shift_R]),
+        (
+            gdk::ModifierType::CONTROL_MASK,
+            &[Key::Control_L, Key::Control_R],
+        ),
+        (
+            gdk::ModifierType::ALT_MASK,
+            &[Key::Alt_L, Key::Alt_R, Key::Meta_L, Key::Meta_R],
+        ),
+    ];
+    let mut state = state;
+    for (mask, keys) in KEYS {
+        if keys.contains(&key) {
+            // Released, it still counts while the one on the other side is down.
+            let other = |other: &Key| *other != key && held.contains(&other.into_glib());
+            state.set(mask, pressed || keys.iter().any(other));
+        }
+    }
+    gdk_modifiers(state)
 }
 
 /// GDK modifiers to egui's. On Linux the command key is Ctrl (there is no mac_cmd).
@@ -827,6 +850,40 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+
+    /// GTK reports a modifier's press with the state before it and its release with the state
+    /// it still had; the app sees the one after, at once.
+    #[test]
+    fn a_modifier_counts_from_its_own_press_to_its_release() {
+        use gdk::{Key, ModifierType};
+        let (none, shift) = (ModifierType::empty(), ModifierType::SHIFT_MASK);
+        let control = ModifierType::CONTROL_MASK;
+        let mut held = std::collections::HashSet::new();
+        let seen = |state, key, pressed, held: &_| {
+            let now = key_modifiers(state, key, pressed, held);
+            (now.ctrl, now.shift, now.alt)
+        };
+        assert_eq!(
+            seen(control, Key::Shift_L, true, &held),
+            (true, true, false)
+        );
+        assert_eq!(
+            seen(control | shift, Key::Shift_L, false, &held),
+            (true, false, false)
+        );
+        assert_eq!(
+            seen(none, Key::Control_R, true, &held),
+            (true, false, false)
+        );
+        assert_eq!(seen(none, Key::Alt_L, true, &held), (false, false, true));
+        assert_eq!(seen(shift, Key::a, true, &held), (false, true, false));
+        // The other Shift is still down.
+        let _ = held.insert(Key::Shift_R.into_glib());
+        assert_eq!(
+            seen(shift, Key::Shift_L, false, &held),
+            (false, true, false)
+        );
+    }
 
     /// Ctrl+C, Ctrl+V, Tab and a letter pressed during one slow frame: the clipboard is read
     /// after the copy was handled, and Tab waits for the paste.

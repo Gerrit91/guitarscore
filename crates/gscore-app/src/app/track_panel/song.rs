@@ -10,7 +10,7 @@ use gscore_edit::Command;
 use gscore_model::{MAX_SONG_TEXT_CHARS, Section, SongInfo, SongTextField};
 
 use super::super::GuitarScoreApp;
-use super::super::bar_drag::{How, copies, cursor_icon};
+use super::super::bar_drag::{How, copies, show_pointer};
 use super::super::grid::GridAction;
 use super::super::grid::carry::{SectionClick, has_section, let_go, section_click};
 use super::super::grid::matrix::BarMenu;
@@ -464,7 +464,7 @@ fn sections(
         if !copy {
             painter.rect_filled(place, 3.0, back.gamma_multiply(0.7));
         }
-        ui.set_cursor_icon(cursor_icon(copy));
+        show_pointer(ui, true);
         let Some(pointer) = pointer.filter(|_| !state.grip.is_nan()) else {
             return;
         };

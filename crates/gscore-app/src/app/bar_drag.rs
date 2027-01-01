@@ -60,13 +60,51 @@ pub(super) fn copies(ctx: &egui::Context) -> bool {
     ctx.input(|input| input.modifiers.command)
 }
 
-/// The pointer while bars are carried.
-pub(super) fn cursor_icon(copy: bool) -> egui::CursorIcon {
-    if copy {
-        egui::CursorIcon::Copy
-    } else {
-        egui::CursorIcon::Grabbing
+/// The pointer while bars are carried. Where a copy goes in between, a sign beside it says so:
+/// two bars, or the two `rows` of a list, and an arrow into the gap between them.
+pub(super) fn show_pointer(ui: &egui::Ui, rows: bool) {
+    let how = How::now(ui.ctx());
+    ui.set_cursor_icon(match how {
+        How::Swap => egui::CursorIcon::Grabbing,
+        How::Copy | How::Insert => egui::CursorIcon::Copy,
+    });
+    if how != How::Insert {
+        return;
     }
+    let Some(pointer) = ui.input(|input| input.pointer.latest_pos()) else {
+        return;
+    };
+    let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("insert sign"));
+    let painter = ui.ctx().layer_painter(layer);
+    let tokens = super::style::tokens(ui);
+    let size = Vec2::splat(26.0);
+    // Right below the pointer's own plus; at the window's edge on the other side.
+    let mut area = Rect::from_min_size(pointer + Vec2::new(20.0, 20.0), size);
+    let window = ui.ctx().content_rect();
+    if area.right() > window.right() {
+        area = area.translate(Vec2::new(-40.0 - size.x, 0.0));
+    }
+    if area.bottom() > window.bottom() {
+        area = area.translate(Vec2::new(0.0, -40.0 - size.y));
+    }
+    painter.rect_filled(area, 4.0, tokens.accent);
+    // Drawn for bars side by side; for rows it lies on its side.
+    let at = |x: f32, y: f32| {
+        let by = if rows {
+            Vec2::new(-y, x)
+        } else {
+            Vec2::new(x, y)
+        };
+        area.center() + by
+    };
+    let ink = tokens.on_accent;
+    for side in [-1.0, 1.0] {
+        let bar = Rect::from_two_pos(at(side * 5.0, -3.0), at(side * 9.5, 9.0));
+        painter.rect_filled(bar, 1.0, ink);
+    }
+    painter.line_segment([at(0.0, -10.0), at(0.0, 3.0)], Stroke::new(1.8, ink));
+    let tip = vec![at(-3.6, 2.0), at(3.6, 2.0), at(0.0, 8.0)];
+    painter.add(egui::Shape::convex_polygon(tip, ink, Stroke::NONE));
 }
 
 impl BarDrag {

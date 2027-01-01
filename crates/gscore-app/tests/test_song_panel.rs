@@ -1240,6 +1240,34 @@ fn drag_in_grid(harness: &mut Harness<'static, GuitarScoreApp>, from: egui::Pos2
     harness.run();
 }
 
+/// A click on a bar goes there, a double click selects it in every track, a triple click the
+/// track's whole row.
+#[test]
+fn more_clicks_on_a_bar_in_the_grid_select_more() {
+    let selected = |times: usize| {
+        let mut harness = song_with_sections(false);
+        let at = track_row(&harness, 3);
+        harness.hover_at(at);
+        harness.run();
+        // In one frame: a test's frames are too far apart for a double click.
+        for press in 0..times * 2 {
+            harness.input_mut().events.push(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: press % 2 == 0,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        harness.run();
+        let cursor = harness.state().document().unwrap().editor().cursor();
+        assert_eq!(cursor.measure.get(), 2, "{times} clicks");
+        harness.state().selection()
+    };
+    assert_eq!(selected(1), None);
+    assert_eq!(selected(2), Some(MeasureSelection::new(2)));
+    assert_eq!(selected(3), Some(MeasureSelection::on(0, 0).to(8)));
+}
+
 #[test]
 fn dragging_the_selected_bars_moves_them_by_as_many_bars() {
     let mut harness = song_with_sections(false);
@@ -1651,6 +1679,46 @@ fn with_ctrl_dragged_bars_and_sections_are_copied() {
     );
     copy_by_drag(&mut harness, from, to);
     assert_eq!(bars(&harness), copied);
+}
+
+/// While a copy is to go in between, a sign beside the pointer says so: as soon as Shift is
+/// held, without moving, for bars side by side and for the rows of the section list.
+#[test]
+fn a_sign_beside_the_pointer_shows_a_copy_going_in_between() {
+    let _gpu = common::lock_gpu();
+    let mut harness = song_with_sections(true);
+    harness.get_by_label("Song tab").click();
+    harness.run();
+    let hold = |harness: &mut Harness<'static, GuitarScoreApp>, from: egui::Pos2, to| {
+        harness.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+        harness.hover_at(from);
+        harness.run();
+        harness.drag_at(from);
+        harness.step();
+        harness.hover_at(from + egui::vec2(6.0, 6.0));
+        harness.step();
+        harness.hover_at(to);
+        harness.step();
+        let both = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+        harness.event(egui::Event::ModifiersChanged(both));
+        harness.step();
+        harness.step();
+    };
+    let (two, three) = (track_row(&harness, 2), track_row(&harness, 3));
+    drag_in_grid(&mut harness, two, three);
+    let seven = track_row(&harness, 7);
+    hold(&mut harness, three, seven);
+    harness.snapshot("insert_sign_bars");
+    harness.key_press(egui::Key::Escape);
+    harness.drop_at(seven);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.run();
+    let (from, to) = (
+        section_row(&harness, "Verse"),
+        section_row(&harness, "Chorus") + egui::vec2(0.0, 6.0),
+    );
+    hold(&mut harness, from, to);
+    harness.snapshot("insert_sign_sections");
 }
 
 #[test]

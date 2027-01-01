@@ -1355,7 +1355,7 @@ impl GuitarScoreApp {
                         });
                         let gap = beside.as_ref().map(|(gap, ..)| *gap);
                         drag.aim(over, gap, bars, how);
-                        ui.set_cursor_icon(super::bar_drag::cursor_icon(copy));
+                        super::bar_drag::show_pointer(ui, false);
                         super::bar_drag::scroll_at_edge(ui, ui.clip_rect(), pointer);
                         let target = drag.target().map(on_page).unwrap_or_default();
                         let paper = canvas::color(theme.paper);

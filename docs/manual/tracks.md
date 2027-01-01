@@ -9,7 +9,7 @@
 | Color the audio, video or master row | Its strip at the left, or tick it in **Track colors…** |
 | Rename, color, change properties | The pencil beside the track's name |
 | Note who plays it | **Played by** in the same window |
-| Go to a bar | Click it in the grid |
+| Go to a bar | Click it in the grid; double-click selects it in all tracks, triple-click the whole track |
 | Scroll along the song | Wheel over the bar numbers and sections |
 | Go to a section | Click its name; double-click selects it, triple-click the whole song |
 | Copy bars | Right-click them, a bar number or a section |
