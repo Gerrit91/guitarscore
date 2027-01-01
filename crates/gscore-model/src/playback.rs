@@ -279,7 +279,7 @@ impl Song {
     }
 
     /// A copy of the song in which each `(track, sound)` of `pins` plays only that sound:
-    /// its switches are dropped and one at the start of the first bar names the sound. A
+    /// its switches and MIDI points are dropped and one at the start of the first bar names the sound. A
     /// pin naming no track or sound is left out. Playback uses it when the user pins a
     /// track to one of its sounds; the song itself is untouched.
     pub fn with_sounds_pinned(&self, pins: &[(TrackIndex, usize)]) -> Song {
@@ -293,6 +293,7 @@ impl Song {
             };
             for measure in &mut inner.measures {
                 measure.sound_switches.clear();
+                measure.midi_points.clear();
             }
             if let Some(first) = inner.measures.first_mut() {
                 first.sound_switches.push(gscore_gp::SoundSwitch {

@@ -585,7 +585,11 @@ mod tests {
             app.live_input.monitored, None,
             "settings do not start monitoring"
         );
-        assert!(app.settings_window.as_ref().is_some_and(|w| w.show_inputs));
+        assert!(
+            app.settings_window
+                .as_ref()
+                .is_some_and(|w| { w.audio_part == crate::app::settings_window::AudioPart::Input })
+        );
 
         let mut harness = asked();
         harness.get_by_label("Start monitoring").click();

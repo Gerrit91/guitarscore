@@ -31,7 +31,7 @@ Layout (2026-12-21) stacks crowded marks, separates dynamics and beat text,
 and shares one arrow across strings bent alike. See `docs/gaps.md` for limits.
 
 Audio input (M28, 2026-12-22) has device discovery with `gscore-cli audio-inputs`,
-desktop setup and testing in Audio I/O → Audio & MIDI input and a desktop tuner with
+desktop setup and testing in Audio I/O → Input and a desktop tuner with
 automatic listening, a moving pitch indicator, a level meter, optional track monitoring
 from the grid and Mixer with mirrored reverb, chorus and compressor sends,
 post-effects gain, latency estimates and separate input and monitor output buffer controls,

@@ -535,4 +535,8 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "PageSetup.first_indent",
     "PageSetup.line_space",
     "PageSetup.lyric_place",
+    "Measure.midi_points",
+    "Measure.midi_points#",
+    "MidiPoint.position",
+    "MidiPoint.messages#",
 ];

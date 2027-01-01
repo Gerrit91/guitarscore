@@ -6,6 +6,7 @@
 //! chosen for that conflict.
 
 use crate::lines::LinesState;
+use crate::midi::MidiState;
 use gscore_model::{Choice, ConflictKind, MergeConflict, Song, TrackOrigin};
 
 use gscore_model::FieldChange;
@@ -598,6 +599,8 @@ fn sound_merge_with(
     });
     let state = SongState::with_moved(SongState::new(tracks, merged_buses, views, media), moved);
     let state = SongState::with_lines(state, lines);
+    // The points are merged with their bars, as the sound changes are.
+    let state = SongState::with_midi(state, MidiState::of_song(merged_song));
     SoundMerge {
         state,
         conflicts: resolver.conflicts,

@@ -180,6 +180,133 @@ fn a_pitch_bend_reaches_the_port() {
     assert_eq!(player.error(), None);
 }
 
+/// What a device gets: everything in force at the place clicked, the changes as they come,
+/// and in a loop that starts over only what differs.
+#[test]
+fn a_device_is_set_up_where_playback_begins_and_not_again_in_every_pass() {
+    use gscore_model::MidiAction::{Control, Program};
+    use gscore_model::MidiMessage;
+    use gscore_play::{DEVICE_TRACK, TimedEvent, device_event};
+    let _guard = lock_port();
+    let ports = midi_output_ports().unwrap_or_default();
+    if !ports.iter().any(|port| port.contains(THROUGH)) {
+        eprintln!("skipped: no \"{THROUGH}\" port in {ports:?}");
+        return;
+    }
+    let input = midir::MidiInput::new("GuitarScore test").unwrap();
+    let port = input
+        .ports()
+        .into_iter()
+        .find(|p| input.port_name(p).is_ok_and(|n| n.contains(THROUGH)))
+        .unwrap();
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let _listening = input
+        .connect(
+            &port,
+            "test in",
+            move |_, m, _| {
+                // What the song's own channel is sent is another test's.
+                if m.first().is_some_and(|status| status & 0x0F == 4) {
+                    let _ = tx.send(m.to_vec());
+                }
+            },
+            (),
+        )
+        .unwrap();
+    let at = |tick, action| TimedEvent {
+        tick,
+        track: DEVICE_TRACK,
+        event: device_event(MidiMessage::new(5, action)).next().unwrap(),
+    };
+    let quarter = u64::from(gscore_play::PPQ);
+    let mut song = Sequence::clone(&four_notes());
+    song.events.clear();
+    // Number 85 is one the app uses for itself: a device gets it all the same.
+    let song = song.with_device_events(&[
+        at(0, Program(1)),
+        at(0, Control(85, 5)),
+        at(quarter, Control(69, 2)),
+        at(3 * quarter, Program(7)),
+    ]);
+    let mut player = MidiOutPlayer::connect(Some(THROUGH)).unwrap();
+    let heard = |wait: u64| -> Vec<Vec<u8>> {
+        let end = Instant::now() + Duration::from_millis(wait);
+        let mut all = Vec::new();
+        while let Ok(message) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            all.push(message);
+        }
+        all
+    };
+    let (one, own) = (vec![0xC4, 1], vec![0xB4, 85, 5]);
+    let (two, seven) = (vec![0xB4, 69, 2], vec![0xC4, 7]);
+    player.load(Arc::new(song)).unwrap();
+    player.set_tempo_scale(2.0).unwrap();
+    assert_eq!(heard(50), Vec::<Vec<u8>>::new(), "loading sends nothing");
+    player.seek(2 * quarter).unwrap();
+    let before = vec![one.clone(), own.clone(), two.clone()];
+    assert_eq!(heard(50), before);
+    // Round the last two beats: the program of the first pass comes back at each start.
+    player.set_loop(Some((2 * quarter, 4 * quarter))).unwrap();
+    player.play().unwrap();
+    let passes = heard(1_200);
+    player.stop().unwrap();
+    let pass = [vec![seven], before].concat();
+    assert!(passes.len() >= 2 * pass.len(), "{passes:?}");
+    for (index, message) in passes.iter().enumerate() {
+        assert_eq!(message, &pass[index % pass.len()], "{index}: {passes:?}");
+    }
+    // A loop with nothing new in it stays quiet, and so do pause and stop.
+    player.seek(quarter).unwrap();
+    let _ = heard(50);
+    player.set_loop(Some((quarter, 3 * quarter))).unwrap();
+    player.play().unwrap();
+    let passes = heard(1_200);
+    assert_eq!(passes, vec![two], "once, when it begins");
+    player.stop().unwrap();
+    assert_eq!(heard(50), Vec::<Vec<u8>>::new());
+}
+
+/// What the app's two lights show.
+#[test]
+fn messages_are_counted_going_out_and_coming_in() {
+    use gscore_model::MidiAction::Control;
+    use gscore_model::MidiMessage;
+    let _guard = lock_port();
+    let inputs = gscore_audio::midi_input_ports().unwrap_or_default();
+    let Some(port) = inputs.iter().find(|port| port.contains(THROUGH)) else {
+        eprintln!("skipped: no \"{THROUGH}\" port in {inputs:?}");
+        return;
+    };
+    let (tx, woken) = mpsc::channel();
+    let input = gscore_audio::MidiIn::connect(port, move || {
+        let _ = tx.send(());
+    })
+    .unwrap();
+    let sent = Arc::new(gscore_audio::MidiSent::default());
+    let player = MidiOutPlayer::connect_counted(Some(THROUGH), Arc::clone(&sent)).unwrap();
+    assert_eq!((sent.count(), sent.last_to_device()), (0, None));
+    let message = MidiMessage::new(4, Control(69, 2));
+    let event = gscore_play::device_event(message).next().unwrap();
+    player.send_to_device(event).unwrap();
+    // A controller is no note to enter, but it came.
+    woken.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(input.received() >= 1);
+    assert_eq!(input.messages().count(), 0);
+    drop(player);
+    assert_eq!(
+        (sent.count(), sent.last_to_device()),
+        (1, Some((event, 0b1000)))
+    );
+    // On every channel: one message in the app, sixteen on the way.
+    let player = MidiOutPlayer::connect_counted(Some(THROUGH), Arc::clone(&sent)).unwrap();
+    for event in gscore_play::device_event(MidiMessage::new(MidiMessage::ALL, Control(1, 9))) {
+        player.send_to_device(event).unwrap();
+    }
+    drop(player);
+    assert_eq!(sent.count(), 17);
+    assert_eq!(sent.last_to_device().unwrap().1, u16::MAX);
+}
+
 #[test]
 fn an_unknown_port_is_an_error_not_a_panic() {
     let Err(error) = MidiOutPlayer::connect(Some("no such port 1234567")) else {

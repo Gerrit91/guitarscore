@@ -118,6 +118,7 @@ fn empty(measure: &mut Measure, rests: &[Beat]) {
         sound_changes: kept(&measure.sound_changes, |change| change.position),
         sound_switches: kept(&measure.sound_switches, |switch| switch.position),
         mix_points: kept(&measure.mix_points, |point| point.position),
+        midi_points: kept(&measure.midi_points, |point| point.position),
         ..Measure::default()
     };
 }

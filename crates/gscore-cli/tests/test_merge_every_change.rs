@@ -174,6 +174,14 @@ const CHANGES: &[(&str, &str)] = &[
     ),
     (
         "",
+        "set_midi_point track=1 measure=2 position=500 messages=%%PC%2012",
+    ),
+    (
+        "set_midi_point track=1 measure=2 position=500 messages=%%PC%2012",
+        "remove_midi_point track=1 measure=2 position=500",
+    ),
+    (
+        "",
         "set_mix_point track=1 measure=2 position=0 target=volume value=60 gradual=false",
     ),
     (

@@ -24,6 +24,12 @@ pub(super) enum MenuChoice {
         position: u16,
         sound: usize,
     },
+    /// A point at the right-clicked beat that only sends MIDI messages.
+    MidiPoint {
+        track: TrackIndex,
+        measure: MeasureIndex,
+        position: u16,
+    },
     /// A point already exists at the clicked position.
     EditAutomation(TrackIndex),
     /// A track or bar command, or a track window, like the track grid's menu (boxed: a
@@ -198,6 +204,21 @@ impl GuitarScoreApp {
                     },
                     false,
                 ),
+                MenuChoice::MidiPoint {
+                    track,
+                    measure,
+                    position,
+                } => {
+                    let command = Command::SetMidiPoint {
+                        track,
+                        measure,
+                        position,
+                        messages: Vec::new(),
+                    };
+                    self.apply_command(command, false);
+                    // Its messages are entered there.
+                    self.open_sound_automation(track.get());
+                }
                 MenuChoice::EditAutomation(track) => self.open_sound_automation(track.get()),
                 MenuChoice::Grid(action) => self.apply_grid_action(*action),
                 MenuChoice::Section { measure, fresh } => self.open_section_dialog(measure, fresh),

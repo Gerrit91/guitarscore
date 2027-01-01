@@ -4132,7 +4132,12 @@ fn an_interrupted_count_in_starts_again_where_the_cursor_is_now() {
     cursor_to_measure(&mut harness, 0);
     harness.get_by_label("Play").click();
     harness.run();
-    // A whole new count-in for the new place, not the rest of the old one.
+    // A whole new count-in for the new place, not the rest of the old one. The audio thread
+    // takes the command a moment later.
+    assert!(harness.state().playback().count_in_pending());
+    assert!(step_until(&mut harness, 2, |app| {
+        app.playback().current_measure().is_some()
+    }));
     assert!(harness.state().playback().count_in_pending());
     assert_eq!(harness.state().playback().current_measure(), Some(1));
     assert!(
@@ -4354,14 +4359,19 @@ fn the_audio_tab_is_last_and_named_audio_io() {
     harness.get_by_label("Audio I/O").click();
     common::settle(&mut harness);
     harness.get_by_label("SoundFont file");
-    harness.get_by_label("MIDI");
-    harness.get_by_label("Audio & MIDI input").click();
+    // Back from a MIDI port, the synthesizer starts again without a play.
+    harness.get_by_label("MIDI port").click();
+    harness.run_steps(3);
+    assert!(!harness.state().playback().is_connected());
+    harness.get_by_label("Synthesizer").click();
+    harness.run_steps(3);
+    assert!(harness.state().playback().is_connected());
+    harness.get_by_label("Input").click();
     common::settle(&mut harness);
     harness.get_by_label("Audio input device");
     harness.get_by_label("Test input");
     assert!(harness.query_by_label("Refresh audio inputs").is_none());
     assert_eq!(harness.state().settings().audio_input.channel, 0);
-    harness.get_by_label("Refresh inputs");
     common::choose(&mut harness, "Audio input channel", "Channel 2");
     assert_eq!(harness.state().settings().audio_input.channel, 2);
     common::choose(&mut harness, "Input sample rate", "48 kHz");
@@ -4403,6 +4413,12 @@ fn the_audio_tab_is_last_and_named_audio_io() {
         harness.state().settings().audio_input.monitor_buffer_frames,
         Some(64)
     );
+    // The MIDI devices have a part of their own.
+    harness.get_by_label("MIDI").click();
+    harness.run_steps(4);
+    harness.get_by_label("Refresh inputs");
+    harness.get_by_label("Refresh devices");
+    assert!(harness.query_by_label("Test input").is_none());
     harness.get_by_label("Output").click();
     harness.run();
     harness.get_by_label("SoundFont file");

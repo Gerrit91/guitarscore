@@ -1471,6 +1471,20 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         sound: 2,
         value: Some("Stringed/Lead".to_owned()),
     });
+    commands.push(Command::SetMidiPoint {
+        track,
+        measure: MeasureIndex::new(1),
+        position: 500,
+        messages: vec![
+            gscore_model::MidiMessage::new(1, gscore_model::MidiAction::Control(0, 1)),
+            gscore_model::MidiMessage::new(1, gscore_model::MidiAction::Program(12)),
+        ],
+    });
+    commands.push(Command::RemoveMidiPoint {
+        track,
+        measure: MeasureIndex::new(1),
+        position: 500,
+    });
     commands.push(Command::RemoveSoundSwitch {
         track,
         measure: MeasureIndex::new(1),

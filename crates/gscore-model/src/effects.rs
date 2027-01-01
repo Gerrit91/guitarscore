@@ -691,6 +691,21 @@ fn valid_speed(value: u16, default: u8) -> u8 {
         .unwrap_or(default)
 }
 
+/// The place of a slide in the files' order.
+fn file_order(slide: &SlideType) -> u8 {
+    match slide {
+        SlideType::None => 0,
+        SlideType::ShiftSlideTo => 1,
+        SlideType::LegatoSlideTo => 2,
+        SlideType::OutDownwards => 3,
+        SlideType::OutUpWards => 4,
+        SlideType::IntoFromBelow => 5,
+        SlideType::IntoFromAbove => 6,
+        SlideType::PickSlideDown => 7,
+        SlideType::PickSlideUp => 8,
+    }
+}
+
 /// Adds or removes one slide type, keeping the others, and checks the resulting list.
 fn toggle_slide(slides: &mut Vec<SlideType>, kind: SlideKind, on: bool) -> Result<(), ModelError> {
     let slide = match kind {
@@ -706,6 +721,8 @@ fn toggle_slide(slides: &mut Vec<SlideType>, kind: SlideKind, on: bool) -> Resul
     if on {
         if !slides.contains(&slide) {
             slides.push(slide);
+            // As a file reads them: a saved song is the same song.
+            slides.sort_by_key(file_order);
         }
     } else {
         slides.retain(|existing| *existing != slide);

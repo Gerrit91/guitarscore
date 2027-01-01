@@ -47,6 +47,18 @@ pub(super) enum SettingsTab {
     Audio,
 }
 
+/// The parts of the Audio I/O tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum AudioPart {
+    /// Where the sound goes, and what makes it.
+    #[default]
+    Output,
+    /// The instrument or microphone played into the app.
+    Input,
+    /// The MIDI instrument notes come from, and the device the song switches.
+    Midi,
+}
+
 /// The open settings window: which tab, and the song fields being edited.
 #[derive(Debug)]
 pub(super) struct SettingsWindow {
@@ -77,8 +89,8 @@ pub(super) struct SettingsWindow {
     #[cfg(not(target_arch = "wasm32"))]
     outputs: OutputScan,
     inputs: input::InputPicker,
-    /// The Audio I/O tab shows the input page.
-    pub(super) show_inputs: bool,
+    /// The part of the Audio I/O tab shown.
+    pub(super) audio_part: AudioPart,
 }
 
 impl SettingsWindow {
@@ -102,7 +114,7 @@ impl SettingsWindow {
             #[cfg(not(target_arch = "wasm32"))]
             outputs: OutputScan::default(),
             inputs: input::InputPicker::default(),
-            show_inputs: false,
+            audio_part: AudioPart::default(),
         }
     }
 }
@@ -239,7 +251,11 @@ impl GuitarScoreApp {
         let song_tab = self.tabs.get(self.active).map(|tab| tab.id);
         self.settings_window = Some(SettingsWindow::new(song_tab, info, page));
         #[cfg(not(target_arch = "wasm32"))]
-        self.forget_file_association();
+        {
+            self.forget_file_association();
+            // For the list of MIDI devices.
+            let _ = self.playback.refresh_ports();
+        }
     }
 
     /// Opens the settings window at the Page layout tab.
@@ -258,13 +274,23 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Opens the settings window at the MIDI devices.
+    pub(super) fn open_midi_settings(&mut self) {
+        self.open_audio_settings(AudioPart::Midi);
+    }
+
+    /// Opens the settings window at the audio input.
     pub(super) fn open_input_settings(&mut self) {
+        self.open_audio_settings(AudioPart::Input);
+    }
+
+    fn open_audio_settings(&mut self, part: AudioPart) {
         if self.settings_window.is_none() {
             self.open_settings_window();
         }
         if let Some(window) = &mut self.settings_window {
             window.tab = SettingsTab::Audio;
-            window.show_inputs = true;
+            window.audio_part = part;
         }
     }
 
@@ -424,10 +450,14 @@ impl GuitarScoreApp {
                 } else {
                     let scroll_id = ("settings_tab", format!("{tab:?}"));
                     let scroll_id = if tab == SettingsTab::Audio {
-                        let parts = [(false, "Output"), (true, "Audio & MIDI input")];
-                        style::sub_tabs(ui, &mut window.show_inputs, &parts);
+                        let parts = [
+                            (AudioPart::Output, "Output"),
+                            (AudioPart::Input, "Input"),
+                            (AudioPart::Midi, "MIDI"),
+                        ];
+                        style::sub_tabs(ui, &mut window.audio_part, &parts);
                         ui.add_space(4.0);
-                        ("settings_audio", window.show_inputs.to_string())
+                        ("settings_audio", format!("{:?}", window.audio_part))
                     } else {
                         scroll_id
                     };
@@ -452,7 +482,7 @@ impl GuitarScoreApp {
             });
             close |= escape;
         });
-        if window.tab != SettingsTab::Audio || !window.show_inputs {
+        if window.tab != SettingsTab::Audio || window.audio_part != AudioPart::Input {
             window.inputs.stop();
         }
         if let Some(music) = chosen.music {
@@ -529,7 +559,11 @@ impl GuitarScoreApp {
     /// The audio I/O tab: the output, a SoundFont for the synthesizer, and MIDI ports.
     #[cfg(not(target_arch = "wasm32"))]
     fn audio_tab(&mut self, ui: &mut Ui, window: &mut SettingsWindow) {
-        if window.show_inputs {
+        if window.audio_part == AudioPart::Midi {
+            self.midi_settings(ui);
+            return;
+        }
+        if window.audio_part == AudioPart::Input {
             let rate = self
                 .playback
                 .device_sample_rate()
@@ -545,11 +579,9 @@ impl GuitarScoreApp {
             ) {
                 self.save_settings();
             }
-            ui.separator();
-            ui.heading("MIDI");
-            self.midi_input_settings(ui);
             return;
         }
+        let before = (self.playback.output().clone(), self.playback.is_connected());
         window.soundfonts.poll(ui.ctx());
         let current = self.playback.soundfont().map(std::path::Path::to_path_buf);
         let mut available = window.soundfonts.found.clone();
@@ -570,7 +602,7 @@ impl GuitarScoreApp {
         {
             self.playback.use_soundfont(soundfont);
         }
-        if ui.radio(!synth, "MIDI").clicked() {
+        if ui.radio(!synth, "MIDI port").clicked() {
             self.playback.choose_output(Output::Midi(None));
         }
         if synth {
@@ -696,6 +728,21 @@ impl GuitarScoreApp {
         self.guitar_sound(ui);
         self.plugins_section(ui);
         self.song_loudness_setting(ui);
+        // Another output, device or rate stops the synthesizer: it starts again at once, as
+        // when a song is opened, and not only with the next play.
+        let changed = before.1 || before.0 != *self.playback.output();
+        if changed && !self.playback.is_connected() && self.document().is_some() {
+            self.playback.preload_synth();
+        }
+    }
+
+    /// The MIDI part: what comes in, then what goes out.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn midi_settings(&mut self, ui: &mut Ui) {
+        ui.heading("MIDI input");
+        self.midi_input_settings(ui);
+        ui.separator();
+        self.midi_device_settings(ui);
     }
 
     /// The MIDI input (M23): which port, which channel, a MIDI guitar's strings, and
@@ -704,7 +751,7 @@ impl GuitarScoreApp {
     fn midi_input_settings(&mut self, ui: &mut Ui) {
         let mut changed = false;
         ui.horizontal(|ui| {
-            ui.label("MIDI input");
+            ui.label("Instrument");
             let chosen = self.settings.midi_input_port.clone();
             let mut pick = None;
             let response = egui::ComboBox::from_id_salt("settings_midi_input")
@@ -822,8 +869,8 @@ impl GuitarScoreApp {
 
     /// The browser has no MIDI input yet (Web MIDI comes later).
     #[cfg(target_arch = "wasm32")]
-    fn midi_input_settings(&mut self, ui: &mut Ui) {
-        ui.label(RichText::new("MIDI inputs come later in the browser.").weak());
+    fn midi_settings(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new("MIDI devices need the desktop app.").weak());
     }
 
     /// The audio I/O tab in a browser: the synthesizer with the site's SoundFont is the
@@ -831,7 +878,11 @@ impl GuitarScoreApp {
     #[cfg(target_arch = "wasm32")]
     fn audio_tab(&mut self, ui: &mut Ui, window: &mut SettingsWindow) {
         let _ = &mut window.soundfonts;
-        if window.show_inputs {
+        if window.audio_part == AudioPart::Midi {
+            self.midi_settings(ui);
+            return;
+        }
+        if window.audio_part == AudioPart::Input {
             if input::preferences(ui, &mut self.settings.audio_input, &mut window.inputs) {
                 self.save_settings();
             }
@@ -839,9 +890,6 @@ impl GuitarScoreApp {
             if window.inputs.heard() {
                 self.live_input.heard_in_settings();
             }
-            ui.separator();
-            ui.heading("MIDI");
-            self.midi_input_settings(ui);
             return;
         }
         ui.heading("Output");

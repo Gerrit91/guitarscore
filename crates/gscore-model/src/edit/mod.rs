@@ -32,6 +32,7 @@ pub use bar_rests::WrongBar;
 pub use paste::CopiedBeat;
 pub use refinger::{NeckArea, Refingering};
 mod master_automation;
+mod midi_points;
 mod mix_automation;
 mod page;
 mod pedals;
@@ -326,6 +327,12 @@ enum ChangeKind {
     PedalsChanged {
         at: TrackIndex,
         previous: Vec<(usize, Vec<gscore_gp::PedalMark>)>,
+    },
+    /// One bar's messages for the MIDI device changed.
+    MidiPointsChanged {
+        at: TrackIndex,
+        measure: MeasureIndex,
+        previous: Vec<gscore_gp::MidiPoint>,
     },
     /// The song-wide sound state (GuitarScore's opaque payload: the mixer's buses, ...)
     /// changed.
@@ -766,6 +773,12 @@ impl Change {
             ChangeKind::MixPointsChanged { previous, .. } => previous
                 .len()
                 .saturating_mul(size_of::<gscore_gp::MixPoint>()),
+            ChangeKind::MidiPointsChanged { previous, .. } => previous
+                .iter()
+                .map(|point| {
+                    size_of_val(point).saturating_add(size_of_val(point.messages.as_slice()))
+                })
+                .sum(),
             ChangeKind::PedalsChanged { previous, .. } => previous
                 .iter()
                 .map(|(_, marks)| size_of_val(marks.as_slice()))
@@ -1298,6 +1311,14 @@ impl Song {
                 previous,
             } => self.edit_measure(*at, *measure, |bar| {
                 bar.mix_points.clone_from(previous);
+                Ok(())
+            }),
+            ChangeKind::MidiPointsChanged {
+                at,
+                measure,
+                previous,
+            } => self.edit_measure(*at, *measure, |bar| {
+                bar.midi_points.clone_from(previous);
                 Ok(())
             }),
             ChangeKind::PedalsChanged { at, previous } => self.edit_tracks(|inner| {

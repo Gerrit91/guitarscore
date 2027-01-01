@@ -6,7 +6,7 @@
 //! therefore also sets the copied value where the bars start, and the old one where they
 //! end, wherever they differ.
 
-use gscore_model::{MeasureIndex, MixPoint, MixTarget, Song, SoundEntry, TrackIndex};
+use gscore_model::{MeasureIndex, MidiPoint, MixPoint, MixTarget, Song, SoundEntry, TrackIndex};
 
 use crate::Command;
 
@@ -56,6 +56,8 @@ struct TrackClip {
     track: TrackIndex,
     mix: [Option<LineClip>; 2],
     sounds: Option<LineClip>,
+    /// The messages for the MIDI device; bars count from the first copied one.
+    midi: Vec<(usize, MidiPoint)>,
     /// The sounds the values of `sounds` stand for.
     entries: Vec<SoundEntry>,
 }
@@ -281,6 +283,12 @@ impl Automation {
             track,
             mix: TARGETS.map(|target| Line::of_track(song, track, target)?.copy(first, last)),
             sounds: Line::of_sounds(song, track).copy(first, last),
+            midi: (first..=last)
+                .flat_map(|bar| {
+                    let points = song.midi_points(track, MeasureIndex::new(bar)).iter();
+                    points.map(move |point| (bar.saturating_sub(first), point.clone()))
+                })
+                .collect(),
             entries: song.sound_entries(track),
         };
         let master = || TARGETS.map(|target| Line::of_master(song, target).copy(first, last));
@@ -321,6 +329,7 @@ impl Automation {
                 }));
             }
             commands.extend(clip.paste_sounds(before, song, track, place));
+            commands.extend(clip.paste_midi(song, track, place));
         }
         for (target, clip) in TARGETS.into_iter().zip(self.master.iter().flatten()) {
             let [before, now] = [before, song].map(|song| Line::of_master(song, target));
@@ -352,6 +361,38 @@ fn midi(point: &Point) -> u8 {
 }
 
 impl TrackClip {
+    /// The messages for the MIDI device, instead of those of the bars pasted over.
+    fn paste_midi(&self, song: &Song, track: TrackIndex, place: &Place) -> Vec<Command> {
+        let position =
+            |point: &MidiPoint| (point.position * 1000.0).round().clamp(0.0, 1000.0) as u16;
+        let removed = (place.start..place.end()).flat_map(|bar| {
+            let measure = MeasureIndex::new(bar);
+            let points = song.midi_points(track, measure).iter();
+            points.map(move |point| Command::RemoveMidiPoint {
+                track,
+                measure,
+                position: position(point),
+            })
+        });
+        let set = (0..place.copies).flat_map(|copy| {
+            let first = place.start.saturating_add(copy.saturating_mul(place.count));
+            self.midi
+                .iter()
+                .map(move |(bar, point)| Command::SetMidiPoint {
+                    track,
+                    measure: MeasureIndex::new(first.saturating_add(*bar)),
+                    position: position(point),
+                    messages: point.messages.clone(),
+                })
+        });
+        let bars = song.measure_count();
+        let inside = |command: &Command| match command {
+            Command::SetMidiPoint { measure, .. } => measure.get() < bars,
+            _ => true,
+        };
+        removed.chain(set).filter(inside).collect()
+    }
+
     /// The sound changes, for the sounds that `track` has too (another track has its own).
     fn paste_sounds(
         &self,

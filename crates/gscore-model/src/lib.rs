@@ -104,6 +104,7 @@ pub use gscore_gp::page::{PAGE_LINE_SIZES, PageAlign, PageLine, PageLineKind};
 pub use gscore_gp::{BeamJoin, TempoMark};
 pub use gscore_gp::{LastLine, LineBars, LineRules, SectionStart};
 pub use gscore_gp::{MarkEnds, MarkKind, StaffLine};
+pub use gscore_gp::{MidiAction, MidiMessage, MidiPoint};
 pub use instrument::{DRUM_KITS, InstrumentKind, InstrumentSymbol, drum_kit_name, program_name};
 pub use issues::{Issue, IssueKind};
 pub use lyrics::{LYRIC_LINES, LyricLine, LyricSyllable, MAX_LYRIC_LINE_CHARS};

@@ -578,6 +578,22 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             measure: MeasureIndex::new(required_position(args, "measure")?),
             position: position_arg(args)?,
         }),
+        "set_midi_point" => Ok(Command::SetMidiPoint {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            measure: MeasureIndex::new(required_position(args, "measure")?),
+            position: position_arg(args)?,
+            messages: {
+                let text = text_arg(args, "messages")?;
+                let expected = "messages like `PC 12, CC 69=2`, values 0 to 127, at most 16";
+                gscore_model::MidiMessage::parse_list(&text)
+                    .ok_or_else(|| bad(args.command, "messages", &text, expected))?
+            },
+        }),
+        "remove_midi_point" => Ok(Command::RemoveMidiPoint {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            measure: MeasureIndex::new(required_position(args, "measure")?),
+            position: position_arg(args)?,
+        }),
         "set_mix_point" => Ok(Command::SetMixPoint {
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             measure: MeasureIndex::new(required_position(args, "measure")?),

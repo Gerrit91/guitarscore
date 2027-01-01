@@ -49,6 +49,9 @@ pub struct Measure {
     /// GuitarScore addition: where the sustain pedal goes down and up in this bar, in bar
     /// order (Guitar Pro's `SustainPedal` automations). Stored on the bar like the rest.
     pub pedals: Vec<PedalMark>,
+    /// GuitarScore addition: where messages go to the player's MIDI device, in bar order. No
+    /// Guitar Pro format has them; GuitarScore keeps them in the song's notes.
+    pub midi_points: Vec<MidiPoint>,
 }
 
 /// GuitarScore addition: the sustain pedal goes down or up.
@@ -147,6 +150,7 @@ impl Default for Measure {
             sound_switches: Vec::new(),
             mix_points: Vec::new(),
             pedals: Vec::new(),
+            midi_points: Vec::new(),
         }
     }
 }

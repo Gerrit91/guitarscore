@@ -2,33 +2,38 @@
 //! between its sounds, as Guitar Pro's Sound automation.
 //!
 //! One table, as the plugin and tone tables look: the changes in song order with their
-//! number, bar, beat and sound, and a trash can. A bar or beat is changed by clicking it,
-//! the sound in its drop-down; the last row adds a change. Each change is shown in the
-//! score above the staff.
+//! number, bar, beat, sound and MIDI messages, and a trash can. A bar or beat is changed by
+//! clicking it, the sound and the messages in their drop-downs; the last row adds a change.
+//! Each change of sound is shown in the score above the staff; one that only sends messages
+//! to the player's MIDI device ("MIDI only") is not.
 
 use super::page_menu::MenuChoice;
 use egui::{Align2, FontId, Margin, Rect, RichText, Sense, Stroke, pos2, vec2};
 use gscore_edit::Command;
-use gscore_model::{BeatPosition, MeasureIndex, Song, TrackIndex};
+use gscore_model::{BeatPosition, MeasureIndex, MidiMessage, Song, TrackIndex};
 
 use super::GuitarScoreApp;
 use super::icons::{self, Icon};
+use super::midi_messages::{self, MessagesAction};
 use super::style;
 use super::table;
 
 /// Width of the window's content.
-const WIDTH: f32 = 460.0;
+const WIDTH: f32 = 580.0;
 /// The window's size, to center it (its frame adds room around the content).
 const DIALOG_SIZE: egui::Vec2 = vec2(WIDTH + 32.0, 420.0);
 /// The window's [`egui::Id`].
 const WINDOW_ID: &str = "gscore_sound_automation";
 /// How many rows the table shows before it scrolls.
 const VISIBLE_ROWS: usize = 10;
-/// The widths of the number, bar, beat and trash can columns; the sound takes the rest.
+/// The widths of the number, bar, beat, MIDI and trash can columns; the sound takes the rest.
 const NUMBER: f32 = 30.0;
 const BAR: f32 = 64.0;
 const BEAT: f32 = 64.0;
+const MIDI: f32 = 180.0;
 const TRASH: f32 = 30.0;
+/// The choice beside the sounds for a change that leaves the sound as it is.
+const MIDI_ONLY: &str = "MIDI only";
 
 /// The open Sound automation window.
 #[derive(Debug)]
@@ -39,6 +44,8 @@ pub(super) struct SoundAutomationWindow {
     pos: Option<egui::Pos2>,
     /// The cell being typed in, if any.
     editing: Option<Editing>,
+    /// The row whose MIDI messages are open: its number and whether it is the song's start.
+    messages: Option<(usize, bool)>,
 }
 
 /// A bar or beat cell being typed in.
@@ -47,6 +54,8 @@ struct Editing {
     /// The change's bar (0-based) and place in it (thousandths) when the typing started.
     measure: usize,
     place: u16,
+    /// Whether it only sends MIDI messages.
+    midi_only: bool,
     /// Which cell.
     field: Field,
     /// What is typed so far.
@@ -60,17 +69,80 @@ enum Field {
     Beat,
 }
 
+/// What a change does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum What {
+    /// It switches to the sound, 0-based.
+    Sound(usize),
+    /// It only sends MIDI messages.
+    MidiOnly,
+}
+
 /// One change, as the table shows it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Switch {
     /// Its bar, 0-based.
     measure: usize,
     /// Its place in the bar, in thousandths.
     place: u16,
-    /// The sound it switches to, 0-based.
-    sound: usize,
+    what: What,
+    /// What it sends: its sound's messages, or its own.
+    messages: Vec<MidiMessage>,
     /// The beats of its bar.
     beats: f32,
+    /// The song's start, where no change is written: the track's own sound.
+    opening: bool,
+    /// A change beside it, at the same place, only sends MIDI messages.
+    beside_midi: bool,
+}
+
+impl Switch {
+    fn midi_only(&self) -> bool {
+        self.what == What::MidiOnly
+    }
+
+    /// The command that takes it out of the song.
+    fn remove(&self, track: TrackIndex) -> Command {
+        let measure = MeasureIndex::new(self.measure);
+        let position = self.place;
+        match self.what {
+            What::Sound(_) => Command::RemoveSoundSwitch {
+                track,
+                measure,
+                position,
+            },
+            What::MidiOnly => Command::RemoveMidiPoint {
+                track,
+                measure,
+                position,
+            },
+        }
+    }
+
+    /// The command that puts it at `place` (thousandths) of `bar`, doing `what`.
+    fn put(&self, track: TrackIndex, (bar, place): (usize, u16), what: What) -> Command {
+        let measure = MeasureIndex::new(bar);
+        match what {
+            What::Sound(sound) => Command::SetSoundSwitch {
+                track,
+                measure,
+                position: place,
+                sound: sound.saturating_add(1),
+                value: None,
+            },
+            What::MidiOnly => Command::SetMidiPoint {
+                track,
+                measure,
+                position: place,
+                // A sound's messages stay the sound's.
+                messages: if self.midi_only() {
+                    self.messages.clone()
+                } else {
+                    Vec::new()
+                },
+            },
+        }
+    }
 }
 
 impl SoundAutomationWindow {
@@ -79,6 +151,7 @@ impl SoundAutomationWindow {
             track,
             pos: None,
             editing: None,
+            messages: None,
         }
     }
 }
@@ -149,19 +222,53 @@ impl GuitarScoreApp {
                 .and_then(|view| view.time_signature().ok())
                 .map_or(4.0, |signature| f32::from(signature.numerator().max(1)))
         };
-        let switches: Vec<Switch> = (0..song.measure_count())
-            .flat_map(|measure| {
-                let beats = beats_in(measure);
-                song.sound_switches(at, MeasureIndex::new(measure))
-                    .into_iter()
-                    .map(move |switch| Switch {
-                        measure,
-                        place: place_of(switch.position),
-                        sound: switch.sound,
-                        beats,
-                    })
-            })
-            .collect();
+        let sound_messages = self.sound_messages(track);
+        let device = self.midi_device_name();
+        let messages_of = |sound: usize| sound_messages.get(sound).cloned().unwrap_or_default();
+        let mut switches: Vec<Switch> = Vec::new();
+        for measure in 0..song.measure_count() {
+            let beats = beats_in(measure);
+            let bar = MeasureIndex::new(measure);
+            let sounds = song.sound_switches(at, bar).into_iter();
+            switches.extend(sounds.map(|switch| {
+                Switch {
+                    measure,
+                    place: place_of(switch.position),
+                    what: What::Sound(switch.sound),
+                    messages: messages_of(switch.sound),
+                    beats,
+                    opening: false,
+                    beside_midi: song
+                        .midi_points(at, bar)
+                        .iter()
+                        .any(|point| place_of(point.position) == place_of(switch.position)),
+                }
+            }));
+            switches.extend(song.midi_points(at, bar).iter().map(|point| Switch {
+                measure,
+                place: place_of(point.position),
+                what: What::MidiOnly,
+                messages: point.messages.clone(),
+                beats,
+                opening: false,
+                beside_midi: false,
+            }));
+        }
+        switches.sort_by_key(|switch| (switch.measure, switch.place, switch.midi_only()));
+        let start = |switch: &Switch| (switch.measure, switch.place) == (0, 0);
+        let opens = |switch: &Switch| start(switch) && !switch.midi_only();
+        if !switches.iter().any(opens) {
+            let opening = Switch {
+                measure: 0,
+                place: 0,
+                what: What::Sound(0),
+                messages: messages_of(0),
+                beats: beats_in(0),
+                opening: true,
+                beside_midi: false,
+            };
+            switches.insert(0, opening);
+        }
         let measures = song.measure_count();
         // A bar selection explicitly targets its first bar. Otherwise use the
         // cursor even when the song already has later changes.
@@ -176,7 +283,7 @@ impl GuitarScoreApp {
                 .unwrap_or_else(|| (tab.document.editor().cursor().measure.get(), 0));
             // The rows are in bar order. Avoid overwriting an existing change
             // and stop at the first free bar start if the target is occupied.
-            for switch in &switches {
+            for switch in switches.iter().filter(|switch| !switch.opening) {
                 if switch.measure > target.0 {
                     break;
                 }
@@ -184,14 +291,18 @@ impl GuitarScoreApp {
                     target = (target.0.saturating_add(1), 0);
                 }
             }
-            (target.0 < measures && names.len() > 1).then(|| {
+            (target.0 < measures).then(|| {
+                // With one sound there is nothing to switch to.
+                if names.len() < 2 {
+                    return (target, What::MidiOnly);
+                }
                 let before = song.sound_at(
                     at,
                     MeasureIndex::new(target.0),
                     f32::from(target.1) / 1000.0,
                 );
                 let sound = before.saturating_add(1) % names.len().max(1);
-                (target, sound)
+                (target, What::Sound(sound))
             })
         };
         let title = match song.track(at).map(|view| view.name().trim().to_owned()) {
@@ -206,9 +317,17 @@ impl GuitarScoreApp {
             .pos
             .unwrap_or_else(|| style::centered_window_pos(ctx, DIALOG_SIZE));
         // Asked before the fields are drawn: Escape in one of them only leaves that field.
+        // Escape closes the messages first, then the window.
+        let escape = |input: &mut egui::InputState| {
+            input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+        };
+        if window.messages.is_some() && !egui::Popup::is_any_open(ctx) && ctx.input_mut(escape) {
+            window.messages = None;
+        }
         let mut close = style::escape_closes(ctx, egui::Id::unique(WINDOW_ID));
         let mut commands: Vec<Command> = Vec::new();
         let mut go_to: Option<usize> = None;
+        let mut messages: Option<(Switch, MessagesAction)> = None;
         egui::Window::new(title)
             .id(egui::Id::unique(WINDOW_ID))
             .title_bar(false)
@@ -228,7 +347,8 @@ impl GuitarScoreApp {
                             RichText::new(
                                 "Switch this track to another of its sounds during the \
                                  song: a clean verse and a distorted chorus, say. Each change \
-                                 plays from its bar and beat until the next one.",
+                                 plays from its bar and beat until the next one. MIDI \
+                                 messages switch your own amp or pedalboard along with it.",
                             )
                             .weak(),
                         );
@@ -237,18 +357,25 @@ impl GuitarScoreApp {
                         let row_height = table::row_height(ui);
                         header(ui, row_height, tokens);
                         table::surface(ui, "sound_automation", VISIBLE_ROWS, |ui| {
+                            let opening = switches.iter().filter(|one| one.opening).count();
                             for (row, switch) in switches.iter().enumerate() {
-                                switch_row(
+                                let action = switch_row(
                                     ui,
-                                    track,
-                                    row,
-                                    *switch,
+                                    at,
+                                    // The song's start has no number.
+                                    row.saturating_add(1).saturating_sub(opening),
+                                    switch,
                                     &names,
                                     measures,
+                                    device.as_deref(),
                                     &mut window.editing,
+                                    &mut window.messages,
                                     &mut commands,
                                     &mut go_to,
                                 );
+                                if let Some(action) = action {
+                                    messages = Some((switch.clone(), action));
+                                }
                             }
                             if add_row(
                                 ui,
@@ -257,20 +384,34 @@ impl GuitarScoreApp {
                                     (bar, beat_text(f32::from(place) / 1000.0, beats_in(bar)))
                                 }),
                                 tokens,
-                            ) && let Some(((measure, place), sound)) = new_switch
+                            ) && let Some((place, what)) = new_switch
                             {
-                                commands.push(Command::SetSoundSwitch {
-                                    track: at,
-                                    measure: MeasureIndex::new(measure),
-                                    position: place,
-                                    sound: sound.saturating_add(1),
-                                    value: None,
-                                });
+                                let new = Switch {
+                                    measure: place.0,
+                                    place: place.1,
+                                    what,
+                                    messages: Vec::new(),
+                                    beats: 0.0,
+                                    opening: false,
+                                    beside_midi: false,
+                                };
+                                commands.push(new.put(at, place, what));
                             }
                         });
                     });
             });
         self.apply_commands(commands);
+        match messages {
+            Some((switch, MessagesAction::Set(list))) => match switch.what {
+                What::Sound(sound) => self.set_sound_messages(track, sound, list),
+                What::MidiOnly => {
+                    self.set_point_messages(track, (switch.measure, switch.place), list);
+                }
+            },
+            Some((_, MessagesAction::Send(list))) => self.send_messages(&list),
+            Some((_, MessagesAction::Settings)) => self.open_midi_settings(),
+            None => {}
+        }
         if let Some(measure) = go_to {
             self.move_cursor_to(track, measure);
         }
@@ -334,11 +475,12 @@ pub(super) fn point_menu(
     };
     let track = at.track;
     let measure = at.measure;
-    if song
-        .sound_switches(track, measure)
-        .iter()
-        .any(|point| place_of(point.position) == position)
-    {
+    let switches = song.sound_switches(track, measure).into_iter();
+    let points = song.midi_points(track, measure).iter();
+    let mut places = switches
+        .map(|switch| switch.position)
+        .chain(points.map(|point| point.position));
+    if places.any(|place| place_of(place) == position) {
         let key = super::toolbar::menu_shortcut(keymap, gscore_edit::ActionId::SoundAutomation);
         if ui
             .add(egui::Button::new("Edit sound automation…").shortcut_text(key))
@@ -347,9 +489,6 @@ pub(super) fn point_menu(
             choices.push(MenuChoice::EditAutomation(track));
             ui.close();
         }
-    } else if song.sound_count(track) < 2 {
-        ui.add_enabled(false, egui::Button::new("Add automation point"))
-            .on_disabled_hover_text("Add a second sound in the track panel first");
     } else {
         super::paged_menu::submenu(ui, "Add automation point", |ui| {
             for (index, label) in sound_names(song, track).into_iter().enumerate() {
@@ -363,6 +502,18 @@ pub(super) fn point_menu(
                     ui.close();
                 }
             }
+            if ui
+                .button(MIDI_ONLY)
+                .on_hover_text("Send your MIDI device something here; the sound stays")
+                .clicked()
+            {
+                choices.push(MenuChoice::MidiPoint {
+                    track,
+                    measure,
+                    position,
+                });
+                ui.close();
+            }
         });
     }
 }
@@ -374,12 +525,13 @@ fn place_of(position: f32) -> u16 {
         .clamp(0.0, 1000.0) as u16
 }
 
-/// The cells of a row (or the header) in `rect`: number, bar, beat, sound and trash can.
-fn columns(rect: Rect) -> [Rect; 5] {
+/// The cells of a row (or the header) in `rect`: number, bar, beat, sound, MIDI
+/// messages and trash can.
+fn columns(rect: Rect) -> [Rect; 6] {
     let inner = rect.shrink2(vec2(7.0, 0.0));
-    let sound = (inner.width() - NUMBER - BAR - BEAT - TRASH).max(40.0);
+    let sound = (inner.width() - NUMBER - BAR - BEAT - MIDI - TRASH).max(40.0);
     let mut left = inner.left();
-    [NUMBER, BAR, BEAT, sound, TRASH].map(|width| {
+    [NUMBER, BAR, BEAT, sound, MIDI, TRASH].map(|width| {
         let cell = Rect::from_min_max(
             pos2(left, inner.top()),
             pos2((left + width).min(inner.right()), inner.bottom()),
@@ -393,12 +545,13 @@ fn columns(rect: Rect) -> [Rect; 5] {
 fn header(ui: &mut egui::Ui, row_height: f32, tokens: &style::Tokens) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::hover());
     // The surface's margin, so the names stand over their columns.
-    let [number, bar, beat, sound, _] = columns(rect.shrink2(vec2(2.0, 0.0)));
+    let [number, bar, beat, sound, midi, _] = columns(rect.shrink2(vec2(2.0, 0.0)));
     for (cell, title) in [
         (number, "#"),
         (bar, "Bar"),
         (beat, "Beat"),
         (sound, "Sound"),
+        (midi, "MIDI messages"),
     ] {
         ui.painter().text(
             pos2(cell.left(), cell.center().y),
@@ -415,15 +568,17 @@ fn header(ui: &mut egui::Ui, row_height: f32, tokens: &style::Tokens) {
 #[allow(clippy::too_many_arguments)]
 fn switch_row(
     ui: &mut egui::Ui,
-    track: usize,
-    row: usize,
-    switch: Switch,
+    track: TrackIndex,
+    number: usize,
+    switch: &Switch,
     names: &[String],
     measures: usize,
+    device: Option<&str>,
     editing: &mut Option<Editing>,
+    open: &mut Option<(usize, bool)>,
     commands: &mut Vec<Command>,
     go_to: &mut Option<usize>,
-) {
+) -> Option<MessagesAction> {
     let tokens = style::tokens(ui);
     let (rect, response) = ui.allocate_exact_size(
         vec2(ui.available_width(), table::row_height(ui)),
@@ -432,8 +587,15 @@ fn switch_row(
     if response.contains_pointer() {
         ui.painter().rect_filled(rect, 3.0, tokens.control_hover);
     }
-    let [number_cell, bar_cell, beat_cell, sound_cell, trash_cell] = columns(rect);
-    let number = row.saturating_add(1);
+    let [
+        number_cell,
+        bar_cell,
+        beat_cell,
+        sound_cell,
+        midi_cell,
+        trash_cell,
+    ] = columns(rect);
+    let row = (number, switch.opening);
     let text = |ui: &egui::Ui, cell: Rect, content: &str, color| {
         ui.painter().with_clip_rect(cell).text(
             pos2(cell.left(), cell.center().y),
@@ -443,170 +605,162 @@ fn switch_row(
             color,
         );
     };
-    // The number takes the score to the change's bar.
-    let jump = ui.interact(
-        number_cell,
-        ui.scope_id().with(("sound_switch_number", row)),
-        Sense::click(),
-    );
-    ui.ctx().accesskit_node_builder(jump.id, |node| {
-        node.set_role(egui::Role::Button);
-        node.set_label(format!("Go to change {number}"));
-    });
-    let number_color = if jump.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        tokens.text
-    } else {
-        tokens.text_weak
-    };
-    if jump
-        .on_hover_text(format!(
-            "Show bar {} in the score",
-            switch.measure.saturating_add(1)
-        ))
-        .clicked()
-    {
-        *go_to = Some(switch.measure);
-    }
-    text(ui, number_cell, &number.to_string(), number_color);
     let bar_text = switch.measure.saturating_add(1).to_string();
     let beat_text = beat_text(f32::from(switch.place) / 1000.0, switch.beats);
-    for (cell, field, shown) in [
-        (bar_cell, Field::Bar, &bar_text),
-        (beat_cell, Field::Beat, &beat_text),
-    ] {
-        let typing = editing.as_mut().filter(|edit| {
-            edit.measure == switch.measure && edit.place == switch.place && edit.field == field
+    if switch.opening {
+        // What the track starts with cannot be moved or deleted.
+        text(ui, bar_cell, &bar_text, tokens.text_weak);
+        text(ui, beat_cell, &beat_text, tokens.text_weak);
+        let name = names.first().map_or("", String::as_str);
+        text(ui, sound_cell, name, tokens.text);
+    } else {
+        // The number takes the score to the change's bar.
+        let jump = ui.interact(
+            number_cell,
+            ui.scope_id().with(("sound_switch_number", row)),
+            Sense::click(),
+        );
+        ui.ctx().accesskit_node_builder(jump.id, |node| {
+            node.set_role(egui::Role::Button);
+            node.set_label(format!("Go to change {number}"));
         });
-        if let Some(edit) = typing {
-            let field_rect = cell.shrink2(vec2(0.0, 2.0)).with_max_x(cell.right() - 8.0);
-            let input = ui.put(field_rect, egui::TextEdit::singleline(&mut edit.text));
-            ui.ctx().accesskit_node_builder(input.id, |node| {
+        let number_color = if jump.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            tokens.text
+        } else {
+            tokens.text_weak
+        };
+        if jump
+            .on_hover_text(format!(
+                "Show bar {} in the score",
+                switch.measure.saturating_add(1)
+            ))
+            .clicked()
+        {
+            *go_to = Some(switch.measure);
+        }
+        text(ui, number_cell, &number.to_string(), number_color);
+        for (cell, field, shown) in [
+            (bar_cell, Field::Bar, &bar_text),
+            (beat_cell, Field::Beat, &beat_text),
+        ] {
+            let typing = editing.as_mut().filter(|edit| {
+                (edit.measure, edit.place) == (switch.measure, switch.place)
+                    && edit.midi_only == switch.midi_only()
+                    && edit.field == field
+            });
+            if let Some(edit) = typing {
+                let field_rect = cell.shrink2(vec2(0.0, 2.0)).with_max_x(cell.right() - 8.0);
+                let input = ui.put(field_rect, egui::TextEdit::singleline(&mut edit.text));
+                ui.ctx().accesskit_node_builder(input.id, |node| {
+                    node.set_label(match field {
+                        Field::Bar => format!("Bar of change {number}"),
+                        Field::Beat => format!("Beat of change {number}"),
+                    });
+                });
+                if input.lost_focus() {
+                    if !ui.input(|input| input.key_pressed(egui::Key::Escape))
+                        && let Some((measure, place)) = moved_to(edit, switch, measures)
+                        && (measure, place) != (switch.measure, switch.place)
+                    {
+                        commands.push(switch.remove(track));
+                        commands.push(switch.put(track, (measure, place), switch.what));
+                    }
+                    *editing = None;
+                } else if !input.has_focus() {
+                    input.request_focus();
+                }
+                continue;
+            }
+            let id = ui
+                .scope_id()
+                .with(("sound_change_cell", row, field == Field::Bar));
+            let click = ui
+                .interact(cell, id, Sense::click())
+                .on_hover_text(match field {
+                    Field::Bar => "Click to type the bar this change is in",
+                    Field::Beat => {
+                        "Click to type the beat it starts on (2.5: halfway through beat 2)"
+                    }
+                });
+            ui.ctx().accesskit_node_builder(click.id, |node| {
+                node.set_role(egui::Role::Button);
                 node.set_label(match field {
-                    Field::Bar => format!("Bar of change {number}"),
-                    Field::Beat => format!("Beat of change {number}"),
+                    Field::Bar => format!("Bar of change {number}: {shown}"),
+                    Field::Beat => format!("Beat of change {number}: {shown}"),
                 });
             });
-            if input.lost_focus() {
-                if !ui.input(|input| input.key_pressed(egui::Key::Escape))
-                    && let Some((measure, place)) = moved_to(edit, switch, measures)
-                    && (measure, place) != (switch.measure, switch.place)
-                {
-                    commands.push(Command::RemoveSoundSwitch {
-                        track: TrackIndex::new(track),
-                        measure: MeasureIndex::new(switch.measure),
-                        position: switch.place,
-                    });
-                    commands.push(Command::SetSoundSwitch {
-                        track: TrackIndex::new(track),
-                        measure: MeasureIndex::new(measure),
-                        position: place,
-                        sound: switch.sound.saturating_add(1),
-                        value: None,
-                    });
-                }
-                *editing = None;
-            } else if !input.has_focus() {
-                input.request_focus();
+            let color = if click.hovered() {
+                tokens.accent
+            } else {
+                tokens.text
+            };
+            text(ui, cell, shown, color);
+            if click.clicked() {
+                *editing = Some(Editing {
+                    measure: switch.measure,
+                    place: switch.place,
+                    midi_only: switch.midi_only(),
+                    field,
+                    text: shown.clone(),
+                });
             }
-            continue;
         }
-        let id = ui
-            .scope_id()
-            .with(("sound_change_cell", row, field == Field::Bar));
+        // The sound: its name and a small arrow; a click lists the track's sounds.
+        let id = ui.scope_id().with(("sound_change_sound", row));
         let click = ui
-            .interact(cell, id, Sense::click())
-            .on_hover_text(match field {
-                Field::Bar => "Click to type the bar this change is in",
-                Field::Beat => "Click to type the beat it starts on (2.5: halfway through beat 2)",
-            });
+            .interact(sound_cell, id, Sense::click())
+            .on_hover_text("Choose the sound this change switches to");
         ui.ctx().accesskit_node_builder(click.id, |node| {
-            node.set_role(egui::Role::Button);
-            node.set_label(match field {
-                Field::Bar => format!("Bar of change {number}: {shown}"),
-                Field::Beat => format!("Beat of change {number}: {shown}"),
-            });
+            node.set_role(egui::Role::ComboBox);
+            node.set_label(format!("Sound of change {number}"));
         });
-        let color = if click.hovered() {
-            tokens.accent
-        } else {
-            tokens.text
+        let name = match switch.what {
+            What::Sound(sound) => names.get(sound).map_or("", String::as_str),
+            What::MidiOnly => MIDI_ONLY,
         };
-        text(ui, cell, shown, color);
-        if click.clicked() {
-            *editing = Some(Editing {
-                measure: switch.measure,
-                place: switch.place,
-                field,
-                text: shown.clone(),
-            });
-        }
-    }
-    // The sound: its name and a small arrow; a click lists the track's sounds.
-    let id = ui.scope_id().with(("sound_change_sound", row));
-    let click = ui
-        .interact(sound_cell, id, Sense::click())
-        .on_hover_text("Choose the sound this change switches to");
-    ui.ctx().accesskit_node_builder(click.id, |node| {
-        node.set_role(egui::Role::ComboBox);
-        node.set_label(format!("Sound of change {number}"));
-    });
-    let name = names.get(switch.sound).map_or("", String::as_str);
-    let arrow_x = sound_cell.right() - 10.0;
-    text(
-        ui,
-        sound_cell.with_max_x(arrow_x - 6.0),
-        name,
-        if click.hovered() {
-            tokens.accent
-        } else {
-            tokens.text
-        },
-    );
-    let c = pos2(arrow_x, sound_cell.center().y);
-    ui.painter().add(egui::Shape::convex_polygon(
-        vec![
-            c + vec2(-3.5, -1.5),
-            c + vec2(3.5, -1.5),
-            c + vec2(0.0, 2.5),
-        ],
-        tokens.text_weak,
-        Stroke::NONE,
-    ));
-    egui::Popup::menu(&click).show(|ui| {
-        ui.set_min_width(sound_cell.width());
-        for (index, name) in names.iter().enumerate() {
-            if ui.selectable_label(index == switch.sound, name).clicked() {
-                if index != switch.sound {
-                    commands.push(Command::SetSoundSwitch {
-                        track: TrackIndex::new(track),
-                        measure: MeasureIndex::new(switch.measure),
-                        position: switch.place,
-                        sound: index.saturating_add(1),
-                        value: None,
-                    });
+        drop_down(ui, sound_cell, name, click.hovered(), tokens.text, tokens);
+        egui::Popup::menu(&click).show(|ui| {
+            ui.set_min_width(sound_cell.width());
+            let sounds = names.iter().enumerate();
+            let sounds = sounds.map(|(index, name)| (What::Sound(index), name.as_str()));
+            for (what, name) in sounds.chain([(What::MidiOnly, MIDI_ONLY)]) {
+                let choice = ui.selectable_label(what == switch.what, name);
+                let choice = match what {
+                    What::Sound(_) => choice,
+                    What::MidiOnly => {
+                        choice.on_hover_text("The sound stays; only your MIDI device is switched")
+                    }
+                };
+                if choice.clicked() {
+                    if what != switch.what {
+                        let place = (switch.measure, switch.place);
+                        commands.push(switch.remove(track));
+                        if what != What::MidiOnly || !switch.beside_midi {
+                            commands.push(switch.put(track, place, what));
+                        }
+                    }
+                    ui.close();
                 }
-                ui.close();
             }
-        }
-    });
-    let trash = ui.put(
-        Rect::from_center_size(trash_cell.center(), icons::BUTTON),
-        |ui: &mut egui::Ui| {
-            icons::button(
-                ui,
-                Icon::Delete,
-                &format!("Delete change {number}"),
-                "Delete this sound change",
-            )
-        },
-    );
-    if trash.clicked() {
-        commands.push(Command::RemoveSoundSwitch {
-            track: TrackIndex::new(track),
-            measure: MeasureIndex::new(switch.measure),
-            position: switch.place,
         });
+    }
+    let action = messages_cell(ui, midi_cell, row, switch, device, open, tokens);
+    if !switch.opening {
+        let trash = ui.put(
+            Rect::from_center_size(trash_cell.center(), icons::BUTTON),
+            |ui: &mut egui::Ui| {
+                icons::button(
+                    ui,
+                    Icon::Delete,
+                    &format!("Delete change {number}"),
+                    "Delete this change",
+                )
+            },
+        );
+        if trash.clicked() {
+            commands.push(switch.remove(track));
+        }
     }
     let line = rect.bottom() - 0.5;
     ui.painter().line_segment(
@@ -616,11 +770,96 @@ fn switch_row(
         ],
         Stroke::new(1.0, tokens.line.gamma_multiply(0.55)),
     );
+    action
+}
+
+/// A cell that opens a list: `shown` and a small arrow.
+fn drop_down(
+    ui: &egui::Ui,
+    cell: Rect,
+    shown: &str,
+    hovered: bool,
+    color: egui::Color32,
+    tokens: &style::Tokens,
+) {
+    let arrow_x = cell.right() - 10.0;
+    let text = cell.with_max_x(arrow_x - 6.0);
+    let color = if hovered { tokens.accent } else { color };
+    let font = FontId::proportional(12.0);
+    let at = pos2(text.left(), text.center().y);
+    let painter = ui.painter().with_clip_rect(text);
+    painter.text(at, Align2::LEFT_CENTER, shown, font, color);
+    let c = pos2(arrow_x, cell.center().y);
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![
+            c + vec2(-3.5, -1.5),
+            c + vec2(3.5, -1.5),
+            c + vec2(0.0, 2.5),
+        ],
+        tokens.text_weak,
+        Stroke::NONE,
+    ));
+}
+
+/// The messages of a change: a click opens their editor.
+fn messages_cell(
+    ui: &mut egui::Ui,
+    cell: Rect,
+    row: (usize, bool),
+    switch: &Switch,
+    device: Option<&str>,
+    open: &mut Option<(usize, bool)>,
+    tokens: &style::Tokens,
+) -> Option<MessagesAction> {
+    let id = ui.scope_id().with(("sound_change_midi", row));
+    let click = ui
+        .interact(cell, id, Sense::click())
+        .on_hover_text("What your own MIDI device (an amp, a pedalboard) is sent here");
+    ui.ctx().accesskit_node_builder(click.id, |node| {
+        node.set_role(egui::Role::ComboBox);
+        node.set_label(match row {
+            (_, true) => "MIDI messages at the start".to_owned(),
+            (number, false) => format!("MIDI messages of change {number}"),
+        });
+    });
+    let (shown, color) = if switch.messages.is_empty() {
+        ("None".to_owned(), tokens.text_weak)
+    } else {
+        (MidiMessage::list_text(&switch.messages), tokens.text)
+    };
+    drop_down(ui, cell, &shown, click.hovered(), color, tokens);
+    let note = match switch.what {
+        What::Sound(_) => "Sent whenever the song changes to this sound.",
+        What::MidiOnly => "Sent here. The sound stays as it is.",
+    };
+    let mut shown = *open == Some(row);
+    if click.clicked() {
+        shown = !shown;
+    }
+    // egui keeps one popup open of itself; the lists in the editor are that one. A click in a
+    // list is outside the editor, but meant for it.
+    let close = if egui::Popup::is_any_open(ui.ctx()) {
+        egui::PopupCloseBehavior::IgnoreClicks
+    } else {
+        egui::PopupCloseBehavior::CloseOnClickOutside
+    };
+    let popup = egui::Popup::menu(&click)
+        // Its fields look like fields, not like a menu's entries.
+        .style(egui::style::StyleModifier::default())
+        .open_bool(&mut shown)
+        .close_behavior(close)
+        .show(|ui| midi_messages::editor(ui, &switch.messages, device, note));
+    if shown {
+        *open = Some(row);
+    } else if *open == Some(row) {
+        *open = None;
+    }
+    popup.and_then(|popup| popup.inner)
 }
 
 /// Where a change moves to after its bar or beat was typed: `None` for a bar outside the
 /// song or a beat outside the bar.
-fn moved_to(edit: &Editing, switch: Switch, measures: usize) -> Option<(usize, u16)> {
+fn moved_to(edit: &Editing, switch: &Switch, measures: usize) -> Option<(usize, u16)> {
     match edit.field {
         Field::Bar => {
             let bar: usize = edit.text.trim().parse().ok()?;
@@ -635,9 +874,8 @@ fn moved_to(edit: &Editing, switch: Switch, measures: usize) -> Option<(usize, u
     }
 }
 
-/// The last row adds a change at the proposed position. A track with
-/// one sound has nothing to switch to: the row says how to add one. Returns whether it was
-/// clicked.
+/// The last row adds a change at the proposed position. A track with one sound has nothing to
+/// switch to: its change only sends MIDI messages. Returns whether it was clicked.
 fn add_row(
     ui: &mut egui::Ui,
     names: &[String],
@@ -659,11 +897,9 @@ fn add_row(
     if enabled && response.hovered() {
         ui.painter().rect_filled(rect, 3.0, tokens.control_hover);
     }
-    let (label, color) = if names.len() < 2 {
-        (
-            "Add a second sound in the Sounds section to switch to it",
-            tokens.text_weak,
-        )
+    let single = names.len() < 2;
+    let (label, color) = if enabled && single {
+        ("+ Add a MIDI change", tokens.accent)
     } else if enabled {
         ("+ Add a sound change", tokens.accent)
     } else {
@@ -677,12 +913,16 @@ fn add_row(
         color,
     );
     if let Some((bar, beat)) = target {
-        return response
-            .on_hover_text(format!(
-                "Add a change at bar {}, beat {beat}",
-                bar.saturating_add(1)
-            ))
-            .clicked();
+        let place = format!("bar {}, beat {beat}", bar.saturating_add(1));
+        let tip = if single {
+            format!(
+                "Send your MIDI device something at {place}. To switch sounds, add a second \
+                 one in the track panel's Sounds section"
+            )
+        } else {
+            format!("Add a change at {place}")
+        };
+        return response.on_hover_text(tip).clicked();
     }
     false
 }
@@ -714,8 +954,10 @@ pub(super) fn add_sound_commands(tab: &super::tab::Tab, track: usize, name: &str
         .and_then(|entry| entry.program);
     let mut all = tab.track_sounds(track);
     let current = all.sound(tab.selected_sound(track)).unwrap_or_default();
-    all.sounds
-        .push(crate::app::song_state::SoundSettings::of(&current));
+    let mut new = crate::app::song_state::SoundSettings::of(&current);
+    // The device's preset is the copied sound's.
+    new.midi.clear();
+    all.sounds.push(new);
     vec![
         Command::AddTrackSound {
             track: TrackIndex::new(track),

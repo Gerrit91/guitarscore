@@ -139,6 +139,8 @@ pub const EDITS: &[&str] = &[
     "remove_tempo_point measure=M position=0|250|500",
     "set_tempo_label measure=M position=0|250|500 label=Faster|Slow hidden=true|false",
     "remove_sound_switch track=T measure=M position=0|250|500",
+    "set_midi_point track=T measure=M position=0|250|500 messages=%%PC%203|%%CC%2069%3D2%20ch%20all|%%PC%201%2CCC%207%3D100",
+    "remove_midi_point track=T measure=M position=0|250|500",
     "move_track_sound track=T sound=1..2 to=1..2",
     "rename_track_sound track=T sound=1..2 name=Clean|Solo",
     "set_track_sound_program track=T sound=1..2 program=0..100",

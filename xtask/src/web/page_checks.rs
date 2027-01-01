@@ -599,8 +599,8 @@ pub(super) fn tuner_listens_to_a_microphone(
     }
 }
 
-/// Chooses "Smoke Interface" and its channel 2 in Settings › Audio I/O › Audio & MIDI
-/// input (the microphone stub of [`tuner_listens_to_a_microphone`] stays): the tuner must
+/// Chooses "Smoke Interface" and its channel 2 in Settings › Audio I/O ›
+/// Input (the microphone stub of [`tuner_listens_to_a_microphone`] stays): the tuner must
 /// then read D3 from that channel, asked for with that `deviceId`, and the choice must be
 /// in the saved settings. Under a new id ("smoke-interface-2") it must be found by its
 /// name and opened under that id. With the inputs gone, the tuner must say it fell back
@@ -693,10 +693,10 @@ pub(super) fn tuner_listens_to_the_chosen_input(
     ))
 }
 
-/// Settings › Audio I/O, its Audio & MIDI input page, the input device and channel boxes
+/// Settings › Audio I/O, its Input page, the input device and channel boxes
 /// and their entries for "Smoke Interface" and "Channel 2", in the smoke test's window.
 const AUDIO_TAB: (i32, i32) = (610, 155);
-const INPUT_PAGE: (i32, i32) = (400, 199);
+const INPUT_PAGE: (i32, i32) = (360, 199);
 const DEVICE_BOX: (i32, i32) = (490, 281);
 const INTERFACE_ENTRY: (i32, i32) = (415, 378);
 const CHANNEL_BOX: (i32, i32) = (427, 313);

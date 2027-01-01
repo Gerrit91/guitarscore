@@ -124,7 +124,12 @@ impl GuitarScoreApp {
                 Event::PickedStemsFolder(None) => {}
                 Event::PickedPluginFolder(Some(folder)) => self.add_plugin_folder(folder),
                 Event::PickedPluginFolder(None) => {}
-                Event::PickedSoundFont(Some(picked)) => self.playback.use_soundfont(picked.path),
+                Event::PickedSoundFont(Some(picked)) => {
+                    self.playback.use_soundfont(picked.path);
+                    if self.document().is_some() {
+                        self.playback.preload_synth();
+                    }
+                }
                 Event::PickedSoundFont(None) => {}
                 Event::PickedImpulse {
                     track,

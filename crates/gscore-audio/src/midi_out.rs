@@ -7,7 +7,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use gscore_play::{MidiEvent, PlayError, PlayState, Player, Sequence};
+use gscore_play::{
+    DEVICE_TRACK, DeviceState, MidiEvent, PlayError, PlayState, Player, Sequence, TimedEvent,
+    device_message,
+};
 use midir::{MidiOutput, MidiOutputConnection};
 
 use crate::transport::{Command, Sink, Transport};
@@ -32,6 +35,36 @@ pub fn midi_output_ports() -> Result<Vec<String>, PlayError> {
         .iter()
         .filter_map(|port| output.port_name(port).ok())
         .collect())
+}
+
+/// What was sent to MIDI ports, counted by every player it is given to.
+#[derive(Debug, Default)]
+pub struct MidiSent {
+    count: AtomicU64,
+    /// The last message to the device and the channels it went to (bit 0: channel 1).
+    device: Mutex<Option<(MidiEvent, u16)>>,
+}
+
+impl MidiSent {
+    /// How many messages were sent.
+    pub fn count(&self) -> u64 {
+        self.count.load(Ordering::Relaxed)
+    }
+
+    /// The last message sent to the player's own device, and the channels it went to in a row
+    /// (bit 0: channel 1).
+    pub fn last_to_device(&self) -> Option<(MidiEvent, u16)> {
+        *self.device.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn to_device(&self, event: MidiEvent) {
+        let bit = 1_u16 << event.channel().get();
+        let mut last = self.device.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = last.filter(|(before, channels)| {
+            before.on_channel(event.channel()) == event && channels & bit == 0
+        });
+        *last = Some((event, before.map_or(0, |(_, channels)| channels) | bit));
+    }
 }
 
 /// What the playing thread reports back.
@@ -61,6 +94,11 @@ impl MidiOutPlayer {
     /// Connects to the first output port whose name contains `port`, or (for `None`) the
     /// first port that makes sound (not "Midi Through").
     pub fn connect(port: Option<&str>) -> Result<Self, PlayError> {
+        Self::connect_counted(port, Arc::default())
+    }
+
+    /// As [`Self::connect`], counting what is sent in `sent`.
+    pub fn connect_counted(port: Option<&str>, sent: Arc<MidiSent>) -> Result<Self, PlayError> {
         let output = MidiOutput::new(CLIENT).map_err(|e| PlayError::Device(e.to_string()))?;
         let ports = output.ports();
         let named: Vec<(String, &midir::MidiOutputPort)> = ports
@@ -99,7 +137,7 @@ impl MidiOutPlayer {
         let thread_delay = Arc::clone(&delay);
         let thread = std::thread::Builder::new()
             .name("gscore-midi-out".to_owned())
-            .spawn(move || run(connection, &receiver, &thread_status, &thread_delay))
+            .spawn(move || run(connection, &receiver, &thread_status, &thread_delay, sent))
             .map_err(|e| PlayError::Device(format!("cannot start the MIDI thread: {e}")))?;
         Ok(MidiOutPlayer {
             port: name,
@@ -139,6 +177,11 @@ impl MidiOutPlayer {
             Some(general) => Arc::new(general),
             None => sequence,
         }
+    }
+
+    /// Sends `event` to the player's device now, as it is.
+    pub fn send_to_device(&self, event: MidiEvent) -> Result<(), PlayError> {
+        self.send(Command::Device(event))
     }
 
     fn send(&self, command: Command) -> Result<(), PlayError> {
@@ -225,6 +268,60 @@ fn lock(status: &Mutex<Status>) -> std::sync::MutexGuard<'_, Status> {
 struct Output {
     connection: MidiOutputConnection,
     error: Option<String>,
+    device: Device,
+    sent: Arc<MidiSent>,
+}
+
+/// What the player's device was sent, and what a loop that starts over need not send again:
+/// many devices fall silent for a moment when they load a program, also the one they have.
+#[derive(Debug, Default)]
+struct Device {
+    sent: DeviceState,
+    /// The tick a loop started over at, until something after it is sent.
+    restarted: Option<u64>,
+    /// The channels (bit 0: channel 1) another program was sent on since.
+    reset: u16,
+}
+
+impl Device {
+    /// Whether the message of `event` is to be sent.
+    fn takes(&mut self, event: &TimedEvent) -> bool {
+        let Some(message) = device_message(event.event) else {
+            return false;
+        };
+        if self.restarted.is_some_and(|start| event.tick <= start) {
+            let bit = 1_u16 << event.event.channel().get();
+            if self.reset & bit == 0 && self.sent.has(message) {
+                return false;
+            }
+            // Another program sets the controllers its own way: all that follows it on its
+            // channel is sent.
+            if matches!(event.event, MidiEvent::ProgramChange { .. }) {
+                self.reset |= bit;
+            }
+        } else {
+            self.restarted = None;
+        }
+        self.sent.sent(message);
+        true
+    }
+}
+
+impl Output {
+    fn send_as_is(&mut self, event: MidiEvent) {
+        if let Err(e) = self.connection.send(&event.bytes()) {
+            self.error = Some(format!("MIDI output failed: {e}"));
+        } else {
+            let _ = self.sent.count.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn send_to_device(&mut self, event: MidiEvent) {
+        self.send_as_is(event);
+        if self.error.is_none() {
+            self.sent.to_device(event);
+        }
+    }
 }
 
 impl Sink for Output {
@@ -235,9 +332,25 @@ impl Sink for Output {
         {
             return;
         }
-        if let Err(e) = self.connection.send(&event.bytes()) {
-            self.error = Some(format!("MIDI output failed: {e}"));
+        self.send_as_is(event);
+    }
+
+    fn send_timed(&mut self, event: &TimedEvent) {
+        if event.track != DEVICE_TRACK {
+            self.send(event.event);
+        } else if self.device.takes(event) {
+            self.send_to_device(event.event);
         }
+    }
+
+    fn set_up(&mut self, event: &TimedEvent) {
+        self.send_timed(event);
+    }
+
+    fn wrap(&mut self, sequence: &Sequence, looped: (u64, u64)) {
+        self.silence(sequence);
+        self.device.restarted = Some(looped.0);
+        self.device.reset = 0;
     }
 
     fn silence(&mut self, sequence: &Sequence) {
@@ -253,12 +366,15 @@ fn run(
     commands: &Receiver<Command>,
     status: &Mutex<Status>,
     delay: &AtomicU64,
+    sent: Arc<MidiSent>,
 ) {
     let clock = Instant::now();
     let now = || u64::try_from(clock.elapsed().as_micros()).unwrap_or(u64::MAX);
     let mut out = Output {
         connection,
         error: None,
+        device: Device::default(),
+        sent,
     };
     let mut transport = Transport::default();
     // A play held back until the built-in synthesizer's audio output has caught up.
@@ -282,6 +398,7 @@ fn run(
                 transport.fail(&mut out);
                 break;
             }
+            Ok(Command::Device(event)) => out.send_to_device(event),
             Ok(Command::Play) if transport.state() != PlayState::Playing => {
                 out.error = None;
                 let delay = delay.load(Ordering::Acquire);
@@ -300,6 +417,8 @@ fn run(
                     command,
                     Command::Pause | Command::Stop | Command::Load(_) | Command::Seek(_)
                 ) {
+                    // The user began elsewhere: everything is sent again.
+                    out.device.restarted = None;
                     pending_play = None;
                 }
                 // The old sequence is freed here; this thread may allocate.

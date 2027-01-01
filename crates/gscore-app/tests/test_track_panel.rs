@@ -70,6 +70,14 @@ fn app_with_saved_tones(
         serde_json::from_value(serde_json::json!({ "string_presets": presets }))
             .expect("the settings");
     assert_eq!(settings.string_presets.len(), count);
+    app_with_settings(file, settings)
+}
+
+/// The app with `file` open and `settings`.
+fn app_with_settings(
+    file: PathBuf,
+    settings: gscore_app::Settings,
+) -> Harness<'static, GuitarScoreApp> {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1200.0, 1100.0))
         .build_eframe(|cc| {
@@ -3831,6 +3839,146 @@ fn the_sound_automation_window_opens_with_the_a_key() {
     harness.run();
     // The window's table is drawn with its row that adds a change.
     harness.get_by_label("Add a sound change");
+}
+
+/// A track with one sound: what its sound sends from the start, and a change that only
+/// sends MIDI messages.
+#[test]
+fn a_track_with_one_sound_sends_midi_messages() {
+    use gscore_model::{MeasureIndex, MidiAction, MidiMessage};
+    let mut harness = app_with("basic/note_lengths.gp");
+    let track = TrackIndex::new(0);
+    let bar = MeasureIndex::new(2);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor.set_cursor(gscore_edit::Cursor {
+        measure: bar,
+        ..editor.cursor()
+    });
+    harness.key_press(egui::Key::A);
+    harness.run();
+    harness.get_by_label("Add a sound change").click();
+    harness.run();
+    let points = song(&harness).midi_points(track, bar).to_vec();
+    assert_eq!(points.len(), 1);
+    assert_eq!(points[0].messages, []);
+    // The file's own change at the start is number 1.
+    harness.get_by_label("MIDI messages of change 2").click();
+    harness.run();
+    harness.get_by_label("+ Add a message").click();
+    harness.run();
+    // The lists open over the editor, which stays open.
+    for (field, value) in [
+        ("Channel of message 1", "3"),
+        ("Type of message 1", "PC (program change)"),
+    ] {
+        harness.get_by_label(field).click();
+        harness.run();
+        harness.get_by_label(value).click();
+        harness.run();
+    }
+    // The next one is for the same channel.
+    harness.get_by_label("+ Add a message").click();
+    harness.run();
+    let messages = song(&harness).midi_points(track, bar)[0].messages.clone();
+    let on_three = |action| MidiMessage::new(3, action);
+    let both = [
+        on_three(MidiAction::Program(0)),
+        on_three(MidiAction::Control(0, 127)),
+    ];
+    assert_eq!(messages, both);
+    harness.snapshot("sound_automation_midi");
+    harness.get_by_label("Delete message 1").click();
+    harness.run();
+    assert_eq!(
+        song(&harness).midi_points(track, bar)[0].messages,
+        both[1..]
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("Delete change 2").click();
+    harness.run();
+    assert!(song(&harness).midi_points(track, bar).is_empty());
+    // Without a change at the start, the track's own sound has its row there.
+    harness.get_by_label("Delete change 1").click();
+    harness.run();
+    harness.get_by_label("MIDI messages at the start").click();
+    harness.run();
+    harness.get_by_label("+ Add a message").click();
+    harness.run();
+    let state = song(&harness)
+        .track(track)
+        .unwrap()
+        .sound_state()
+        .unwrap()
+        .to_owned();
+    assert!(state.contains("CC 0=127 ch 1"), "{state}");
+}
+
+/// The status bar's MIDI lights and audio load: always there, also unused, and the lights
+/// lead to their settings.
+#[test]
+fn the_midi_lights_are_always_shown() {
+    let harness = app_with("basic/note_lengths.gp");
+    for name in ["MIDI in light", "MIDI out light", "Audio CPU"] {
+        harness.get_by_label(name);
+    }
+    let settings = gscore_app::Settings {
+        midi_device_port: Some("No such device".to_owned()),
+        midi_input_port: Some("No such input".to_owned()),
+        ..gscore_app::Settings::default()
+    };
+    let mut harness = app_with_settings(testdata("basic/note_lengths.gp"), settings);
+    harness.run_steps(3);
+    harness.get_by_label("MIDI in light");
+    harness.snapshot("midi_lights");
+    harness.get_by_label("MIDI out light").click();
+    harness.run_steps(6);
+    harness.get_by_label("MIDI device");
+    harness.get_by_label("MIDI in light").click();
+    harness.run_steps(6);
+    harness.get_by_label("Refresh inputs");
+    harness.snapshot("settings_midi");
+}
+
+/// "MIDI only" turns a change of sound into one that leaves the sound alone, and back.
+#[test]
+fn a_sound_change_becomes_midi_only_and_back() {
+    use gscore_model::MeasureIndex;
+    let mut harness = app_with("basic/note_lengths.gp");
+    let track = TrackIndex::new(0);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let _ = editor
+        .execute_command(gscore_edit::Command::AddTrackSound {
+            track,
+            name: "Lead".into(),
+            program: None,
+            path: None,
+        })
+        .unwrap();
+    let bar = MeasureIndex::new(3);
+    let _ = editor
+        .execute_command(gscore_edit::Command::SetSoundSwitch {
+            track,
+            measure: bar,
+            position: 500,
+            sound: 2,
+            value: None,
+        })
+        .unwrap();
+    harness.key_press(egui::Key::A);
+    harness.run();
+    let changes = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = song(harness);
+        let sounds = song.sound_switches(track, bar).len();
+        (sounds, song.midi_points(track, bar).len())
+    };
+    for (choice, expected) in [("MIDI only", (0, 1)), ("2. Lead", (1, 0))] {
+        harness.get_by_label("Sound of change 2").click();
+        harness.run();
+        harness.get_by_label(choice).click();
+        harness.run();
+        assert_eq!(changes(&harness), expected, "{choice}");
+    }
 }
 
 #[test]

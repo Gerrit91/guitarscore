@@ -559,6 +559,7 @@ fn below(bar: &GpMeasure) -> Result<GpMeasure, ModelError> {
         sound_switches: Vec::new(),
         mix_points: Vec::new(),
         pedals: Vec::new(),
+        midi_points: Vec::new(),
         ..bar.clone()
     })
 }

@@ -79,6 +79,23 @@ impl MeasureSpan {
         whole.saturating_sub(self.end.saturating_sub(self.start))
     }
 
+    /// The tick at `position`, a share of the bar.
+    pub(crate) fn tick_at(&self, position: f32) -> u64 {
+        let length = self.end.saturating_sub(self.start);
+        let position = if position.is_finite() {
+            f64::from(position.clamp(0.0, 1.0))
+        } else {
+            0.0
+        };
+        let millis = (position * 1000.0).round() as u64;
+        let offset = u128::from(length)
+            .saturating_mul(u128::from(millis.min(1000)))
+            .saturating_add(500)
+            / 1000;
+        let offset = u64::try_from(offset).unwrap_or(length);
+        self.start.saturating_add(offset.min(length))
+    }
+
     /// The tick of `offset` in the bar, with swing.
     pub(crate) fn swung(&self, offset: u64, feel: gscore_model::Feel) -> u64 {
         let whole = ticks(self.signature.measure_length());
@@ -311,7 +328,7 @@ impl Sequence {
             .events
             .iter()
             .take_while(|event| event.tick == 0)
-            .filter(|event| !event.event.is_note())
+            .filter(|event| !event.event.is_note() && event.track != crate::device::DEVICE_TRACK)
             .copied();
         let changed = self
             .tracks
@@ -359,7 +376,13 @@ impl Sequence {
                 track: number,
                 event: crate::midi::drum_sound_event(track.channel, performed.drum_sound_at(tick)),
             });
-        start.chain(changed).chain(levels).chain(signs).chain(kits)
+        let device = self.device_setup_at(tick);
+        start
+            .chain(changed)
+            .chain(levels)
+            .chain(signs)
+            .chain(kits)
+            .chain(device)
     }
 
     /// The length of the whole sequence in microseconds.
@@ -414,16 +437,20 @@ impl Sequence {
                 track.channel = Channel::PERCUSSION;
             }
         }
-        for event in &mut sequence.events {
+        let of_song = |event: &&mut TimedEvent| event.track != crate::device::DEVICE_TRACK;
+        for event in sequence.events.iter_mut().filter(of_song) {
             event.event = Sequence::general_midi_event(&drums, event.event);
         }
         Some(sequence)
     }
 
-    /// The channels this sequence uses, including borrowed ones.
+    /// The channels this sequence plays notes on, including borrowed ones (not the one of a
+    /// device that is only sent messages).
     pub fn channels(&self) -> Vec<Channel> {
         let mut channels: Vec<Channel> = self.tracks.iter().map(|t| t.channel).collect();
-        channels.extend(self.events.iter().map(|event| event.event.channel()));
+        let played = self.events.iter();
+        let played = played.filter(|event| event.track != crate::device::DEVICE_TRACK);
+        channels.extend(played.map(|event| event.event.channel()));
         channels.sort_unstable();
         channels.dedup();
         channels

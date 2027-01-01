@@ -296,7 +296,7 @@ impl GuitarScoreApp {
     /// Whether a sound change asked to `merge` may continue the undo step before it: only
     /// within one drag, never across two drags or a typed value; and a plugin's settings
     /// report that follows its last one (see [`Self::take_plugin_states`]).
-    fn sound_merge(&mut self, merge: bool) -> bool {
+    pub(super) fn sound_merge(&mut self, merge: bool) -> bool {
         let join = std::mem::take(&mut self.join_next);
         join || (merge && self.pointer_held) || self.plugin_state_merge
     }
@@ -1278,6 +1278,7 @@ impl GuitarScoreApp {
         self.sync_sound_pins();
         self.sync_track_engines();
         self.sync_midi_routes();
+        self.sync_midi_device();
         self.sync_track_instruments();
         self.sync_track_tones();
         self.sync_comp_sends();

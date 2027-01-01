@@ -14,6 +14,7 @@ mod external_send;
 pub mod labels;
 pub mod lines;
 pub mod merge;
+pub mod midi;
 pub mod moved;
 pub mod playback;
 pub mod settings;

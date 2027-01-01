@@ -69,7 +69,6 @@ fn track_sound_plan(song: &Song, track: TrackIndex, measures: &[MeasureSpan]) ->
     let mut before = None;
     let mut began_with = BTreeMap::new();
     for span in measures {
-        let length = span.end.saturating_sub(span.start);
         // A repeat or a jump back plays the bars as they were: a riff has its own sound
         // again after a solo in the first ending.
         if before.is_some_and(|before| span.measure <= before) {
@@ -87,21 +86,8 @@ fn track_sound_plan(song: &Song, track: TrackIndex, measures: &[MeasureSpan]) ->
             let Some(sound) = song.track_sound_at(track, switch.sound) else {
                 continue;
             };
-            let position = if switch.position.is_finite() {
-                f64::from(switch.position.clamp(0.0, 1.0))
-            } else {
-                0.0
-            };
-            let millis = (position * 1000.0).round() as u64;
-            let offset = u64::try_from(
-                u128::from(length)
-                    .saturating_mul(u128::from(millis.min(1000)))
-                    .saturating_add(500)
-                    / 1000,
-            )
-            .unwrap_or(length);
             playing = switch.sound;
-            let tick = span.start.saturating_add(offset.min(length));
+            let tick = span.tick_at(switch.position);
             if tick == first.start {
                 continue;
             }

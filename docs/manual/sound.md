@@ -2,7 +2,8 @@
 
 [Tones](#tones) · [Effects](#effects) · [Drums](#drums) · [Mixer](#mixer) ·
 [Changes during a song](#changes-during-a-song) · [Your own instrument](#your-own-instrument) ·
-[Plugins](#plugins) · [Hardware effects](#hardware-effects)
+[Plugins](#plugins) · [Hardware effects](#hardware-effects) ·
+[Switching your own amp](#switching-your-own-amp)
 
 ## Tones
 
@@ -70,7 +71,7 @@ Double-click a lane to unfold it, then drag its points. `Ctrl` places them betwe
 
 *Desktop only.* Click the loudspeaker on a guitar or bass track to play through its effects.
 
-1. Choose your input in **Settings › Audio I/O**.
+1. Choose your input in **Settings › Audio I/O › Input**.
 2. Start quietly, and use headphones with a microphone.
 3. If it crackles, raise **Monitor output buffer**; if it feels late, lower it.
 
@@ -94,3 +95,23 @@ more than two outputs.
 
 On Linux, choose the interface's **Pro Audio** profile if only two outputs appear. Exports leave the
 pedal out.
+
+## Switching your own amp
+
+*Desktop only.* The song can switch an amp, a modeller or a pedalboard over MIDI while you play along.
+
+1. Choose it under **Settings › Audio I/O › MIDI**.
+2. Press `A` for the sound automation, and click a change's **MIDI messages**.
+
+| To | Do |
+|---|---|
+| Switch together with a sound | Add messages to that sound |
+| Switch without changing the sound | Choose **MIDI only** as the change's sound |
+| Try the messages | **Send now** |
+
+Two small lights at the bottom right blink with each MIDI message, the left one for what comes in, the
+right one for what goes out. Point at one for details, such as the last message sent to your device.
+
+*PC* chooses a preset, *CC* sets one value. Each message has its own channel, so several devices can share
+one port. Playback that starts in the middle of a song
+sends what belongs there first.

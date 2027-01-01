@@ -40,6 +40,7 @@ pub(super) enum Window {
     MetronomeSettings,
     AudioSettings,
     InputSettings,
+    MidiSettings,
     SoundChain,
     MasterChain,
     ReverbBus,
@@ -132,6 +133,7 @@ const WINDOWS: &[Window] = &[
     Window::MetronomeSettings,
     Window::AudioSettings,
     Window::InputSettings,
+    Window::MidiSettings,
     Window::SoundChain,
     Window::MasterChain,
     Window::ReverbBus,
@@ -249,8 +251,9 @@ impl Window {
             Window::PageLayout => ("Page layout…", "paper margins header footer settings"),
             Window::EditorSettings => ("Editor settings…", "theme startup auto save preferences"),
             Window::MetronomeSettings => ("Metronome settings…", "click count-in"),
-            Window::AudioSettings => ("Audio settings…", "output soundfont midi device"),
+            Window::AudioSettings => ("Audio settings…", "output soundfont device"),
             Window::InputSettings => ("Input settings…", "microphone guitar interface"),
+            Window::MidiSettings => ("MIDI settings…", "keyboard amp pedalboard device port"),
             Window::SoundChain => ("Sound chain…", "tone amp effects pedals preset"),
             Window::MasterChain => ("Master sound chain…", "effects mastering"),
             Window::ReverbBus => ("Reverb bus…", "mixer room"),
@@ -412,7 +415,8 @@ impl Window {
             Window::Shortcuts
             | Window::EditorSettings
             | Window::AudioSettings
-            | Window::InputSettings => Icon::Settings,
+            | Window::InputSettings
+            | Window::MidiSettings => Icon::Settings,
             Window::MetronomeSettings => Icon::Metronome,
             Window::SongInfo => Icon::Rename,
             Window::PageLayout => Icon::Print,
@@ -614,6 +618,7 @@ impl GuitarScoreApp {
             | Window::MetronomeSettings
             | Window::AudioSettings
             | Window::InputSettings
+            | Window::MidiSettings
             | Window::Tool(_)
             | Window::ImportMidi
             | Window::ImportMusicXml
@@ -810,6 +815,7 @@ impl GuitarScoreApp {
             Window::MetronomeSettings => settings(self, SettingsTab::Metronome),
             Window::AudioSettings => settings(self, SettingsTab::Audio),
             Window::InputSettings => self.open_input_settings(),
+            Window::MidiSettings => self.open_midi_settings(),
             Window::SoundChain => self.open_sound_chain(track),
             Window::MasterChain => self.open_master_chain_window(),
             Window::ReverbBus => self.open_reverb_bus_window(),
@@ -1102,6 +1108,8 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
         }
         "set_sound_switch"
         | "remove_sound_switch"
+        | "set_midi_point"
+        | "remove_midi_point"
         | "add_track_sound"
         | "rename_track_sound"
         | "delete_track_sound"

@@ -14,7 +14,7 @@ use crate::Instant;
 #[cfg(target_arch = "wasm32")]
 use gscore_audio::WebPlayer;
 #[cfg(not(target_arch = "wasm32"))]
-use gscore_audio::{MidiOutPlayer, SynthPlayer, midi_output_ports};
+use gscore_audio::{MidiOutPlayer, MidiSent, SynthPlayer, midi_output_ports};
 use gscore_model::{
     BeatIndex, BeatPosition, MeasureIndex, NoteKind, Song, StringNumber, TimeSignature, TrackIndex,
     VoiceIndex,
@@ -356,6 +356,11 @@ pub struct Playback {
     media: media::MediaLink,
     /// Each track's MIDI-out port and channel, by the song's track index.
     midi_routes: Vec<(usize, MidiOutRoute)>,
+    /// The player's MIDI device, if one is chosen, what each sound sends it, and whether the
+    /// song sends it anything at all.
+    device: Option<String>,
+    device_messages: Vec<(usize, usize, Vec<gscore_model::MidiMessage>)>,
+    device_used: bool,
     /// What the main output plays: the song's sequence without its MIDI-out tracks.
     primary_sequence: Option<Arc<Sequence>>,
     /// What each MIDI-out port plays, by the requested port.
@@ -363,6 +368,9 @@ pub struct Playback {
     /// The MIDI-out players that are connected, by the port they were asked for.
     #[cfg(not(target_arch = "wasm32"))]
     midi_outs: Vec<MidiOutConnection>,
+    /// What every MIDI player sent.
+    #[cfg(not(target_arch = "wasm32"))]
+    midi_sent: Arc<MidiSent>,
     /// A MIDI-out problem not reported to the user yet.
     midi_error: Option<String>,
     /// The sample rate asked of the device; `None`: its own.
@@ -512,9 +520,14 @@ impl Default for Playback {
             media: media::MediaLink::default(),
             midi_routes: Vec::new(),
             primary_sequence: None,
+            device: None,
+            device_messages: Vec::new(),
+            device_used: false,
             midi_sequences: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             midi_outs: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            midi_sent: Arc::default(),
             midi_error: None,
             sample_rate: None,
             output_device: None,
@@ -1111,7 +1124,8 @@ impl Playback {
                     .map_err(|e| e.to_string())?,
                 ),
                 Output::Midi(port) => Active::Midi(
-                    MidiOutPlayer::connect(port.as_deref()).map_err(|e| e.to_string())?,
+                    MidiOutPlayer::connect_counted(port.as_deref(), Arc::clone(&self.midi_sent))
+                        .map_err(|e| e.to_string())?,
                 ),
             };
             // A browser always plays through the AudioWorklet; the chosen output only
@@ -1848,6 +1862,7 @@ impl Playback {
         self.tempo_off = tempo_is_off(song);
         let sequence = self.sequence_of(song)?;
         let (primary, midi) = self.route_sequences(&sequence);
+        let (primary, midi) = self.with_device(song, &sequence, primary, midi);
         self.sync_chains(&primary);
         self.monitor_targets = chains::monitor_targets(&sequence);
         self.primary_sequence = Some(primary);
@@ -2139,6 +2154,158 @@ impl Playback {
         ports
     }
 
+    /// Chooses the player's MIDI device and what the song sends it: each sound's messages
+    /// as `(track, sound index, messages)`, beside the song's own points.
+    pub(crate) fn set_device(
+        &mut self,
+        song: &Song,
+        device: Option<String>,
+        messages: Vec<(usize, usize, Vec<gscore_model::MidiMessage>)>,
+    ) -> Result<(), String> {
+        let used = device.is_some() && gscore_play::sends_to_device(song, &messages);
+        // The points are the song's: an edit of them rebuilds the sequence by itself.
+        let same = self.device == device && self.device_messages == messages;
+        if same && self.device_used == used {
+            return Ok(());
+        }
+        self.device = device;
+        self.device_messages = messages;
+        self.device_used = used;
+        if self.player.is_some() {
+            self.connect_midi_outs();
+        }
+        self.rebuild_sequence(song)
+    }
+
+    /// Sends `messages` to the player's MIDI device now.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn send_to_device(
+        &mut self,
+        messages: &[gscore_model::MidiMessage],
+    ) -> Result<(), String> {
+        let Some(device) = self.device.clone() else {
+            return Ok(());
+        };
+        let port = self.device_port(&device);
+        let open = self.midi_outs.iter();
+        let mut open = open.filter(|connection| connection.requested == port);
+        let opened;
+        let player = match (open.next(), &self.player) {
+            (Some(connection), _) => &connection.player,
+            (None, Some(Active::Midi(player))) if player.port() == device => player,
+            _ => {
+                // Only for these messages: playback opens its own.
+                opened = MidiOutPlayer::connect_counted(Some(&device), Arc::clone(&self.midi_sent))
+                    .map_err(|e| e.to_string())?;
+                &opened
+            }
+        };
+        for event in messages
+            .iter()
+            .flat_map(|one| gscore_play::device_event(*one))
+        {
+            player.send_to_device(event).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// How many MIDI messages were sent, and the last one to the player's device in words.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn midi_sent(&self) -> (u64, Option<String>) {
+        let last = self.midi_sent.last_to_device();
+        let last = last.and_then(|(event, channels)| {
+            let action = gscore_play::device_message(event)?.action;
+            if channels == u16::MAX {
+                return Some(format!("{action} on every channel"));
+            }
+            let on = (0..16_u8).filter(|bit| channels & (1 << bit) != 0);
+            let on: Vec<String> = on.map(|bit| bit.saturating_add(1).to_string()).collect();
+            Some(format!("{action} on channel {}", on.join(", ")))
+        });
+        (self.midi_sent.count(), last)
+    }
+
+    /// The MIDI ports open for sending. Not the one that plays only because there is no
+    /// SoundFont: nobody chose MIDI then.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn midi_out_ports(&self) -> Vec<&str> {
+        let chosen = self.output != Output::Midi(None) || self.soundfont.is_some();
+        let main = self.connected_port().filter(|_| chosen).into_iter();
+        let outs = self.midi_outs.iter();
+        main.chain(outs.map(|connection| connection.player.port()))
+            .collect()
+    }
+
+    /// Why a MIDI port could not be opened or sent to.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn midi_out_error(&self) -> Option<String> {
+        let main = match &self.player {
+            Some(Active::Midi(player)) => player.error(),
+            _ => None,
+        };
+        let mut failed = self.midi_outs.iter().filter_map(|one| one.player.error());
+        main.or_else(|| failed.next())
+            .or_else(|| self.midi_error.clone())
+    }
+
+    /// Whether the main output is the device's port: it then sends the messages, as a port
+    /// may be opened only once (Windows).
+    fn device_is_main(&self, device: &str) -> bool {
+        self.connected_port() == Some(device)
+    }
+
+    /// The name the device's port is asked for with: that of a MIDI-out track's that is on
+    /// the same port already.
+    fn device_port(&self, device: &str) -> Option<String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(open) = self
+            .midi_outs
+            .iter()
+            .find(|connection| connection.player.port() == device)
+        {
+            return open.requested.clone();
+        }
+        Some(device.to_owned())
+    }
+
+    /// The outputs' sequences with what the song sends the player's MIDI device.
+    fn with_device(
+        &self,
+        song: &Song,
+        full: &Arc<Sequence>,
+        primary: Arc<Sequence>,
+        mut midi: MidiSequences,
+    ) -> (Arc<Sequence>, MidiSequences) {
+        let Some(device) = self.device.as_ref().filter(|_| self.device_used) else {
+            return (primary, midi);
+        };
+        let pins: Vec<(TrackIndex, usize)> = self
+            .pinned_sounds
+            .iter()
+            .map(|&(track, sound)| (TrackIndex::new(track), sound))
+            .collect();
+        let pinned = (!pins.is_empty()).then(|| song.with_sounds_pinned(&pins));
+        let events = gscore_play::device_events(
+            pinned.as_ref().unwrap_or(song),
+            &full.measures,
+            &self.device_messages,
+        );
+        let with = |sequence: &Sequence| Arc::new(sequence.clone().with_device_events(&events));
+        if self.device_is_main(device) {
+            return (with(&primary), midi);
+        }
+        let port = self.device_port(device);
+        match midi.iter_mut().find(|(other, _)| *other == port) {
+            Some((_, sequence)) => *sequence = with(sequence),
+            None => {
+                let mut alone = full.with_tracks(|_| false);
+                alone.events.clear();
+                midi.push((port, with(&alone)));
+            }
+        }
+        (primary, midi)
+    }
+
     /// Connects a player for every port the MIDI-out tracks need, and drops those no
     /// track uses any more. A port that cannot be opened is reported once; the other
     /// tracks still play.
@@ -2150,37 +2317,47 @@ impl Playback {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let needed = self.required_midi_ports();
+            let device = self.device.clone().filter(|_| self.device_used);
+            let device = device.filter(|device| !self.device_is_main(device));
+            let own = device.as_ref().map(|device| Some(device.clone()));
             // A port that failed is opened again: the problem may have been fixed.
             self.midi_outs.retain(|connection| {
-                needed.contains(&connection.requested) && connection.player.error().is_none()
+                let used = needed.contains(&connection.requested)
+                    || own.as_ref() == Some(&connection.requested);
+                used && connection.player.error().is_none()
             });
             let mut error = None;
             for port in needed {
-                if self
-                    .midi_outs
-                    .iter()
-                    .any(|connection| connection.requested == port)
-                {
-                    continue;
-                }
-                match MidiOutPlayer::connect(port.as_deref()) {
-                    Ok(player) => {
-                        if let Some(latency) = self.latency() {
-                            player.set_delay(latency);
-                        }
-                        self.midi_outs.push(MidiOutConnection {
-                            requested: port,
-                            player,
-                        });
-                    }
-                    Err(failed) => error = Some(failed.to_string()),
-                }
+                error = self.open_midi_out(port).err().or(error);
+            }
+            // After the tracks' ports: the device may be on one of them.
+            if let Some(device) = device {
+                let port = self.device_port(&device);
+                error = self.open_midi_out(port).err().or(error);
             }
             self.midi_error = error;
         }
         // A browser has no MIDI ports; its MIDI-out choices fall back to the SoundFont.
         #[cfg(target_arch = "wasm32")]
         let _ = self.required_midi_ports();
+    }
+
+    /// Connects a player to `port`, if none is.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn open_midi_out(&mut self, port: Option<String>) -> Result<(), String> {
+        if self.midi_player_mut(&port).is_some() {
+            return Ok(());
+        }
+        let player = MidiOutPlayer::connect_counted(port.as_deref(), Arc::clone(&self.midi_sent))
+            .map_err(|e| e.to_string())?;
+        if let Some(latency) = self.latency() {
+            player.set_delay(latency);
+        }
+        self.midi_outs.push(MidiOutConnection {
+            requested: port,
+            player,
+        });
+        Ok(())
     }
 
     /// How late the main output's sound reaches the ears, for holding the MIDI-out tracks
@@ -3784,6 +3961,58 @@ mod tests {
             };
             assert_eq!(sequence.events.is_empty(), muted);
         }
+    }
+
+    /// The player's device gets its messages on its own port, or along with a track that is
+    /// played there.
+    #[test]
+    fn the_players_device_gets_the_songs_messages() {
+        use gscore_model::MidiAction::{Control, Program};
+        let on_one = |action| gscore_model::MidiMessage::new(1, action);
+        let note = [gscore_model::testing::TestNote::new(3, 2)];
+        let mut song = gscore_model::testing::song_with_notes(&[(1, &note[..])]).unwrap();
+        let bar = MeasureIndex::new(0);
+        let track = TrackIndex::new(0);
+        let _ = song
+            .set_midi_point(track, bar, 0.5, Some(&[on_one(Control(69, 2))]))
+            .unwrap();
+        let mut playback = Playback::default();
+        let sent = |playback: &Playback| -> Vec<(Option<String>, usize)> {
+            let midi = playback.midi_sequences().iter();
+            midi.map(|(port, sequence)| {
+                let events = sequence.events.iter();
+                let sent = events.filter(|event| event.track == gscore_play::DEVICE_TRACK);
+                (port.clone(), sent.count())
+            })
+            .collect()
+        };
+        playback.build_sequence(&song).unwrap();
+        assert_eq!(sent(&playback), [], "no device is chosen");
+        let device = "Amp".to_owned();
+        let messages = vec![(0, 0, vec![on_one(Program(4))])];
+        playback.set_device(&song, Some(device), messages).unwrap();
+        playback.build_sequence(&song).unwrap();
+        assert_eq!(sent(&playback), [(Some("Amp".to_owned()), 2)]);
+        let primary = playback.primary_sequence().unwrap().events.iter();
+        let mut primary = primary.filter(|event| event.track == gscore_play::DEVICE_TRACK);
+        assert!(
+            primary.next().is_none(),
+            "the built-in sounds hear none of it"
+        );
+        let route = MidiOutRoute {
+            port: Some("Amp".to_owned()),
+            channel: None,
+        };
+        playback.set_midi_routes(&song, vec![(0, route)]).unwrap();
+        playback
+            .set_track_engines(&song, vec![(0, gscore_play::TrackEngine::MidiOut)])
+            .unwrap();
+        playback.build_sequence(&song).unwrap();
+        assert_eq!(sent(&playback), [(Some("Amp".to_owned()), 2)]);
+        // One sound heard alone: the song's changes are left out.
+        playback.set_pinned_sounds(&song, vec![(0, 0)]).unwrap();
+        playback.build_sequence(&song).unwrap();
+        assert_eq!(sent(&playback), [(Some("Amp".to_owned()), 1)]);
     }
 
     #[test]

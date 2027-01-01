@@ -13902,3 +13902,14 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
 - A recovery folder's lock is given up explicitly. Closing its file was not enough while another
   program was being started (a plugin's process): that one inherited the lock for an instant, and
   recovery said the folder was in use by another window.
+- The song switches the player's own MIDI device (an amp, a modeller, a pedalboard): every sound
+  of a track has a list of MIDI messages, and a change can be "MIDI only"
+  (`set_midi_point`). The port is chosen in the settings, each message has its channel; what is in force at a place is
+  sent before playback begins there, and a loop that starts over sends only what differs
+  (`gscore-play/src/device.rs`).
+- Two lights in the status bar, MIDI in and MIDI out, blink with every message while an input,
+  the device or a MIDI out track is in use (`MidiSent`, `MidiIn::received`).
+- The random tests found two older faults. Merging dropped a change back to a track's first
+  sound at the start of a later bar, as a bar read from a GP7 file does not say which it is.
+  And a note's slides were kept in the order they were added, a saved song's in the file's
+  order, so the two were not the same.

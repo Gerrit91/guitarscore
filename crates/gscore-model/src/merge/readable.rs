@@ -232,6 +232,18 @@ pub(crate) fn switches_value(switches: &[gscore_gp::SoundSwitch]) -> String {
     }
 }
 
+/// The messages for the MIDI device in a bar, in words.
+pub(crate) fn midi_points_value(points: &[gscore_gp::MidiPoint]) -> String {
+    if points.is_empty() {
+        return "no messages".to_owned();
+    }
+    let points = points.iter().map(|point| {
+        let messages = gscore_gp::MidiMessage::list_text(&point.messages);
+        format!("{}{messages}", place(point.position))
+    });
+    points.collect::<Vec<_>>().join("\n")
+}
+
 /// The sustain pedal marks in a bar, in words.
 pub(crate) fn pedals_value(marks: &[gscore_gp::PedalMark]) -> String {
     let marks = marks.iter().map(|mark| {

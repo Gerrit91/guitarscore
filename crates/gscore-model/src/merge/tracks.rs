@@ -1001,6 +1001,7 @@ pub(super) fn merge_track(
                             resolver,
                             bar,
                             merged_track,
+                            [item.base(), item.mine(), item.theirs()] == [Some(0); 3],
                             base_m,
                             mine_m,
                             theirs_m,

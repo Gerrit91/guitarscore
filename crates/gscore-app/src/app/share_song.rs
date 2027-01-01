@@ -11,6 +11,7 @@ use gscore_model::{Song, TrackIndex};
 
 use super::media;
 use super::song_state::{Buses, SongState, TrackSound};
+use gscore_sound_state::midi::MidiState;
 use gscore_sound_state::moved::MovedState;
 
 /// What one link carries, as the Share Link window has it set.
@@ -126,6 +127,13 @@ pub(crate) fn reduce(
         return Ok((song, None));
     };
     state.moved.clear();
+    // Like the moved marks, they go along once, in the block.
+    let midi = if options.sound {
+        MidiState::for_link(&song)
+    } else {
+        Vec::new()
+    };
+    song.clear_midi_points();
     remap_state(&mut state, &moved);
     // The song's own copy: leaving tracks out may have moved sync points to other beats.
     if let Some(media) = song.media_state() {
@@ -163,7 +171,8 @@ pub(crate) fn reduce(
     let moved = MovedState::for_link(&song);
     let state = SongState::with_moved(state, moved);
     let lines = gscore_sound_state::lines::LinesState::of_song(&song);
-    Ok((song, SongState::with_lines(state, lines)))
+    let state = SongState::with_lines(state, lines);
+    Ok((song, SongState::with_midi(state, midi)))
 }
 
 /// Takes out of `sound` what only this computer can use: plugin instruments and Plugin
@@ -322,6 +331,37 @@ mod tests {
                 offset_micros: 0,
             }],
             ..MediaState::default()
+        }
+    }
+
+    /// They go with the sound, on the track's new place, and only once.
+    #[test]
+    fn midi_messages_go_along_with_the_sound() {
+        let mut song = song(2, 2);
+        let (track, bar) = (TrackIndex::new(1), gscore_model::MeasureIndex::new(1));
+        let messages = [gscore_model::MidiMessage::new(
+            1,
+            gscore_model::MidiAction::Control(69, 2),
+        )];
+        let _ = song
+            .set_midi_point(track, bar, 0.5, Some(&messages))
+            .unwrap();
+        let state = state_of(&song);
+        for sound in [true, false] {
+            let options = ShareOptions {
+                tracks: vec![false, true],
+                videos: Vec::new(),
+                sound,
+                gp_sound: true,
+            };
+            let (sent, state) = reduce(song.clone(), Some(state.clone()), &options).unwrap();
+            assert!(!sent.has_midi_points());
+            let midi = state.map(|state| state.midi).unwrap_or_default();
+            let places: Vec<_> = midi
+                .iter()
+                .map(|one| (one.track, one.points.len()))
+                .collect();
+            assert_eq!(places, if sound { vec![(0, 1)] } else { vec![] });
         }
     }
 

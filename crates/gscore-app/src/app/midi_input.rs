@@ -57,6 +57,11 @@ impl MidiInputs {
         self.connection.as_ref().map(MidiIn::port)
     }
 
+    /// How many messages arrived since it was connected.
+    pub(super) fn received(&self) -> u64 {
+        self.connection.as_ref().map_or(0, MidiIn::received)
+    }
+
     /// Lists the ports again at the next frame.
     pub(super) fn rescan(&mut self) {
         self.scanned = None;

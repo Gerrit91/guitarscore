@@ -773,6 +773,14 @@ fn a_renamed_sound_is_no_sound_change_in_the_bars() {
         count(&named(Some("Lead"), 1, 1), &named(Some("Lead_Edit"), 1, 1)),
         0
     );
+    // Back to the first sound in a later bar is a change, also in a song read from a file,
+    // whose bars do not say which they are.
+    let (mine, mut theirs) = (named(None, 1, 0), named(Some("Lead"), 1, 0));
+    theirs.inner_mut().tracks[0].measures[1].header_index = 0;
+    let merged = merge_two(&mine, &theirs, &[Choice::Theirs]);
+    assert_eq!(merged.conflicts.len(), 1, "{:#?}", merged.conflicts);
+    let track = &crate::interop::as_gp(&merged.song).tracks[0];
+    assert_eq!(track.measures[1].sound_switches.len(), 1);
     // Another sound is a change, told by its name.
     let (mine, theirs) = (named(Some("Lead"), 1, 1), named(Some("Clean"), 1, 2));
     let merged = merge_two(&mine, &theirs, &[Choice::Theirs]);

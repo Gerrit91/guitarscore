@@ -640,6 +640,9 @@ pub struct Settings {
     pub master_chain: crate::chain_settings::ChainSetting,
     /// The MIDI port chosen, if any.
     pub midi_port: Option<String>,
+    /// The user's own MIDI device (an amp, a modeller, a pedalboard) the song's MIDI messages
+    /// go to, if any.
+    pub midi_device_port: Option<String>,
     /// The MIDI input notes are entered from in step entry (M23), if any.
     pub midi_input_port: Option<String>,
     /// The one channel (1 to 16) whose notes are taken; `None`: every channel.
@@ -774,6 +777,7 @@ impl Default for Settings {
             drum_presets: Vec::new(),
             drum_parts: Vec::new(),
             midi_port: None,
+            midi_device_port: None,
             midi_input_port: None,
             midi_input_channel: None,
             midi_guitar: false,
