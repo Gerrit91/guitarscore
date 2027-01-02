@@ -64,11 +64,8 @@ fn a_backing_track_opens_soloed_or_muted_as_the_file_says() {
         ("Solo", (false, true)),
         ("Mute", (true, false)),
     ] {
-        let mut gp = gscore_model::interop::as_gp(&backed(&song, 0, &[])).clone();
-        gp.gpif_backing_track = Some(format!(
-            "<BackingTrack><PlaybackState>{state}</PlaybackState></BackingTrack>"
-        ));
-        let media = imported(&gscore_model::interop::from_gp(gp).unwrap()).unwrap();
+        let song = testing::with_backing_track_state(&backed(&song, 0, &[]), state);
+        let media = imported(&song).unwrap();
         let recording = media.recording;
         assert_eq!((recording.muted, recording.soloed), level, "{state}");
         assert_eq!(media.heard().song, state != "Solo", "{state}");
