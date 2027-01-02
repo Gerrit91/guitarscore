@@ -141,6 +141,12 @@ pub(super) struct ChordEditor {
     fingers: Vec<Option<Finger>>,
     /// The fingers are written under the diagram in the score.
     show_fingers: bool,
+    /// The score shows the grid, not the name alone.
+    show_grid: bool,
+    /// The page layout shows no diagrams over the beats.
+    hidden_in_song: bool,
+    /// The score does not show the name.
+    hide_name: bool,
     dots: Dots,
     /// The frets are the beat's, or were set by hand: another chord does not replace them.
     own_frets: bool,
@@ -361,6 +367,9 @@ impl ChordEditor {
             frets,
             fingers,
             show_fingers,
+            hidden_in_song: snapshot.diagrams_hidden,
+            show_grid: snapshot.chord.as_ref().is_none_or(|own| !own.hide_grid),
+            hide_name: snapshot.chord.as_ref().is_some_and(|own| own.hide_name),
             dots: Dots::Functions,
             typed_from: None,
             chord: None,
@@ -401,6 +410,8 @@ impl ChordEditor {
         self.name = diagram.name.clone();
         self.base_fret = diagram.base_fret;
         self.show_fingers = diagram.show_fingers;
+        self.show_grid = !diagram.hide_grid;
+        self.hide_name = diagram.hide_name;
         for ((string, fret), finger) in (0..).zip(&mut self.frets).zip(&mut self.fingers) {
             let own = diagram.frets.iter().find(|(own, _)| *own == string);
             *fret = own.map_or(-1, |(_, fret)| *fret);
@@ -735,6 +746,8 @@ impl ChordEditor {
         }
         diagram.set_fingers(&self.fingers);
         diagram.show_fingers = self.show_fingers && !diagram.fingers.is_empty();
+        diagram.hide_grid = !self.show_grid;
+        diagram.hide_name = self.hide_name;
         diagram
     }
 
@@ -794,6 +807,7 @@ impl ChordEditor {
         used: &[UsedChord],
         (jazz, folded): (&mut bool, &mut bool),
     ) -> Outcome {
+        self.hidden_in_song = snapshot.diagrams_hidden;
         if !self.shown {
             self.jazz = *jazz;
             if self.naming {
@@ -1405,11 +1419,34 @@ impl ChordEditor {
                 };
             }
         });
-        ui.add(style::switch(
-            &mut self.show_fingers,
-            "Fingers in the score",
-        ))
-        .on_hover_text("Write the finger numbers under the diagram");
+        const IN_SONG: &str = "This song shows the chords' names alone: turn on “Show chord \
+                               diagrams with the chord names” in Settings › Page layout";
+        // Off is what the song shows; the chord keeps its own choice.
+        let (mut off, mut no_fingers) = (false, false);
+        let grid = if self.hidden_in_song {
+            &mut off
+        } else {
+            &mut self.show_grid
+        };
+        ui.add_enabled(
+            !self.hidden_in_song,
+            style::switch(grid, "Show this chord's diagram"),
+        )
+        .on_hover_text("Draw the diagram over the beat, not its name alone")
+        .on_disabled_hover_text(IN_SONG);
+        let drawn = self.show_grid && !self.hidden_in_song;
+        let fingers = if drawn {
+            &mut self.show_fingers
+        } else {
+            &mut no_fingers
+        };
+        ui.add_enabled(drawn, style::switch(fingers, "Fingers in the score"))
+            .on_hover_text("Write the finger numbers under the diagram")
+            .on_disabled_hover_text(if self.hidden_in_song {
+                IN_SONG
+            } else {
+                "The score shows the name alone: turn the diagram on first"
+            });
     }
 
     /// What the dots of the diagram say.

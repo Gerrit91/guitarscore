@@ -191,7 +191,7 @@ pub(crate) fn chord_text(extra: &BeatExtra) -> String {
             .map(|(string, fret)| format!("{string}:{fret}"))
             .collect();
         return format!(
-            "{} ({} strings, base fret {}, frets {})",
+            "{} ({} strings, base fret {}, frets {}{}{})",
             text_or_nothing(&chord.name),
             chord.string_count,
             chord.base_fret,
@@ -199,7 +199,9 @@ pub(crate) fn chord_text(extra: &BeatExtra) -> String {
                 "none".to_owned()
             } else {
                 frets.join(" ")
-            }
+            },
+            if chord.hide_grid { ", name only" } else { "" },
+            if chord.hide_name { ", no name" } else { "" },
         );
     }
     extra

@@ -35,6 +35,8 @@ pub struct LayoutOptions {
     pub tab_voices: [gscore_model::TabRhythm; 4],
     /// The header lists the chords of the shown tracks, each once.
     pub chord_list: bool,
+    /// Chords over the beats have their diagrams, not their names alone.
+    pub diagrams: bool,
     /// Which bars are numbered.
     pub bar_numbers: gscore_model::BarNumbers,
     /// Where the lyrics are written.
@@ -287,6 +289,7 @@ impl LayoutOptions {
             tab_rhythm: setup.tab_rhythm,
             tab_voices: setup.tab_voices,
             chord_list: setup.chord_list,
+            diagrams: setup.diagrams,
             bar_numbers: setup.bar_numbers,
             lyrics: setup.lyrics,
             dynamics: setup.dynamics,
@@ -375,6 +378,7 @@ impl Default for LayoutOptions {
             tab_rhythm: false,
             tab_voices: gscore_model::TabRhythm::USUAL,
             chord_list: false,
+            diagrams: true,
             bar_numbers: gscore_model::BarNumbers::All,
             lyrics: gscore_model::LyricPlace::Below,
             dynamics: true,

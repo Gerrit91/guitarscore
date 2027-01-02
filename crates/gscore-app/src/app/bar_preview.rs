@@ -969,6 +969,7 @@ pub(in crate::app) fn range_layout(
         running_header: false,
         tab_rhythm: false,
         chord_list: false,
+        diagrams: true,
         // What the bar holds is what is looked at.
         bar_numbers: gscore_model::BarNumbers::All,
         lyrics: gscore_model::LyricPlace::Below,

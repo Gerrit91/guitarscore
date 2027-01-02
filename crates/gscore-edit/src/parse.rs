@@ -709,6 +709,10 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             chorus: midi_value_arg(args, "chorus")?,
         }),
+        "set_track_let_ring" => Ok(Command::SetTrackLetRing {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            on: bool_arg(args, "on")?,
+        }),
         "set_track_mute" => Ok(Command::SetTrackMute {
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             mute: bool_arg(args, "mute")?,
@@ -991,6 +995,15 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
                     .parse()
                     .map_err(|_| bad(args.command, "show_fingers", &text, "true or false"))?,
             };
+            let hidden = |args: &mut Args, name: &'static str| match args.take(name) {
+                None => Ok(false),
+                Some(text) => text
+                    .parse::<bool>()
+                    .map(|shown| !shown)
+                    .map_err(|_| bad(args.command, name, &text, "true or false")),
+            };
+            diagram.hide_grid = hidden(args, "show_diagram")?;
+            diagram.hide_name = hidden(args, "show_name")?;
             Ok(Command::SetChordDiagram {
                 at,
                 diagram: Some(diagram),
@@ -1851,6 +1864,7 @@ fn page_setup_arg(args: &mut Args) -> Result<PageSetup, ParseError> {
         running_header: bool_or(args, "header", d.running_header)?,
         tab_rhythm: bool_or(args, "tab_rhythm", d.tab_rhythm)?,
         chord_list: bool_or(args, "chord_list", d.chord_list)?,
+        diagrams: bool_or(args, "diagrams", d.diagrams)?,
         bar_numbers: match args.take("bar_numbers") {
             Some(text) => gscore_model::BarNumbers::ALL
                 .into_iter()

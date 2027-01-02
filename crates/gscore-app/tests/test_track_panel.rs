@@ -266,6 +266,8 @@ fn strings_are_tuned_by_note_name() {
     harness.get_by_label("OK").click();
     harness.run();
     assert_eq!(pitch(&harness), "D#4");
+    // No common tuning any more: shown by its notes, lowest string first.
+    harness.get_by_label("Tuning: D A D G A D#…");
 }
 
 #[test]
@@ -4492,6 +4494,23 @@ fn another_instrument_keeps_the_notes() {
         gscore_model::differences(&before, &song(&harness)).is_empty(),
         "one step"
     );
+}
+
+/// The switch for a track that rings throughout: one step to undo, and not for drums.
+#[test]
+fn the_properties_let_a_track_ring_throughout() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    let rings = |harness: &Harness<'static, GuitarScoreApp>| {
+        song(harness).track(TrackIndex::new(0)).unwrap().lets_ring()
+    };
+    open_properties(&mut harness);
+    harness.get_by_label("Let ring throughout").click();
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert!(rings(&harness));
+    undo(&mut harness);
+    assert!(!rings(&harness));
 }
 
 /// Of a track with several sounds, the window changes the first.

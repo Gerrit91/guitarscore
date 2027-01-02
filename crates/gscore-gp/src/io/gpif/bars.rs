@@ -111,6 +111,8 @@ pub(crate) struct Key {
     pub accidental_count: i32,
     #[serde(rename = "Mode", default)]
     pub mode: String,
+    #[serde(rename = "TransposeAs", default)]
+    pub transpose_as: Option<String>,
 }
 
 impl Default for Key {
@@ -118,6 +120,7 @@ impl Default for Key {
         Key {
             accidental_count: 0,
             mode: "Major".to_string(),
+            transpose_as: None,
         }
     }
 }
@@ -537,8 +540,12 @@ pub(crate) struct Diagram {
     pub string_count: i32,
     #[serde(rename = "@fretCount", default)]
     pub fret_count: i32,
+    /// The frets are counted from here: fret 1 is the one after it.
     #[serde(rename = "@baseFret", default)]
     pub base_fret: i32,
+    /// Guitar Pro 7 always writes them; files GuitarScore wrote earlier lack them.
+    #[serde(rename = "@barsStates", default)]
+    pub bars_states: Option<String>,
     #[serde(rename = "Fret", default)]
     pub frets: Vec<DiagramFret>,
     #[serde(rename = "Fingering", default)]

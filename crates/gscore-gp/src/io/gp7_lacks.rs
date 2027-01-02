@@ -73,10 +73,6 @@ impl Song {
                     .any(|note| (note.duration_percent - 1.0).abs() > 1e-3),
             ),
             (
-                "automatic let ring and brush",
-                tracks().any(|track| track.settings.auto_let_ring || track.settings.auto_brush),
-            ),
-            (
                 "12-string and banjo marks",
                 tracks().any(|track| track.twelve_stringed_guitar_track || track.banjo_track),
             ),

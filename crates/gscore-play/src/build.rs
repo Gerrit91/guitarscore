@@ -285,6 +285,7 @@ pub(crate) fn collect(
         // Every staff plays (a piano's treble and bass), each on its own strings.
         let mut stretches: Vec<Stretch> = Vec::new();
         let mut wahs: Vec<PerformanceWahChange> = Vec::new();
+        let rings_throughout = track_view.lets_ring();
         for staff in track_view.all_staves() {
             let view = staff.view();
             let string_base = u8::try_from(staff.index().get())
@@ -501,7 +502,11 @@ pub(crate) fn collect(
                             sounding.bend = bend;
                             sounding.vibrato =
                                 note.vibrato().or(beat.vibrato()).filter(|_| pitched);
-                            sounding.let_ring = note.is_let_ring();
+                            // A note that is cut short on purpose stays short.
+                            let short = note.is_palm_muted()
+                                || note.is_staccato()
+                                || kind == NoteKind::Dead;
+                            sounding.let_ring = note.is_let_ring() || (rings_throughout && !short);
                             sounding.tremolo = note.tremolo_speed();
                             sounding.trill = trill.filter(|_| pitched);
                             sounding.ornament = ornament.filter(|_| pitched);

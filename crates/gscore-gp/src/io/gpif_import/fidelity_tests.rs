@@ -385,3 +385,142 @@ fn a_tempo_keeps_the_note_it_counts() {
     let written = song.write_gpif_xml().unwrap();
     assert!(written.contains("<Value>90 2</Value>") && !written.contains("60.5"));
 }
+
+/// Two settings of a track that GP5 has too.
+#[test]
+fn let_ring_throughout_and_brush_survive_a_save() {
+    use crate::model::{Measure, MeasureHeader, Song, Track};
+    let track = Track {
+        measures: vec![Measure::default()],
+        ..Track::default()
+    };
+    let mut song = Song {
+        measure_headers: vec![MeasureHeader::default()],
+        channels: vec![Default::default(); 64],
+        tracks: vec![track; 2],
+        ..Song::default()
+    };
+    song.tracks[0].settings.auto_let_ring = true;
+    song.tracks[0].settings.auto_brush = true;
+    let check = |read: &Song| {
+        let set = |track: &Track| (track.settings.auto_let_ring, track.settings.auto_brush);
+        assert_eq!(set(&read.tracks[0]), (true, true));
+        assert_eq!(set(&read.tracks[1]), (false, false));
+    };
+    let mut gp7 = Song::default();
+    gp7.read_gp(&song.write_gp().unwrap()).unwrap();
+    check(&gp7);
+    // And once more, from what was read, and to GP5.
+    let mut again = Song::default();
+    again.read_gp(&gp7.write_gp().unwrap()).unwrap();
+    check(&again);
+    let mut gp5 = Song::default();
+    gp5.read_gp5(&gp7.write((5, 1, 0), None).unwrap()).unwrap();
+    check(&gp5);
+}
+
+/// How GP7 spells a transposed key stays while the bar has the key it was read with.
+#[test]
+fn a_keys_spelling_survives_a_save() {
+    use crate::model::{Measure, MeasureHeader, Song, Track};
+    let mut song = Song {
+        measure_headers: vec![MeasureHeader::default(); 3],
+        channels: vec![Default::default(); 64],
+        tracks: vec![Track {
+            measures: vec![Measure::default(); 3],
+            ..Track::default()
+        }],
+        ..Song::default()
+    };
+    song.measure_headers[0].key_as_sharps = Some((0, false));
+    song.measure_headers[1].key_as_sharps = Some((0, true));
+    // Read with another key than the bar has now.
+    song.measure_headers[2].key_as_sharps = Some((3, true));
+    let mut gp7 = Song::default();
+    gp7.read_gp(&song.write_gp().unwrap()).unwrap();
+    let headers = gp7.measure_headers.iter();
+    let spelled: Vec<_> = headers.map(|header| header.key_as_sharps).collect();
+    assert_eq!(spelled, [Some((0, false)), Some((0, true)), None]);
+}
+
+/// Guitar Pro counts a diagram's frets from its base fret, and says what of it is shown.
+#[test]
+fn a_diagram_up_the_neck_has_its_frets() {
+    use crate::model::{ChordDiagram, Measure, MeasureHeader, Song, Track};
+    let item = |attributes: &str, frets: &str| {
+        format!(
+            "<Property name=\"DiagramCollection\"><Items><Item id=\"0\" name=\"D\">\
+             <Diagram stringCount=\"6\" fretCount=\"5\" {attributes}>{frets}\
+             <Property name=\"ShowName\" type=\"bool\" value=\"true\"/>\
+             <Property name=\"ShowDiagram\" type=\"bool\" value=\"false\"/></Diagram></Item>\
+             </Items></Property>"
+        )
+    };
+    let read = |library: &str| -> ChordDiagram {
+        let property: crate::io::gpif::Property = quick_xml::de::from_str(library).unwrap();
+        let item = property.items.unwrap().items.remove(0);
+        let diagram = item.diagram.unwrap();
+        let (base_fret, frets) = super::diagram_frets(&diagram);
+        ChordDiagram {
+            base_fret,
+            frets,
+            ..ChordDiagram::default()
+        }
+    };
+    let frets = "<Fret string=\"0\" fret=\"0\"/><Fret string=\"4\" fret=\"3\"/>";
+    let own = read(&item("baseFret=\"4\" barsStates=\"1 1 1 1 1\"", frets));
+    assert_eq!((own.base_fret, own.frets), (5, vec![(0, 0), (4, 7)]));
+    // At the nut both are the same.
+    let nut = read(&item("baseFret=\"0\" barsStates=\"1 1 1 1 1\"", frets));
+    assert_eq!((nut.base_fret, nut.frets), (0, vec![(0, 0), (4, 3)]));
+    // As GuitarScore wrote them once: the first fret shown, and frets from the nut.
+    let older = "<Fret string=\"3\" fret=\"5\"/><Fret string=\"4\" fret=\"7\"/>";
+    let older = read(&item("baseFret=\"5\"", older));
+    assert_eq!((older.base_fret, older.frets), (5, vec![(3, 5), (4, 7)]));
+
+    let raised = ChordDiagram {
+        name: "D".to_owned(),
+        string_count: 6,
+        fret_count: 5,
+        base_fret: 5,
+        frets: vec![(0, 0), (4, 7), (5, 5)],
+        hide_grid: true,
+        ..ChordDiagram::default()
+    };
+    // One that holds a fret below the first it shows starts there.
+    let low = ChordDiagram {
+        name: "E".to_owned(),
+        frets: vec![(0, 3), (1, 6)],
+        hide_grid: false,
+        hide_name: true,
+        ..raised.clone()
+    };
+    for (diagram, first) in [(raised, 5), (low, 3)] {
+        let mut song = Song {
+            measure_headers: vec![MeasureHeader::default()],
+            channels: vec![Default::default(); 64],
+            tracks: vec![Track {
+                measures: vec![Measure::default()],
+                ..Track::default()
+            }],
+            ..Song::default()
+        };
+        let beat = crate::model::Beat {
+            chord_diagram: Some(diagram.clone()),
+            ..Default::default()
+        };
+        let voice = crate::model::Voice {
+            beats: vec![beat],
+            ..Default::default()
+        };
+        song.tracks[0].measures[0].voices = vec![voice];
+        let mut again = Song::default();
+        again.read_gp(&song.write_gp().unwrap()).unwrap();
+        let read = &again.tracks[0].measures[0].voices[0].beats[0].chord_diagram;
+        let expected = ChordDiagram {
+            base_fret: first,
+            ..diagram
+        };
+        assert_eq!(read.as_ref(), Some(&expected));
+    }
+}

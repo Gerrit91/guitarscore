@@ -206,6 +206,7 @@ fn is_playback_element(name: &str) -> bool {
         "PalmMute"
             | "AutoAccentuation"
             | "AutoBrush"
+            | "LetRingThroughout"
             | "PlayingStyle"
             | "UseOneChannelPerString"
             | "IconId"

@@ -1009,6 +1009,23 @@ pub(crate) const SET_TRACK_CHORUS: CommandInfo = CommandInfo {
     params: &[TRACK, CHORUS],
 };
 
+pub(crate) const SET_TRACK_LET_RING: CommandInfo = CommandInfo {
+    id: "set_track_let_ring",
+    aliases: &[],
+    label: "Let a track ring throughout",
+    help: "Every note rings on without a let ring mark, except palm muted, staccato and dead \
+           notes. Not for drums.",
+    params: &[
+        TRACK,
+        ParamInfo {
+            name: "on",
+            required: true,
+            default: None,
+            help: "true to let every note ring, false for only the marked ones",
+        },
+    ],
+};
+
 pub(crate) const SET_TRACK_MUTE: CommandInfo = CommandInfo {
     id: "set_track_mute",
     aliases: &[],
@@ -1187,6 +1204,11 @@ const PAGE_PARAMS: &[ParamInfo] = &[
         "chord_list",
         "false",
         "The track's chords at the top of the score: true or false",
+    ),
+    page_mm(
+        "diagrams",
+        "true",
+        "Chord diagrams over the beats, not the names alone: true or false",
     ),
     page_mm(
         "bar_numbers",
@@ -1782,6 +1804,18 @@ pub(crate) const SET_CHORD_DIAGRAM: CommandInfo = CommandInfo {
             required: false,
             default: Some("true with fingers"),
             help: "Whether the fingers are written under the diagram",
+        },
+        ParamInfo {
+            name: "show_diagram",
+            required: false,
+            default: Some("true"),
+            help: "Whether the score shows the grid, or the name alone",
+        },
+        ParamInfo {
+            name: "show_name",
+            required: false,
+            default: Some("true"),
+            help: "Whether the score shows the chord's name",
         },
     ],
 };
@@ -2471,6 +2505,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_GRAND_STAFF,
     SET_MASTER_VOLUME,
     SET_MASTER_PAN,
+    SET_TRACK_LET_RING,
     SET_TRACK_MUTE,
     SET_TRACK_SOLO,
     SET_TRACK_PROGRAM,

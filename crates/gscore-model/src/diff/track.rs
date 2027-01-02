@@ -273,6 +273,12 @@ pub(crate) fn track_fields(
     );
     describe::push(
         &mut out,
+        "let ring throughout",
+        describe::yes_no(old_track.lets_ring()),
+        describe::yes_no(new_track.lets_ring()),
+    );
+    describe::push(
+        &mut out,
         "shown in all tracks",
         describe::yes_no(old_track.is_visible()),
         describe::yes_no(new_track.is_visible()),

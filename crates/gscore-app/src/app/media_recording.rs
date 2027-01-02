@@ -361,6 +361,10 @@ impl GuitarScoreApp {
             .and_then(|tab| MediaState::of_song(tab.document.song()));
         let state = media.clone().filter(|state| state.enabled);
         let (wanted, missing) = self.wanted_recording(media.as_ref());
+        // The recording of the song shown before says nothing about this one's.
+        if wanted != self.recording.path {
+            self.recording.loaded = None;
+        }
         let gain = state.as_ref().map_or(1.0, |state| state.recording.volume);
         self.playback.set_media_gain(gain);
         let pitch = state.as_ref().map_or(0.0, |state| state.pitch.total());
@@ -480,6 +484,9 @@ impl GuitarScoreApp {
             return;
         }
         self.recording.decoding = None;
+        // What is heard depends on whether the recording is there: look again, as the song
+        // itself did not change.
+        self.recording.synced = None;
         match result {
             Ok(recording) => {
                 self.playback
@@ -949,6 +956,61 @@ mod tests {
         out.extend((data.len() as u32).to_le_bytes());
         out.extend(data);
         out
+    }
+
+    /// A song opened with its recording and sync points changes nothing more once the
+    /// recording is read: it has to be heard all the same, also back from another song.
+    #[test]
+    fn a_recording_is_heard_as_soon_as_it_is_read() {
+        let dir = std::env::temp_dir().join(format!("gscore-heard-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let file = dir.join("take.wav");
+        std::fs::write(&file, wav()).expect("written");
+        let recording = gscore_audio::decode_recording(&file, &|| false).expect("decodes");
+        let recording = Arc::new(recording);
+        let _ = std::fs::remove_dir_all(&dir);
+        let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2);
+        let point = gscore_model::EmbeddedSyncPoint {
+            bar: 0,
+            position: 0.0,
+            bar_index: 0,
+            bar_occurrence: 0,
+            modified_tempo: None,
+            original_tempo: None,
+            frame_offset: Some(0),
+        };
+        let song = gscore_model::testing::with_backing_track(
+            &song.expect("a song"),
+            wav(),
+            "Content/Assets/take.wav",
+            true,
+            0,
+            &[point],
+        );
+        let (ctx, mut app) = app();
+        for name in ["one.gp", "two.gp"] {
+            app.push_tab(Document::new(
+                dir.join(name),
+                song.clone(),
+                gscore_session::FileFormat::Gp,
+            ));
+            let state = crate::app::media_gp8::imported(&song).expect("linked");
+            app.apply_command(
+                Command::SetSongMedia {
+                    state: Some(state.to_json()),
+                },
+                false,
+            );
+        }
+        for shown in [app.active, app.active - 1, app.active] {
+            app.active = shown;
+            app.sync_recording(&ctx);
+            assert_eq!(app.playback.heard(), Heard::song(), "not read yet");
+            let path = app.recording.path.clone().expect("the song's recording");
+            app.recording_decoded(path, Ok(Arc::clone(&recording)), &ctx);
+            app.sync_recording(&ctx);
+            assert_eq!(app.playback.heard(), Heard::recording_and_song());
+        }
     }
 
     #[test]

@@ -41,6 +41,8 @@ const TAB_VOICES: [&str; 4] = [
 /// The first line's indent. Named by what it says; not checked in Guitar Pro.
 const FIRST_INDENT: &str = "Global/firstSystemMarginMillimeter";
 const CHORD_LIST: &str = "Global/DrawChords";
+/// Off leaves the diagrams over the beats out; their names stay.
+const DIAGRAMS: &str = "System/drawChordInScore";
 const BAR_NUMBERS: &str = "System/barIndexDrawType";
 const HIDE_DYNAMICS: &str = "StandardNotation/hideDynamics";
 /// The lyrics above the staff, and not shown. Guitar Pro has one choice for them but keeps it
@@ -213,6 +215,9 @@ pub(crate) fn apply_page_setup(sheet: &Stylesheet, setup: &mut PageSetup) {
     if let Some(on) = flag(sheet, CHORD_LIST) {
         setup.chord_list = on;
     }
+    if let Some(on) = flag(sheet, DIAGRAMS) {
+        setup.hide_diagrams = !on;
+    }
     if let Some(StyleValue::Int(numbers @ 0..=2)) = sheet.get(BAR_NUMBERS) {
         setup.bar_numbers = *numbers;
     }
@@ -263,6 +268,9 @@ pub(crate) fn store_page_setup(setup: &PageSetup, sheet: &mut Stylesheet) {
     }
     if setup.chord_list || sheet.get(CHORD_LIST).is_some() {
         sheet.set(CHORD_LIST, StyleValue::Bool(setup.chord_list));
+    }
+    if setup.hide_diagrams || sheet.get(DIAGRAMS).is_some() {
+        sheet.set(DIAGRAMS, StyleValue::Bool(!setup.hide_diagrams));
     }
     if setup.bar_numbers != 0 || sheet.get(BAR_NUMBERS).is_some() {
         sheet.set(BAR_NUMBERS, StyleValue::Int(setup.bar_numbers));
@@ -381,6 +389,7 @@ mod tests {
         setup.header_and_footer &= !HEADER_FOOTER_PAGE_NUMBER;
         setup.tab_rhythm = true;
         setup.chord_list = true;
+        setup.hide_diagrams = true;
         setup.bar_numbers = 1;
         setup.hide_dynamics = true;
         setup.hide_slide_text = true;
@@ -399,6 +408,7 @@ mod tests {
         assert!(back.same_layout(&setup), "{back:?}");
         setup.tab_rhythm = false;
         setup.chord_list = false;
+        setup.hide_diagrams = false;
         setup.bar_numbers = 0;
         setup.hide_dynamics = false;
         setup.hide_slide_text = false;

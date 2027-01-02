@@ -251,6 +251,10 @@ pub struct PageSetup {
     /// GP7 keeps it in its style sheet.
     #[serde(default)]
     pub chord_list: bool,
+    /// GuitarScore addition: chords over the beats are their names, without diagrams (GP7's
+    /// style sheet, where that is the usual).
+    #[serde(default)]
+    pub hide_diagrams: bool,
     /// GuitarScore addition: which bars are numbered, as GP7's style sheet counts: 0 every
     /// bar, 1 the first of each line, 2 none.
     #[serde(default)]
@@ -322,6 +326,7 @@ impl Default for PageSetup {
             page_number: String::from("Page %N%/%P%"),
             tab_rhythm: false,
             chord_list: false,
+            hide_diagrams: false,
             bar_numbers: 0,
             hide_dynamics: false,
             lyric_place: 0,
@@ -345,6 +350,7 @@ impl PageSetup {
             && self.header_and_footer == other.header_and_footer
             && self.tab_rhythm == other.tab_rhythm
             && self.chord_list == other.chord_list
+            && self.hide_diagrams == other.hide_diagrams
             && self.bar_numbers == other.bar_numbers
             && self.hide_dynamics == other.hide_dynamics
             && self.lyric_place == other.lyric_place

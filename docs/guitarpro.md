@@ -288,7 +288,9 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     `gpif_import/lyrics_tests.rs`. The writer also
     writes each track's chord diagrams as a `DiagramCollection` property and each beat's
     diagram id as `<Chord>`, which the importer already read; diagrams used to be dropped
-    on save. Tests cover both through a GP7 round trip.
+    on save. Tests cover both through a GP7 round trip. A diagram's frets are counted from its
+    base fret in the file and from the nut in the model (2027-01-02; `diagram_frets`), and
+    `ShowDiagram` and `ShowName` are kept.
 43. Guitar Pro's RSE sound survives saving (`src/io/gpif/mod.rs`, `src/io/gpx/mod.rs`,
     `src/model/track.rs`, `src/io/gpif_import/mod.rs`, `src/io/gpif_export/mod.rs`,
     2026-11-07): the reader kept only the MIDI program of a GP7 track's `<Sounds>` and the
@@ -379,8 +381,9 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     (Guitar Pro's `Sound` automations) are kept on their bar (`Measure::sound_changes`) and
     written as `<Track><Automations>` again, bar 0's too, so editing bars carries them
     along; Guitar Pro's per-track playback settings (`PalmMute`, `AutoAccentuation`,
-    `AutoBrush`, `PlayingStyle`, `UseOneChannelPerString`, `IconId`, `ForcedSound`) are
-    kept element by element (`Track::gpif_playback`); the song's page header and footer
+    `PlayingStyle`, `UseOneChannelPerString`, `IconId`, `ForcedSound`) are
+    kept element by element (`Track::gpif_playback`), `AutoBrush` and `LetRingThroughout`
+    in the track's settings as GP5 has them, a key's `TransposeAs` on the bar's header; the song's page header and footer
     templates and its words-and-music credit are kept (`Song::page_header`,
     `page_footer`, `first_page_header`, `first_page_footer`, `words_and_music`); the whole
     master effect chain including its bypass, bypassed automations and automation points

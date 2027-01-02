@@ -17,7 +17,7 @@ use gscore_model::{
 };
 use gscore_play::{MAX_MEDIA_MICROS, Sequence, SyncPoint, TempoMap, resolve_point};
 
-use super::media::{MAX_LEAD_MICROS, MediaPoint, MediaSource, MediaState};
+use super::media::{Level, MAX_LEAD_MICROS, MediaPoint, MediaSource, MediaState};
 
 /// GP8's frame rate for sync points.
 const GP8_FRAMES_PER_SECOND: i128 = 44_100;
@@ -42,6 +42,11 @@ pub(crate) fn imported(song: &Song) -> Option<MediaState> {
     Some(MediaState {
         source: Some(MediaSource::Embedded { name }),
         enabled: audio.enabled,
+        recording: Level {
+            muted: audio.muted,
+            soloed: audio.soloed,
+            ..Level::default()
+        },
         points,
         ..MediaState::default()
     })

@@ -55,6 +55,26 @@ fn a_backing_track_opens_linked_with_its_sync_points() {
     assert!(imported(&testing::song(&[GUITAR_6], 4).unwrap()).is_none());
 }
 
+/// Guitar Pro's mixer says whether the audio is heard alone, or not at all.
+#[test]
+fn a_backing_track_opens_soloed_or_muted_as_the_file_says() {
+    let song = testing::song(&[GUITAR_6], 2).unwrap();
+    for (state, level) in [
+        ("Default", (false, false)),
+        ("Solo", (false, true)),
+        ("Mute", (true, false)),
+    ] {
+        let mut gp = gscore_model::interop::as_gp(&backed(&song, 0, &[])).clone();
+        gp.gpif_backing_track = Some(format!(
+            "<BackingTrack><PlaybackState>{state}</PlaybackState></BackingTrack>"
+        ));
+        let media = imported(&gscore_model::interop::from_gp(gp).unwrap()).unwrap();
+        let recording = media.recording;
+        assert_eq!((recording.muted, recording.soloed), level, "{state}");
+        assert_eq!(media.heard().song, state != "Solo", "{state}");
+    }
+}
+
 #[test]
 fn the_padding_is_taken_off_and_broken_points_are_left_out() {
     let song = testing::song(&[GUITAR_6], 4).unwrap();

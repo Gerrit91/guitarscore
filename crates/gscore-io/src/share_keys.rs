@@ -539,4 +539,7 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "Measure.midi_points#",
     "MidiPoint.position",
     "MidiPoint.messages#",
+    "ChordDiagram.hide_grid",
+    "ChordDiagram.hide_name",
+    "PageSetup.hide_diagrams",
 ];

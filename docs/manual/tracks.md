@@ -47,6 +47,8 @@ or a trumpet has none; its tablature can be switched on once the track exists.
 Beside the staves are **Single staff** and **Grand staff**. On a grand staff the notes below middle C
 are on the lower staff. Tablature and slash notation can be shown with it.
 
+**Let ring throughout** lets every note of the track ring on, without marks in the score.
+
 ## Tuning and capo
 
 Click **Tuning…** in the track panel. The save button there keeps a tuning of your own for every

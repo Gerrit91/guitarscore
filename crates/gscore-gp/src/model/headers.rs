@@ -63,6 +63,11 @@ pub struct MeasureHeader {
     pub directions: Vec<DirectionSign>,
     /// Tonality of the measure
     pub key_signature: KeySignature,
+    /// GuitarScore addition: GP7's `TransposeAs`, whether a transposed key is written with
+    /// sharps, and the key it was read with (another key has none). Kept for a save; not in
+    /// share links.
+    #[serde(skip_serializing, default)]
+    pub key_as_sharps: Option<(i8, bool)>,
     pub double_bar: bool,
     /// Fermatas from GPIF (GP6/GP7)
     /// Fermatas on this bar, as `(type, offset, length)`; each as written (the type
@@ -114,6 +119,7 @@ impl Default for MeasureHeader {
             repeat_close: -1,
             triplet_feel: TripletFeel::None,
             directions: Vec::new(),
+            key_as_sharps: None,
             key_signature: KeySignature::default(),
             double_bar: false,
             marker: None,

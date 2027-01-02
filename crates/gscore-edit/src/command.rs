@@ -449,6 +449,13 @@ pub enum Command {
         /// The send.
         chorus: u8,
     },
+    /// Let every note of a track ring on (Guitar Pro's "Let ring throughout").
+    SetTrackLetRing {
+        /// The track.
+        track: TrackIndex,
+        /// Whether its notes ring on.
+        on: bool,
+    },
     /// Mute or unmute the track.
     SetTrackMute {
         /// The track.
@@ -1384,6 +1391,9 @@ impl Command {
             }
             Command::SetMasterVolume { volume } => format!("{id} volume={volume}"),
             Command::SetMasterPan { pan } => format!("{id} pan={pan}"),
+            Command::SetTrackLetRing { track, on } => {
+                format!("{id} track={} on={on}", one(track.get()))
+            }
             Command::SetTrackMute { track, mute } => {
                 format!("{id} track={} mute={mute}", one(track.get()))
             }
@@ -1463,7 +1473,7 @@ impl Command {
             }
             Command::SetPageSetup { setup } => format!(
                 "{id} width={} height={} top={} right={} bottom={} left={} scale={} \
-                 page_numbers={} copyright={} header={} tab_rhythm={} chord_list={} \
+                 page_numbers={} copyright={} header={} tab_rhythm={} chord_list={} diagrams={} \
                  bar_numbers={} lyrics={} dynamics={} slide_text={} concert_tone={} \
                  standard_reading={} tab_voices={} first_indent={} line_space={}",
                 setup.width_mm,
@@ -1478,6 +1488,7 @@ impl Command {
                 setup.running_header,
                 setup.tab_rhythm,
                 setup.chord_list,
+                setup.diagrams,
                 setup.bar_numbers.id(),
                 setup.lyrics.id(),
                 setup.dynamics,
@@ -1678,6 +1689,12 @@ impl Command {
                     }
                     if diagram.show_fingers != any {
                         line.push_str(&format!(" show_fingers={}", diagram.show_fingers));
+                    }
+                    if diagram.hide_grid {
+                        line.push_str(" show_diagram=false");
+                    }
+                    if diagram.hide_name {
+                        line.push_str(" show_name=false");
                     }
                     line
                 }
@@ -2016,6 +2033,7 @@ impl Command {
             Command::SetGrandStaff { .. } => &crate::info::SET_GRAND_STAFF,
             Command::SetMasterVolume { .. } => &SET_MASTER_VOLUME,
             Command::SetMasterPan { .. } => &SET_MASTER_PAN,
+            Command::SetTrackLetRing { .. } => &crate::info::SET_TRACK_LET_RING,
             Command::SetTrackMute { .. } => &SET_TRACK_MUTE,
             Command::SetTrackSolo { .. } => &SET_TRACK_SOLO,
             Command::SetTrackProgram { .. } => &SET_TRACK_PROGRAM,
@@ -2246,6 +2264,7 @@ impl Command {
             | Command::SetTrackPan { .. }
             | Command::SetTrackReverb { .. }
             | Command::SetTrackChorus { .. }
+            | Command::SetTrackLetRing { .. }
             | Command::SetTrackMute { .. }
             | Command::SetTrackSolo { .. }
             | Command::SetTrackProgram { .. }
@@ -2368,7 +2387,8 @@ impl Command {
     /// must rebuild the sequence for these, and can do it without stopping.
     pub fn rebuilds_playback(&self) -> bool {
         match self {
-            Command::SetTrackMute { .. }
+            Command::SetTrackLetRing { .. }
+            | Command::SetTrackMute { .. }
             | Command::SetTrackSolo { .. }
             | Command::SetTrackDrums { .. }
             | Command::SetTrackInstrument { .. }
@@ -2739,12 +2759,16 @@ impl Command {
             | Command::SetTrackStaves { track, .. }
             | Command::SetGrandStaff { track, .. }
             | Command::SetTrackTuning { track, .. }
+            | Command::SetTrackLetRing { track, on: false }
             | Command::SetTrackMute { track, .. }
             | Command::SetTrackSolo { track, .. }
             | Command::SetTrackDrums { track, .. } => track.get() < song.track_count(),
             Command::SetMasterVolume { volume: value } | Command::SetMasterPan { pan: value } => {
                 *value <= 127
             }
+            Command::SetTrackLetRing { track, on: true } => song
+                .track(*track)
+                .is_some_and(|track| !track.is_percussion()),
             Command::SetTrackProgram { track, program } => {
                 *program <= 127 && track.get() < song.track_count()
             }
@@ -3411,6 +3435,7 @@ impl Command {
             } => song.set_track_tuning(*track, strings, *capo),
             Command::SetMasterVolume { volume } => song.set_master_volume(*volume),
             Command::SetMasterPan { pan } => song.set_master_pan(*pan),
+            Command::SetTrackLetRing { track, on } => song.set_track_let_ring(*track, *on),
             Command::SetTrackMute { track, mute } => song.set_track_mute(*track, *mute),
             Command::SetTrackSolo { track, solo } => song.set_track_solo(*track, *solo),
             Command::SetTrackProgram { track, program } => song.set_track_program(*track, *program),

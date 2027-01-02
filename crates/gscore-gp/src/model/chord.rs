@@ -48,9 +48,10 @@ pub struct ChordDiagram {
     pub string_count: u8,
     /// Number of frets the diagram shows.
     pub fret_count: u8,
-    /// The fret at the top of the diagram (0 means the nut).
+    /// The first fret the diagram shows (0 and 1: it starts at the nut).
     pub base_fret: u8,
-    /// A fret per string: `(string, fret)`; string 0 is the lowest string in the file.
+    /// A fret per string, counted from the nut: `(string, fret)`; string 0 is the lowest
+    /// string in the file.
     pub frets: Vec<(u8, i8)>,
     /// GuitarScore addition: the finger on a string: `(string, finger)`, only those there are.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -58,6 +59,12 @@ pub struct ChordDiagram {
     /// GuitarScore addition: the fingers are written under the diagram.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub show_fingers: bool,
+    /// GuitarScore addition: the score shows the name alone, without the grid.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_grid: bool,
+    /// GuitarScore addition: the score shows the grid alone, without the name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_name: bool,
 }
 
 pub const SHARP_NOTES: [&str; 12] = [

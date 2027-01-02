@@ -13913,3 +13913,27 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
   sound at the start of a later bar, as a bar read from a GP7 file does not say which it is.
   And a note's slides were kept in the order they were added, a saved song's in the file's
   order, so the two were not the same.
+
+## 2027-01-02 — Let ring throughout
+
+Found in 87 files saved by Guitar Pro 8.
+
+- A track can let every note ring without a mark (`LetRingThroughout`, GP5's track flag, which
+  was read and never used): played, saved, in Track properties, `set_track_let_ring`. Palm muted,
+  staccato and dead notes stay short. `AutoBrush` goes from GP5 to GP7 and back too.
+- A key's `TransposeAs` (sharps or flats once transposed) is kept in a save while the key stays.
+- A song opened with its recording and sync points played without it until a mute was toggled: what
+  is heard was worked out while the recording was still being read, and again only when the song
+  changed. It is now once the recording is there (`recording_decoded`).
+- Guitar Pro 8's solo and mute of the audio track are read when such a file is opened.
+- The track panel's tuning button shows the notes of a tuning without a common name, lowest string
+  first; it said "none".
+- Chord diagrams up the neck were empty: Guitar Pro counts a diagram's frets from its base fret (395
+  of 396 notes under such diagrams agree), we read and wrote them from the nut. Files written by
+  GuitarScore before are told by their missing `barsStates`. `ShowDiagram` and `ShowName` are read,
+  written and can be switched in the chord window; a chord without its diagram is its name.
+- The style sheet's `System/drawChordInScore` is read and written: off, as in most songs Guitar Pro
+  writes, the chords over the beats are their names alone. In the page layout, `set_page_setup
+  diagrams=` and the command palette.
+- Diagrams over beats close together take the room they need, the first fret's number included.
+- The crosses and circles over a diagram stand clear of its nut, and the first fret's number close to its own grid.

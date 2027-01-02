@@ -785,6 +785,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 running_header: true,
                 tab_rhythm: true,
                 chord_list: true,
+                diagrams: false,
                 bar_numbers: gscore_model::BarNumbers::EachLine,
                 lyrics: gscore_model::LyricPlace::Hidden,
                 dynamics: false,
@@ -805,6 +806,10 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             track,
             semitones: -9,
             octave: 1,
+        },
+        Command::SetTrackLetRing {
+            track: TrackIndex::new(1),
+            on: true,
         },
         Command::SetGrandStaff {
             track: TrackIndex::new(1),
@@ -948,6 +953,8 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 frets: vec![(0, -1), (1, 3), (2, 2), (3, 0), (4, 1), (5, 0)],
                 fingers: vec![(1, Finger::Ring), (2, Finger::Middle), (4, Finger::Index)],
                 show_fingers: true,
+                hide_grid: false,
+                hide_name: false,
             }),
         },
         // A seven-string diagram showing six frets, and one with frets on some strings only
@@ -962,6 +969,8 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 frets: vec![(0, 2), (1, 4), (2, 4), (3, -1), (4, -1), (5, -1), (6, -1)],
                 fingers: vec![(0, Finger::Thumb), (2, Finger::Little)],
                 show_fingers: false,
+                hide_grid: true,
+                hide_name: false,
             }),
         },
         Command::SetChordDiagram {
@@ -974,6 +983,8 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 frets: vec![(0, 0), (1, 2), (5, 0)],
                 fingers: Vec::new(),
                 show_fingers: false,
+                hide_grid: false,
+                hide_name: true,
             }),
         },
         Command::SetDeadNote {

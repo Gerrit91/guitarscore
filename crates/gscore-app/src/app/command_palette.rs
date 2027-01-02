@@ -1587,6 +1587,7 @@ fn is_only_heard(command: &Command) -> bool {
         | Command::SetTrackPan { .. }
         | Command::SetTrackReverb { .. }
         | Command::SetTrackChorus { .. }
+        | Command::SetTrackLetRing { .. }
         | Command::SetTrackMute { .. }
         | Command::SetTrackSolo { .. }
         | Command::SetTrackProgram { .. }

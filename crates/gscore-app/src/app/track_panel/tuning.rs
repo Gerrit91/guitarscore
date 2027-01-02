@@ -606,16 +606,25 @@ impl TuningDialog {
     }
 }
 
-/// The panel's button: the current tuning's name, opening the dialog.
+/// The panel's button: the current tuning's name, or its notes where it has none, opening
+/// the dialog.
 pub(super) fn button(ui: &mut egui::Ui, snapshot: &TrackPanel, open: &mut bool) {
     let enabled = snapshot.kind == gscore_model::InstrumentKind::Strings && !snapshot.percussion;
-    let name = snapshot
-        .tuning_name
-        .clone()
-        .unwrap_or_else(|| "none".to_owned());
+    let notes = snapshot
+        .tuning
+        .iter()
+        .rev()
+        .map(|own| own.pitch.note_name());
+    let name = match &snapshot.tuning_name {
+        Some(name) => name.clone(),
+        None if snapshot.tuning.is_empty() => "none".to_owned(),
+        None => notes.collect::<Vec<_>>().join(" "),
+    };
     let response = ui.add_enabled(
         enabled,
-        egui::Button::new(format!("Tuning: {name}…")).min_size(vec2(ui.available_width(), 24.0)),
+        egui::Button::new(format!("Tuning: {name}…"))
+            .truncate()
+            .min_size(vec2(ui.available_width(), 24.0)),
     );
     if !enabled {
         response

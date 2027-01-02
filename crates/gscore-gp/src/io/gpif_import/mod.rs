@@ -62,6 +62,31 @@ fn diagram_finger(name: &str) -> Option<Fingering> {
     own.map(|(_, finger)| finger.clone())
 }
 
+/// The first fret a diagram shows, and its frets counted from the nut.
+///
+/// GuitarScore fix: Guitar Pro counts them from the diagram's base fret (0 is an open string
+/// all the same), which left the grid of every shape up the neck empty. Files GuitarScore
+/// wrote before count them from the nut; they lack `barsStates`, and no fret is below the
+/// base.
+fn diagram_frets(diagram: &Diagram) -> (u8, Vec<(u8, i8)>) {
+    let base = diagram.base_fret.clamp(0, 99);
+    let mut held = diagram.frets.iter().filter(|fret| fret.fret > 0);
+    let from_nut = diagram.bars_states.is_none() && held.all(|fret| fret.fret >= base);
+    let (first, added) = match base {
+        0 => (0, 0),
+        base if from_nut => (base, 0),
+        base => (base.saturating_add(1), base),
+    };
+    let frets = diagram.frets.iter().filter_map(|own| {
+        let fret = match own.fret {
+            fret if fret > 0 => fret.saturating_add(added),
+            fret => fret,
+        };
+        Some((u8::try_from(own.string).ok()?, i8::try_from(fret).ok()?))
+    });
+    (u8::try_from(first).unwrap_or(0), frets.collect())
+}
+
 /// The chord diagrams of a GP7 track's staves, by their id.
 fn extract_diagrams(track: &Track) -> HashMap<i32, ChordDiagram> {
     let mut diagrams = HashMap::new();
@@ -88,16 +113,7 @@ fn extract_diagrams(track: &Track) -> HashMap<i32, ChordDiagram> {
                 let Some(diagram) = &item.diagram else {
                     continue;
                 };
-                let frets = diagram
-                    .frets
-                    .iter()
-                    .filter_map(|fret| {
-                        Some((
-                            u8::try_from(fret.string).ok()?,
-                            i8::try_from(fret.fret).ok()?,
-                        ))
-                    })
-                    .collect();
+                let (base_fret, frets) = diagram_frets(diagram);
                 let positions = diagram.fingering.iter().flat_map(|own| &own.positions);
                 let mut fingers: Vec<_> = positions
                     .filter_map(|own| {
@@ -107,20 +123,23 @@ fn extract_diagrams(track: &Track) -> HashMap<i32, ChordDiagram> {
                     .collect();
                 // Guitar Pro lists them by finger; by string, as they are written back.
                 fingers.sort_by_key(|(string, _)| *string);
-                let hidden = diagram
-                    .shown
-                    .iter()
-                    .any(|own| own.name == "ShowFingering" && own.value == "false");
+                let hidden = |name: &str| {
+                    let mut shown = diagram.shown.iter();
+                    shown.any(|own| own.name == name && own.value == "false")
+                };
                 diagrams.insert(
                     item.id,
                     ChordDiagram {
                         name: item.name.clone(),
                         string_count: u8::try_from(diagram.string_count).unwrap_or(0),
                         fret_count: u8::try_from(diagram.fret_count).unwrap_or(0),
-                        base_fret: u8::try_from(diagram.base_fret).unwrap_or(0),
+                        base_fret,
                         frets,
-                        show_fingers: !hidden && !fingers.is_empty(),
+                        show_fingers: !hidden("ShowFingering") && !fingers.is_empty(),
                         fingers,
+                        // A chord typed by its name alone has a diagram without any string.
+                        hide_grid: hidden("ShowDiagram") || diagram.frets.is_empty(),
+                        hide_name: hidden("ShowName"),
                     },
                 );
             }
@@ -393,6 +412,11 @@ impl SongGpifOps for Song {
             if let Some(key) = &mb.key {
                 mh.key_signature.key = low_i8(key.accidental_count);
                 mh.key_signature.is_minor = key.mode == "Minor";
+                mh.key_as_sharps = match key.transpose_as.as_deref() {
+                    Some("Sharps") => Some((mh.key_signature.key, true)),
+                    Some("Flats") => Some((mh.key_signature.key, false)),
+                    _ => None,
+                };
             }
 
             // Tempo at this bar (a change later in the bar goes on its beat, see `tempo`;
@@ -576,6 +600,17 @@ impl SongGpifOps for Song {
                 track.gpif_sounds = raw.sounds.clone();
                 track.gpif_audio_engine = raw.audio_engine.clone();
                 track.gpif_playback = raw.playback.clone();
+                // Both are settings of the track (GP5 has them too); the writer puts them back.
+                let mut take = |name: &str| {
+                    let before = track.gpif_playback.len();
+                    track
+                        .gpif_playback
+                        .retain(|element| !element.trim_start().starts_with(name));
+                    track.gpif_playback.len() < before
+                };
+                let (let_ring, brush) = (take("<LetRingThroughout"), take("<AutoBrush"));
+                track.settings.auto_let_ring = let_ring;
+                track.settings.auto_brush = brush;
                 track.gpif_instrument_set = raw.instrument_set.clone();
                 track.gpif_channel_strip = raw.channel_strip.clone();
             }

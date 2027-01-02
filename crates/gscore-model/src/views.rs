@@ -382,6 +382,12 @@ impl<'a> TrackView<'a> {
         )
     }
 
+    /// Whether every note rings on without a mark of its own (Guitar Pro's "Let ring
+    /// throughout"); never for a drum kit.
+    pub fn lets_ring(&self) -> bool {
+        self.inner.settings.auto_let_ring && !self.inner.percussion_track
+    }
+
     /// Whether the track is shown when all tracks are shown together (Guitar Pro's eye in
     /// its track list; see [`crate::Song::set_track_visible`]).
     pub fn is_visible(&self) -> bool {

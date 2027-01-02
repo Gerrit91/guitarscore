@@ -85,7 +85,7 @@ const FREE_TIME_PAD: f32 = 0.55;
 /// How much of the staff height a time signature covers.
 const TIME_SIG_HEIGHT_RATIO: f32 = 0.7;
 /// Smallest space between the start of a measure and its first beat.
-const MIN_LEAD: f32 = 1.5;
+pub(crate) const MIN_LEAD: f32 = 1.5;
 /// The lowest notehead (a staff position: 9 is the space over the top line) that reaches
 /// the measure number at the bar's start, and the gap a first note keeps from the number.
 const NUMBER_CLASH_POSITION: i32 = 9;
@@ -605,7 +605,9 @@ impl MeasureLayout {
             });
             data.octave = under_octave.map(|(_, sign)| sign);
             data.chord = beats.iter().find_map(|&(voice, beat)| {
-                Some((VoiceIndex::new(voice), beat.index(), beat.chord_diagram()?))
+                let mut diagram = beat.chord_diagram()?;
+                diagram.hide_grid |= !ctx.options.diagrams;
+                Some((VoiceIndex::new(voice), beat.index(), diagram))
             });
             if let Some(notation) = &ctx.notation {
                 data.notation = notation::column_items(beats, &held, notation, key)?;
@@ -845,7 +847,7 @@ impl MeasureLayout {
                 )
             })
             .unzip();
-        let lead = extents
+        let mut lead = extents
             .first()
             .map_or(MIN_LEAD, |(_, left, _)| (left + edge_padding).max(MIN_LEAD));
         // A high first note (from the space over the staff up) would stand on the measure
@@ -871,21 +873,25 @@ impl MeasureLayout {
             }
             _ => None,
         };
-        let rooms = gaps::rooms(&gaps, min_gap);
+        let mut rooms = gaps::rooms(&gaps, min_gap);
+        // The last column ends at the barline and needs the wider edge padding.
+        rooms.extend(extents.last().map(|(_, _, right)| right + edge_padding));
+        for room in &mut rooms {
+            *room = room.max(0.0);
+        }
+        let chords = columns
+            .iter()
+            .map(|(data, _, _)| data.chord.as_ref().map(|(.., diagram)| diagram));
+        crate::marks::chord::make_room(chords, &mut rooms, &mut lead);
         let readable = gaps::rooms(&gaps, gaps::READABLE_GAP);
         let columns: Vec<Column> = columns
             .into_iter()
             .enumerate()
             .map(|(i, (data, space, dynamic))| {
-                // The last column ends at the barline and needs the wider edge padding.
-                let room = match rooms.get(i) {
-                    Some(&room) => room,
-                    None => extents.get(i).map_or(0.0, |(_, _, right)| *right) + edge_padding,
-                };
+                let room = rooms.get(i).copied().unwrap_or(0.0);
                 // Guitar Pro's design mode: a bar's width scale stretches or squeezes its
                 // columns (never below the room its notes need), keeping its lead and
                 // signatures as they are.
-                let room = room.max(0.0);
                 let wanted = space.max(room * Spacing::beyond_need(note_spacing));
                 let natural = (wanted * scale).max(room);
                 let (left, right) = extents.get(i).map_or((0.0, 0.0), |own| (own.1, own.2));
@@ -1064,7 +1070,14 @@ impl MeasureLayout {
     /// Whether a chord diagram has its fingers under it.
     pub(crate) fn has_chord_fingers(&self) -> bool {
         self.chord_diagrams()
+            .filter(|(_, (.., diagram))| !diagram.hide_grid)
             .any(|(_, (.., diagram))| diagram.show_fingers && !diagram.fingers.is_empty())
+    }
+
+    /// Whether a chord diagram shows its grid, not its name alone.
+    pub(crate) fn has_chord_grid(&self) -> bool {
+        self.chord_diagrams()
+            .any(|(_, (.., diagram))| !diagram.hide_grid)
     }
 
     /// Whether any column carries beat text.

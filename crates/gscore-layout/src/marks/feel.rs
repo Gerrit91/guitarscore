@@ -17,6 +17,8 @@ const EQUALS_SIZE: f32 = 1.7;
 const GAP: f32 = 0.5;
 /// The tuplet bracket: how far above the baseline, its hooks, and the number's scale.
 const BRACKET_RISE: f32 = 2.9;
+/// How far the mark reaches above its baseline, with the 3 in the bracket.
+pub(super) const REACH: f32 = BRACKET_RISE + 0.4;
 const BRACKET_HOOK: f32 = 0.35;
 const BRACKET_THICKNESS: f32 = 0.1;
 const TUPLET_SCALE: f32 = 0.55;

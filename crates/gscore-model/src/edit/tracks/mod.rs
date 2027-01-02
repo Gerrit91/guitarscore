@@ -172,6 +172,21 @@ impl Song {
     pub fn set_track_solo(&mut self, at: TrackIndex, solo: bool) -> Result<Change, ModelError> {
         set_flag(self, at, MixFlag::Solo, solo)
     }
+
+    /// Lets every note of the track ring on without a mark of its own, as Guitar Pro's "Let
+    /// ring throughout". Not for a drum kit.
+    pub fn set_track_let_ring(&mut self, at: TrackIndex, on: bool) -> Result<Change, ModelError> {
+        self.edit_track_settings(|inner| {
+            let track = track_mut(inner, at)?;
+            if on && track.percussion_track {
+                return Err(ModelError::Invalid(format!("{at} is a drum kit")));
+            }
+            let previous = std::mem::replace(&mut track.settings.auto_let_ring, on);
+            Ok(Change {
+                kind: ChangeKind::TrackLetRing { at, previous },
+            })
+        })
+    }
 }
 
 pub(super) fn insert(song: &mut Song, at: TrackIndex) -> Result<Change, ModelError> {

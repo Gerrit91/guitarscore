@@ -427,14 +427,19 @@ pub struct ChordDiagram {
     pub string_count: u8,
     /// Number of frets the diagram shows.
     pub fret_count: u8,
-    /// The fret at the top of the diagram (0 means the nut).
+    /// The first fret the diagram shows (0 and 1: it starts at the nut).
     pub base_fret: u8,
-    /// A fret per string: `(string, fret)`; string 0 is the lowest string.
+    /// A fret per string, counted from the nut: `(string, fret)`; string 0 is the lowest
+    /// string.
     pub frets: Vec<(u8, i8)>,
     /// The finger on a string: `(string, finger)`, for those that have one.
     pub fingers: Vec<(u8, Finger)>,
     /// The fingers are written under the diagram.
     pub show_fingers: bool,
+    /// The score shows the name alone, without the grid.
+    pub hide_grid: bool,
+    /// The score shows the grid alone, without the name.
+    pub hide_name: bool,
 }
 
 impl ChordDiagram {
@@ -452,6 +457,8 @@ impl ChordDiagram {
                 .filter_map(|(string, finger)| Some((*string, finger_from_gp(finger)?)))
                 .collect(),
             show_fingers: diagram.show_fingers,
+            hide_grid: diagram.hide_grid,
+            hide_name: diagram.hide_name,
         }
     }
 
@@ -469,6 +476,8 @@ impl ChordDiagram {
                 .map(|(string, finger)| (*string, finger_to_gp(Some(*finger))))
                 .collect(),
             show_fingers: self.show_fingers,
+            hide_grid: self.hide_grid,
+            hide_name: self.hide_name,
         }
     }
 
@@ -579,6 +588,8 @@ impl ChordDiagram {
             frets: (0..6).map(|string| (string, -1)).collect(),
             fingers: Vec::new(),
             show_fingers: false,
+            hide_grid: false,
+            hide_name: false,
         }
     }
 }
