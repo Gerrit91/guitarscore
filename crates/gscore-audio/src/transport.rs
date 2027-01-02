@@ -74,6 +74,10 @@ pub(crate) enum Command {
     MasterChain(Option<Box<gscore_guitar::Chain>>, Box<ChainKnobs>),
     /// New knob values for the master's chain.
     MasterChainSettings(ChainKnobs),
+    /// Gives the recording its prepared effects (`None`: none) with their knob values.
+    RecordingChain(Option<Box<gscore_guitar::Chain>>, Box<ChainKnobs>),
+    /// New knob values for the recording's effects.
+    RecordingChainSettings(ChainKnobs),
     /// Gives a bus of the mixer its prepared chain (`None`: none).
     Bus(crate::Bus, Option<Box<gscore_guitar::Chain>>),
     /// New knob values, level and mute for a bus.
@@ -445,6 +449,8 @@ impl Transport {
             | Command::PartSolo(..)
             | Command::MasterChain(..)
             | Command::MasterChainSettings(..)
+            | Command::RecordingChain(..)
+            | Command::RecordingChainSettings(..)
             | Command::Bus(..)
             | Command::BusSettings(..)
             | Command::CompSend(..)

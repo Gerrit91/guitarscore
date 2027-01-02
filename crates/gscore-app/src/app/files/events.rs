@@ -147,14 +147,16 @@ impl GuitarScoreApp {
                 Event::DecodedRecording { path, result, .. } => {
                     self.recording_decoded(path, result, ctx)
                 }
+                Event::SizedRecording { path, result } => self.recording_sized(path, result),
                 Event::AutoSynced { result, .. } => self.auto_synced(result, ctx),
                 Event::PickedBusImpulse(Some(path)) => self.use_bus_impulse(path),
                 Event::PickedBusImpulse(None) => {}
-                Event::PickedMasterImpulse {
+                Event::PickedMixImpulse {
+                    of,
                     place,
                     path: Some(path),
-                } => self.use_master_impulse(place, path),
-                Event::PickedMasterImpulse { path: None, .. } => {}
+                } => self.use_mix_impulse(of, place, path),
+                Event::PickedMixImpulse { path: None, .. } => {}
                 // Cancelled: whatever was waiting for the save does not happen.
                 Event::PickedSave(None) => self.abandon_save(),
                 Event::PickedExport { format, picked } => {

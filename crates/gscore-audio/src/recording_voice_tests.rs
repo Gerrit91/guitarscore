@@ -8,6 +8,7 @@
 )]
 
 use super::*;
+use gscore_guitar::{BlockKind, BlockSettings, ChainSpec};
 
 const RATE: u32 = 48_000;
 
@@ -246,4 +247,89 @@ fn back_at_zero_the_recording_comes_out_as_it_is() {
     back.set_pitch(0.0);
     let plain = play(&mut never, 500_000, 1.0, 0.5);
     assert_eq!(play(&mut back, 500_000, 1.0, 0.5), plain);
+}
+
+/// Effects with `kind` in the first place, its knobs set by `set`.
+fn effects(kind: BlockKind, set: impl Fn(&mut BlockSettings)) -> (Option<Box<Chain>>, ChainKnobs) {
+    let mut spec = ChainSpec::default();
+    spec.blocks[0] = Some(kind);
+    let mut knobs = ChainKnobs::default();
+    set(&mut knobs.settings[0]);
+    (crate::prepare_chain(&spec, &knobs, RATE), knobs)
+}
+
+fn loudest(signal: &[f32]) -> f32 {
+    signal.iter().fold(0.0, |peak, x| x.abs().max(peak))
+}
+
+#[test]
+fn the_effects_shape_the_recording_before_its_level() {
+    let mut voice = RecordingVoice::new(RATE);
+    drop(voice.set_clip(Some(sine(440.0, 2.0, RATE))));
+    let dry = loudest(&play(&mut voice, 0, 1.0, 0.5));
+    // A low shelf or bell of the EQ far from 440 Hz would say little: its level does.
+    let (chain, mut knobs) = effects(BlockKind::Eq, |_| {});
+    knobs.output_db = -6.0;
+    drop(voice.set_chain(chain, knobs));
+    let _ = play(&mut voice, 500_000, 1.0, 0.25);
+    let quieter = loudest(&play(&mut voice, 750_000, 1.0, 0.25));
+    assert!((quieter / dry - 0.5).abs() < 0.02, "{quieter} of {dry}");
+    knobs.output_db = 0.0;
+    voice.set_chain_settings(knobs);
+    let _ = play(&mut voice, 1_000_000, 1.0, 0.25);
+    let again = loudest(&play(&mut voice, 1_250_000, 1.0, 0.25));
+    assert!((again / dry - 1.0).abs() < 0.02, "{again} of {dry}");
+    // Muted, nothing of it is left.
+    voice.set_gain(0.0);
+    let _ = play(&mut voice, 1_500_000, 1.0, 0.1);
+    assert_eq!(loudest(&play(&mut voice, 1_600_000, 1.0, 0.1)), 0.0);
+}
+
+#[test]
+fn effects_that_are_late_leave_the_recording_in_time() {
+    // Silence, then a tone from one second on.
+    let mut samples = vec![0_i16; 48_000];
+    samples.extend(sine(440.0, 1.0, RATE).samples().iter());
+    let clip = Arc::new(Clip::new(RATE, 1, samples.into()).unwrap());
+    for speed in [1.0_f32, 0.5] {
+        // Where the tone starts, in seconds: dry, then through the effects.
+        let starts = [false, true].map(|late| {
+            let mut voice = RecordingVoice::new(RATE);
+            drop(voice.set_clip(Some(Arc::clone(&clip))));
+            if late {
+                let (chain, knobs) = effects(BlockKind::Pitch, |settings| {
+                    settings.pitch.semitones = -12.0;
+                    settings.pitch.live = false;
+                });
+                assert!(chain.as_ref().unwrap().latency() > 500);
+                drop(voice.set_chain(chain, knobs));
+            }
+            let out = play(&mut voice, 800_000, speed, 0.8);
+            out.iter().position(|x| x.abs() > 0.1).unwrap() as f64 / f64::from(RATE)
+        });
+        let [dry, late] = starts;
+        assert!((late - dry).abs() < 0.01, "{starts:?} at speed {speed}");
+    }
+}
+
+#[test]
+fn an_echo_goes_on_when_the_piece_stops() {
+    let mut voice = RecordingVoice::new(RATE);
+    drop(voice.set_clip(Some(sine(440.0, 2.0, RATE))));
+    let rest = |voice: &mut RecordingVoice| {
+        let (mut left, mut right) = (vec![0.0; 24_000], vec![0.0; 24_000]);
+        for (l, r) in left.chunks_mut(64).zip(right.chunks_mut(64)) {
+            voice.render(None, 1.0, l, r);
+        }
+        loudest(&left[2_400..])
+    };
+    let _ = play(&mut voice, 0, 1.0, 0.5);
+    assert_eq!(rest(&mut voice), 0.0, "dry, it stops");
+    let (chain, knobs) = effects(BlockKind::Delay, |_| {});
+    drop(voice.set_chain(chain, knobs));
+    let _ = play(&mut voice, 0, 1.0, 1.0);
+    assert!(rest(&mut voice) > 0.01);
+    // Another recording does not start with it.
+    drop(voice.set_clip(Some(sine(440.0, 2.0, RATE))));
+    assert_eq!(rest(&mut voice), 0.0);
 }

@@ -524,3 +524,64 @@ fn a_diagram_up_the_neck_has_its_frets() {
         assert_eq!(read.as_ref(), Some(&expected));
     }
 }
+
+#[test]
+fn a_new_backing_track_is_written_where_guitar_pro_8_reads_it() {
+    let mut song = Song::default();
+    song.read_gpif(&read(fidelity_xml()));
+    let track = crate::NewBackingTrack {
+        audio: vec![1, 2, 3],
+        name: "take ]]> 1.mp3".to_owned(),
+        extension: "MP3".to_owned(),
+        enabled: true,
+        muted: false,
+        soloed: true,
+        frame_padding: -22_050,
+    };
+    song.set_backing_track(track.clone());
+    let bytes = song.write_gp().expect("write");
+    let mut again = Song::default();
+    again.read_gp(&bytes).expect("reread");
+    assert_eq!(again.backing_track_audio.as_deref(), Some(&[1, 2, 3][..]));
+    assert_eq!(
+        again.backing_track_audio_path,
+        song.backing_track_audio_path
+    );
+    let path = again
+        .backing_track_audio_path
+        .as_deref()
+        .unwrap_or_default();
+    let name = path.strip_prefix("Content/Assets/").expect("an asset");
+    assert!(name.len() == 40 && name.ends_with(".mp3"), "{name}");
+    assert_eq!(again.backing_track_enabled, Some(true));
+    assert_eq!(again.backing_track_frame_padding, -22_050);
+    // Guitar Pro 8's order: the backing track right after the master track, then the
+    // audio tracks.
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).expect("a zip");
+    let mut gpif = String::new();
+    let _ = std::io::Read::read_to_string(
+        &mut archive.by_name("Content/score.gpif").expect("the score"),
+        &mut gpif,
+    )
+    .expect("text");
+    let at = |name: &str| gpif.find(name).unwrap_or_else(|| panic!("no {name}"));
+    assert_eq!(
+        at("</MasterTrack>") + "</MasterTrack>".len(),
+        at("<BackingTrack>")
+    );
+    assert!(at("</BackingTrack>") < at("<AudioTracks"));
+    assert!(gpif.contains("<PlaybackState>Solo</PlaybackState>"));
+    assert!(gpif.contains("<![CDATA[take  1.mp3]]>"));
+    // An extension that is none cannot lead out of the folder.
+    song.set_backing_track(crate::NewBackingTrack {
+        extension: "../x".to_owned(),
+        ..track
+    });
+    let path = song.backing_track_audio_path.as_deref().unwrap_or_default();
+    assert!(!path.contains(".."), "{path}");
+    song.remove_backing_track();
+    let bytes = song.write_gp().expect("write");
+    let mut again = Song::default();
+    again.read_gp(&bytes).expect("reread");
+    assert!(again.backing_track_audio.is_none() && again.gpif_assets.is_none());
+}

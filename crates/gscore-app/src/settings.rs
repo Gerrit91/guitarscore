@@ -17,8 +17,11 @@ pub use gscore_sound_state::settings::{
 };
 pub(crate) use gscore_sound_state::settings::{engine_from_id, engine_id, kind_from_id, kind_id};
 
-/// How many recent files the app remembers (File › Open Recent and the empty workspace).
-pub const MAX_RECENT_FILES: usize = 20;
+/// How many recent files the app remembers (the empty workspace and the command palette
+/// search them all; File › Open Recent shows the newest [`MENU_RECENT_FILES`]).
+pub const MAX_RECENT_FILES: usize = 200;
+/// How many recent files the File menu lists, besides the pinned ones.
+pub(crate) const MENU_RECENT_FILES: usize = 20;
 /// How many recent files can be pinned at the top of the list.
 pub const MAX_PINNED_RECENT_FILES: usize = 20;
 /// How many commands the command palette offers again.

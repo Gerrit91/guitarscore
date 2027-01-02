@@ -283,6 +283,8 @@ fn remember(sounds: &mut Vec<SoundMessage>, message: SoundMessage) {
             M::DrumRoomSettings(track, _) => (18, *track, 0),
             M::TrackRoomSend(track, _) => (19, *track, 0),
             M::DrumKit(track, _) => (20, *track, 0),
+            M::RecordingChain(..) => (21, 0, 0),
+            M::RecordingChainSettings(_) => (22, 0, 0),
         }
     }
     let new = key(&message);
@@ -293,6 +295,7 @@ fn remember(sounds: &mut Vec<SoundMessage>, message: SoundMessage) {
         10 => Some(11),
         12 => Some(13),
         16 => Some(18),
+        21 => Some(22),
         _ => None,
     };
     sounds.retain(|old| {

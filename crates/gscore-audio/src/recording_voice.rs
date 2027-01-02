@@ -21,6 +21,9 @@
 
 use std::sync::Arc;
 
+use gscore_guitar::{Chain, ChainKnobs, Transport};
+
+use crate::compensation::limited;
 use crate::recording_pitch::RecordingPitch;
 
 /// How far the voice may drift from the piece before it jumps (a seek, not rounding).
@@ -140,6 +143,10 @@ pub(crate) struct RecordingVoice {
     /// The transposition, and the speed its sound now underway was read at.
     pitch: RecordingPitch,
     speed: f64,
+    /// The recording's effects, before its level, and how many frames late they gave their
+    /// sound when the voice was placed (it reads that much ahead).
+    chain: Option<Box<Chain>>,
+    held: usize,
 }
 
 impl RecordingVoice {
@@ -163,7 +170,45 @@ impl RecordingVoice {
             fade_step: (1.0 / (FADE_SECONDS * out_rate)) as f32,
             pitch: RecordingPitch::new(sample_rate),
             speed: 1.0,
+            chain: None,
+            held: 0,
         }
+    }
+
+    /// Gives the recording the effects `chain` (`None`: none) with its knob values; returns
+    /// the chain it replaces, to be freed off the audio thread.
+    pub(crate) fn set_chain(
+        &mut self,
+        mut chain: Option<Box<Chain>>,
+        knobs: ChainKnobs,
+    ) -> Option<Box<Chain>> {
+        if let Some(chain) = &mut chain {
+            chain.set_settings(&knobs.settings);
+            chain.set_output_db(knobs.output_db);
+        }
+        std::mem::replace(&mut self.chain, chain)
+    }
+
+    /// New knob values for the recording's effects, heard at once.
+    pub(crate) fn set_chain_settings(&mut self, knobs: ChainKnobs) {
+        if let Some(chain) = &mut self.chain {
+            chain.set_settings(&knobs.settings);
+            chain.set_output_db(knobs.output_db);
+        }
+    }
+
+    /// Where the song is, for effects in its tempo.
+    pub(crate) fn set_transport(&mut self, transport: Transport) {
+        if let Some(chain) = &mut self.chain {
+            chain.set_transport(transport);
+        }
+    }
+
+    /// How many frames late the effects give their sound.
+    fn chain_latency(&self) -> usize {
+        self.chain.as_ref().map_or(0, |chain| {
+            limited(usize::try_from(chain.latency()).unwrap_or(usize::MAX))
+        })
     }
 
     /// Plays `clip` from now on (`None`: nothing); returns the one it replaces, to be
@@ -176,6 +221,10 @@ impl RecordingVoice {
             (SEARCH_SECONDS * f64::from(clip.sample_rate)) as usize
         });
         self.playing = false;
+        // No echo of the recording before.
+        if let Some(chain) = &mut self.chain {
+            chain.reset();
+        }
         std::mem::replace(&mut self.clip, clip)
     }
 
@@ -225,8 +274,15 @@ impl RecordingVoice {
             1.0
         };
         let advance = self.ratio * speed;
-        // What the shifter holds back, in frames of the clip at this speed.
-        let ahead = self.pitch.latency() as f64 * self.ratio;
+        // Effects that hold their sound back otherwise than before: it reads from another
+        // place now.
+        let held = self.chain_latency();
+        if held != self.held {
+            self.held = held;
+            self.playing = false;
+        }
+        // What the shifter and the effects hold back, in frames of the clip at speed 1.
+        let ahead = self.pitch.latency().saturating_add(held) as f64 * self.ratio;
         match piece_micros {
             Some(micros) => {
                 // Before the clip's start this is negative: silence until it comes.
@@ -243,7 +299,8 @@ impl RecordingVoice {
                 }
             }
             None => {
-                if !self.playing {
+                // Its effects sound on after it (an echo, a room).
+                if !self.playing && !self.chain.as_ref().is_some_and(|chain| chain.ringing()) {
                     return;
                 }
                 // Fade out where it is, then rest.
@@ -258,22 +315,37 @@ impl RecordingVoice {
             else {
                 return;
             };
-            self.read(&clip, advance, one, other);
+            if self.playing {
+                self.read_faded(&clip, advance, one, other);
+            } else if self.chain.is_none() {
+                return;
+            }
+            if let Some(chain) = &mut self.chain {
+                chain.process_stereo(one, other);
+            }
             for ((l, r), (one, other)) in left
                 .iter_mut()
                 .zip(right.iter_mut())
                 .zip(one.iter().zip(other.iter()))
             {
-                self.fade = (self.fade + self.fade_step).clamp(0.0, 1.0);
-                if self.fade_step < 0.0 && self.fade <= 0.0 {
-                    self.playing = false;
-                    return;
-                }
                 self.level += (self.gain - self.level).clamp(-level_step, level_step);
-                let gain = self.level * self.fade;
-                *l += one * gain;
-                *r += other * gain;
+                *l += one * self.level;
+                *r += other * self.level;
             }
+        }
+    }
+
+    /// The next frames of the recording (overwritten), faded in after a jump and out at a
+    /// stop, where the voice comes to rest.
+    fn read_faded(&mut self, clip: &Clip, advance: f64, left: &mut [f32], right: &mut [f32]) {
+        self.read(clip, advance, left, right);
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            self.fade = (self.fade + self.fade_step).clamp(0.0, 1.0);
+            *l *= self.fade;
+            *r *= self.fade;
+        }
+        if self.fade_step < 0.0 && self.fade <= 0.0 {
+            self.playing = false;
         }
     }
 
@@ -290,20 +362,33 @@ impl RecordingVoice {
         self.playing = true;
     }
 
-    /// Fills the shifter after a jump, so that what comes out next is where the voice
-    /// jumped to.
+    /// Fills the shifter and the effects after a jump, so that what comes out next is where
+    /// the voice jumped to.
     fn run_up(&mut self, clip: &Clip, advance: f64) {
-        let mut left_over = self.pitch.latency();
-        if left_over == 0 {
-            return;
+        let shifter = self.pitch.latency();
+        if shifter > 0 {
+            self.pitch.reset();
         }
-        self.pitch.reset();
+        self.run_through(shifter, |voice, left, right| {
+            voice.read(clip, advance, left, right);
+        });
+        self.run_through(self.held, |voice, left, right| {
+            voice.read_faded(clip, advance, left, right);
+            if let Some(chain) = &mut voice.chain {
+                chain.process_stereo(left, right);
+            }
+        });
+    }
+
+    /// Has `run` make `frames` frames nobody hears.
+    fn run_through(&mut self, frames: usize, run: impl Fn(&mut Self, &mut [f32], &mut [f32])) {
+        let mut left_over = frames;
         while left_over > 0 {
             let frames = left_over.min(CHUNK);
             let mut sound = [[0.0_f32; CHUNK]; 2];
             let [one, other] = &mut sound;
             if let (Some(one), Some(other)) = (one.get_mut(..frames), other.get_mut(..frames)) {
-                self.read(clip, advance, one, other);
+                run(self, one, other);
             }
             left_over = left_over.saturating_sub(frames);
         }

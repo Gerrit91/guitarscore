@@ -52,6 +52,8 @@ impl WebKitVideo {
         view.set_valign(gtk4::Align::Start);
         view.set_focusable(true);
         view.set_visible(false);
+        // WebKit draws its last picture at that picture's size, also in a smaller view.
+        view.set_overflow(gtk4::Overflow::Hidden);
         // A black page, so there is no white flash while the page loads.
         view.set_background_color(&gtk4::gdk::RGBA::new(0.0, 0.0, 0.0, 1.0));
         if let Some(settings) = WebViewExt::settings(&view) {
@@ -143,7 +145,6 @@ impl VideoPlayer for WebKitVideo {
                 inner.live = true;
                 // The last page's report does not describe the new one.
                 inner.status = VideoStatus::default();
-                inner.placed = None;
             }
             let view = self.widget();
             view.load_html(&youtube_page(id), Some(BASE));
@@ -172,13 +173,14 @@ impl VideoPlayer for WebKitVideo {
         self.stop_poll();
         let (view, focused, idle) = {
             let mut inner = self.inner.borrow_mut();
-            inner.placed = None;
             let focused = inner.view.has_focus();
-            inner.view.set_visible(false);
             // Idempotent: the app calls this every frame while no video is linked.
             if inner.loaded.take().is_none() && !inner.live {
                 (inner.view.clone(), focused, true)
             } else {
+                // Out of sight as a hidden one: made visible again, a view without a place
+                // stands in the window's corner for a frame, with the picture it had.
+                park(&mut inner);
                 inner.live = false;
                 inner.status = VideoStatus::default();
                 (inner.view.clone(), focused, false)

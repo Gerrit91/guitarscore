@@ -13947,3 +13947,47 @@ Found in 87 files saved by Guitar Pro 8.
   the window listens on the loopback address and keeps port and secret in a private file in the
   settings folder, one per screen. Comparisons and merges from the command line have their own window
   (Subversion and Git wait for it), as do another build and `--new-window`.
+
+## 2027-01-02 — The recording in the file
+
+- **File › Sync Audio… › Save the Audio in the File** (per song, off by default, also in the command
+  palette): Save puts the linked recording into the `.gp` file as its Guitar Pro 8 backing track,
+  with our sync points (`media_gp8::to_embed`, `tasks/save.rs`, `gscore-gp`'s `backing_track.rs`).
+  This reverses the decision of 2026-12-04, as an option. The link stays; the copy plays where the
+  linked file is missing, and a save there keeps it.
+- What Guitar Pro 8 does: in the 44 recordings of its own example songs the stored file has the
+  format of the original (34 Ogg, 7 MP3, 3 M4A; the Ogg ones about 150 kbit/s). So those are stored
+  as they are; WAV, AIFF and FLAC become Ogg at 192 kbit/s (not in the browser, which has no
+  encoder). What Guitar Pro does with a WAV is not known. A recording over 48 MB is left out, and
+  the save says so.
+- Only the recording's file name is written, no folders. A share link holds neither the audio nor
+  its name, also of a Guitar Pro 8 file.
+- Unlinking a recording takes it out of the file with the next save; a Guitar Pro 8 file's own came
+  back when the song was opened again.
+- The sync strip shows the tempo from a marker to the next beside its flag, where it changes and
+  there is room (as Guitar Pro 8 does when zoomed in).
+
+## 2027-01-02 — Effects on the recording
+
+- The Audio row and its mixer strip have a stomp box: the recording's own sound chain, in the same
+  window as the Master's (`MixChain`), with every block and plugin but the Send. It is kept with the
+  recording's other settings in the song's media state, so undo, unlinking, diffs and merges cover it;
+  a share link leaves it out, and Guitar Pro does not know it.
+- The synthesizer runs it after the transposition and before the recording's volume
+  (`recording_voice.rs`, in the browser too). The voice reads ahead by what the effects hold back, so a
+  plugin or pitch block does not put the recording behind the score; an echo sounds on after a stop.
+- A block that does not work in a chain (a Send on the recording, the master or a drum part, a second
+  Send) is listed greyed out with the reason; so is the wah's **Signs** mode off a track's own chain.
+- The sync strip has a button for saving the audio in the file. Its tip (and the menu entry's) says how
+  much the audio adds: pointing at it makes the recording ready in the background, as the save does, and
+  the save uses that. An estimate would not do: at the same setting, music takes 1.3 to 2.4 MB a minute.
+
+## 2027-01-02 — The video's picture in the corner, more recent songs
+
+- Linux: closing a song with a video, with another such song behind it, showed the old picture in the
+  window's upper left corner for a frame. The web view was made visible again before it had a place,
+  and WebKit draws its last picture at full size even in a view without one. A removed video stays
+  parked outside the window now, and the view is clipped to its rectangle (`gscore-gtk/src/video.rs`;
+  reproduced and checked frame by frame in a headless mutter).
+- 200 recent songs are kept (20 before). **File › Open Recent** lists the newest 20 and the pinned ones;
+  the start page and the command palette search them all.

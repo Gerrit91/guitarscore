@@ -2993,6 +2993,29 @@ fn recent_files_are_remembered_and_open_from_the_file_menu() {
     );
 }
 
+/// The File menu lists the newest songs; the older ones are found by name.
+#[test]
+fn a_song_opened_long_ago_is_found_by_its_name() {
+    let recent = (0..60)
+        .map(|index| testdata("basic/note_lengths.gp").with_file_name(format!("song{index}.gp")))
+        .collect();
+    let mut harness = empty_workspace_at(800.0, recent);
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Open Recent").click();
+    harness.run();
+    // Each is in the list of the empty workspace too.
+    assert_eq!(harness.query_all_by_label("song19.gp").count(), 2);
+    assert_eq!(harness.query_all_by_label("song20.gp").count(), 1);
+    harness.get_by_label("Search Recent Songs…").click();
+    harness.run();
+    harness.get_by_label("Go: song0.gp");
+    harness.event(egui::Event::Text("song57".to_owned()));
+    harness.run();
+    harness.get_by_label("Go: song57.gp");
+    assert!(harness.query_by_label("Go: song0.gp").is_none());
+}
+
 #[test]
 fn the_empty_workspace_suggests_recent_files() {
     let settings = Settings {

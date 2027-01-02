@@ -76,6 +76,8 @@ mod live_input;
 mod live_input;
 mod media_follow;
 mod media_gp8;
+pub(crate) use master_chain_window::MixChain;
+pub(crate) use media_gp8::ToEmbed;
 mod media_link;
 mod media_marks;
 mod media_recording;
@@ -410,6 +412,8 @@ pub struct GuitarScoreApp {
     chorus_bus_window: Option<chorus_bus_window::ChorusBusWindow>,
     /// The master's sound chain window, while it is open.
     master_chain_window: Option<master_chain_window::MasterChainWindow>,
+    /// The window of the recording's effects, while it is open.
+    recording_chain_window: Option<master_chain_window::MasterChainWindow>,
     /// What the app remembers between runs.
     settings: Settings,
     /// The settings file (`config.toml`; in a browser, its storage), saved shortly after
@@ -739,6 +743,7 @@ impl GuitarScoreApp {
             compressor_bus_window: None,
             chorus_bus_window: None,
             master_chain_window: None,
+            recording_chain_window: None,
             settings,
             settings_store,
             panel_sizes,
@@ -1948,7 +1953,7 @@ impl GuitarScoreApp {
         self.show_reverb_bus_window(&ctx);
         self.show_compressor_bus_window(&ctx);
         self.show_chorus_bus_window(&ctx);
-        self.show_master_chain_window(&ctx);
+        self.show_mix_chain_windows(&ctx);
         self.show_settings_window(&ctx);
         self.show_shortcuts(&ctx);
         self.show_command_palette(&ctx);

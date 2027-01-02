@@ -438,6 +438,9 @@ pub struct Playback {
     /// The master's chain and what the synthesizer was last given for it.
     master_chain: crate::chain_settings::ChainSetting,
     master_sent: Option<crate::chain_settings::ChainSetting>,
+    /// The effects of the recording played along, and those the synthesizer has.
+    recording_chain: crate::chain_settings::ChainSetting,
+    recording_chain_sent: Option<crate::chain_settings::ChainSetting>,
     /// The impulse responses read so far (by file).
     impulses: std::collections::HashMap<PathBuf, Arc<gscore_guitar::ImpulseResponse>>,
     /// Messages about the chains (an impulse response that cannot be read), shown once.
@@ -560,6 +563,8 @@ impl Default for Playback {
             chorus_sent: chains::SentBus::default(),
             master_chain: crate::chain_settings::default_master_chain(),
             master_sent: None,
+            recording_chain: crate::chain_settings::ChainSetting::default(),
+            recording_chain_sent: None,
             impulses: std::collections::HashMap::new(),
             chain_notices: Vec::new(),
             metronome_volume: 1.0,
@@ -1152,10 +1157,12 @@ impl Playback {
             self.compressor_sent = chains::SentBus::default();
             self.chorus_sent = chains::SentBus::default();
             self.master_sent = None;
+            self.recording_chain_sent = None;
             self.send_reverb_bus();
             self.send_compressor_bus();
             self.send_chorus_bus();
             self.send_master_chain();
+            self.send_recording_chain();
             self.send_comp_sends();
             self.send_trims();
             self.send_loudness_gain();

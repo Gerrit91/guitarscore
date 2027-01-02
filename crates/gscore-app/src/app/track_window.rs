@@ -1003,7 +1003,7 @@ impl Choices {
             None => own.map_or(usual, DrumPreset::recorded),
         };
         TrackPlayer {
-            can_send: false,
+            no_send: None,
             engine,
             default,
             strings: preset_kind.is_some(),

@@ -147,6 +147,8 @@ pub(super) struct SendContext<'a> {
     pub(super) view: &'a LoopView,
     /// The name of the track that has the loop's channels, if another one does.
     pub(super) taken_by: &'a str,
+    /// The chain is a track's, whose wah signs a wah can follow.
+    pub(super) wah_signs: bool,
 }
 
 /// What the user did.

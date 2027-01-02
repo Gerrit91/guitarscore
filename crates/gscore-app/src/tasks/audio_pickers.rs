@@ -160,26 +160,29 @@ impl Tasks {
         Err("loading impulse responses is not available in the browser build yet".to_owned())
     }
 
-    /// Shows the impulse response dialog for place `place` of the master's chain.
+    /// Shows the impulse response dialog for place `place` of the chain `of`.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn pick_master_impulse(
+    pub(crate) fn pick_mix_impulse(
         &mut self,
+        of: crate::app::MixChain,
         place: usize,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         let dialog = craft_dialogs::FileDialog::open()
             .title("Choose an impulse response (WAV)")
             .filter("WAV audio", &["wav"]);
-        self.ask(ctx, dialog, move |paths| Event::PickedMasterImpulse {
+        self.ask(ctx, dialog, move |paths| Event::PickedMixImpulse {
+            of,
             place,
             path: paths.into_iter().next(),
         })
     }
 
-    /// The master's impulse response cannot be chosen in the browser build yet.
+    /// Such an impulse response cannot be chosen in the browser build yet.
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn pick_master_impulse(
+    pub(crate) fn pick_mix_impulse(
         &mut self,
+        _of: crate::app::MixChain,
         _place: usize,
         _ctx: &egui::Context,
     ) -> Result<(), String> {

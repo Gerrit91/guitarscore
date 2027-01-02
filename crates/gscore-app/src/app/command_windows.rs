@@ -43,6 +43,7 @@ pub(super) enum Window {
     MidiSettings,
     SoundChain,
     MasterChain,
+    RecordingChain,
     ReverbBus,
     CompressorBus,
     ChorusBus,
@@ -64,6 +65,8 @@ pub(super) enum Window {
     SaveTemplate,
     Compare,
     LinkAudio,
+    /// "Save the audio in the file".
+    AudioInFile,
     LinkVideo,
     Video,
     UnlinkAudio,
@@ -138,6 +141,7 @@ const WINDOWS: &[Window] = &[
     Window::MidiSettings,
     Window::SoundChain,
     Window::MasterChain,
+    Window::RecordingChain,
     Window::ReverbBus,
     Window::CompressorBus,
     Window::ChorusBus,
@@ -163,6 +167,7 @@ const WINDOWS: &[Window] = &[
     Window::SaveTemplate,
     Window::Compare,
     Window::LinkAudio,
+    Window::AudioInFile,
     Window::LinkVideo,
     Window::Video,
     Window::UnlinkAudio,
@@ -260,6 +265,10 @@ impl Window {
             Window::MidiSettings => ("MIDI settings…", "keyboard amp pedalboard device port"),
             Window::SoundChain => ("Sound chain…", "tone amp effects pedals preset"),
             Window::MasterChain => ("Master sound chain…", "effects mastering"),
+            Window::RecordingChain => (
+                "Audio sound chain…",
+                "recording effects eq equalizer backing track",
+            ),
             Window::ReverbBus => ("Reverb bus…", "mixer room"),
             Window::CompressorBus => ("Compressor bus…", "mixer"),
             Window::ChorusBus => ("Chorus bus…", "mixer"),
@@ -300,6 +309,10 @@ impl Window {
             Window::Stems => ("Export stems (WAV)…", "tracks audio daw handover mono"),
             Window::Compare => ("Compare with…", "diff merge differences"),
             Window::LinkAudio => ("Link audio…", "recording sync backing track"),
+            Window::AudioInFile => (
+                "Save the audio in the file",
+                "embed recording backing track include copy",
+            ),
             Window::LinkVideo => ("Link YouTube video…", "sync"),
             Window::Video => ("Video window", "show hide toggle youtube view"),
             Window::UnlinkAudio => ("Unlink audio…", "remove recording sync backing track"),
@@ -432,7 +445,9 @@ impl Window {
             Window::MetronomeSettings => Icon::Metronome,
             Window::SongInfo => Icon::Rename,
             Window::PageLayout => Icon::Print,
-            Window::Plugins | Window::SoundChain | Window::MasterChain => Icon::StompBox,
+            Window::Plugins | Window::SoundChain | Window::MasterChain | Window::RecordingChain => {
+                Icon::StompBox
+            }
             Window::ReverbBus | Window::CompressorBus | Window::ChorusBus => Icon::Mixer,
             Window::ScoreViews | Window::SectionLayout => Icon::Eye,
             Window::Harmonic => return Sign::Face(Face::Text("Harm.")),
@@ -461,6 +476,7 @@ impl Window {
                 Icon::Export
             }
             Window::Compare => Icon::Swap,
+            Window::AudioInFile => Icon::AudioInFile,
             Window::LinkAudio | Window::SyncStrip => Icon::Waveform,
             Window::LinkVideo | Window::Video | Window::UnlinkVideo => Icon::Video,
             Window::UnlinkAudio => Icon::Waveform,
@@ -560,6 +576,7 @@ impl Window {
             | Window::SaveTemplate
             | Window::Compare
             | Window::LinkAudio
+            | Window::AudioInFile
             | Window::LinkVideo
             | Window::UnlinkAudio
             | Window::UnlinkVideo
@@ -683,7 +700,10 @@ impl GuitarScoreApp {
                     Window::Video | Window::UnlinkVideo if !self.links_video() => {
                         Some("Link a video first")
                     }
-                    Window::UnlinkAudio if !self.links_recording() => Some("No audio is linked"),
+                    Window::AudioInFile => self.recording_in_file().1,
+                    Window::UnlinkAudio | Window::RecordingChain if !self.links_recording() => {
+                        Some("No audio is linked")
+                    }
                     Window::LinkVideo if !self.links_recording() => Some("Link audio first"),
                     Window::FixedTempo => None,
                     _ => None,
@@ -756,6 +776,7 @@ impl GuitarScoreApp {
             Window::TrackGrid => Some(self.view.show_track_grid),
             Window::TrackPanel => Some(self.view.show_track_panel),
             Window::EditPanel => Some(self.view.show_edit_panel),
+            Window::AudioInFile => Some(self.recording_in_file().0),
             Window::SyncStrip => Some(self.view.show_sync_strip),
             Window::Tool(tool) => Some(self.note_tools.is_open(tool)),
             Window::Metronome => Some(self.playback.metronome()),
@@ -835,6 +856,7 @@ impl GuitarScoreApp {
             Window::MidiSettings => self.open_midi_settings(),
             Window::SoundChain => self.open_sound_chain(track),
             Window::MasterChain => self.open_master_chain_window(),
+            Window::RecordingChain => self.open_recording_chain_window(),
             Window::ReverbBus => self.open_reverb_bus_window(),
             Window::CompressorBus => self.open_compressor_bus_window(),
             Window::ChorusBus => self.open_chorus_bus_window(),
@@ -872,6 +894,7 @@ impl GuitarScoreApp {
             #[cfg(target_arch = "wasm32")]
             Window::Compare => {}
             Window::LinkAudio => self.link_recording(ctx),
+            Window::AudioInFile => self.save_recording_in_file(!on),
             Window::LinkVideo => self.ask_for_video(),
             Window::Video => self.video.hidden = !self.video.hidden,
             Window::UnlinkAudio => self.ask_unlink_recording(),

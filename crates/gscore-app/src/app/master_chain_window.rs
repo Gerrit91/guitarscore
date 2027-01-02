@@ -1,22 +1,113 @@
 //! The master's sound chain: the effects after the sum of the tracks and buses and before
 //! the master fader, laid out like the Sound chain window's pedal board. It is kept with
 //! the song (or follows this machine's empty default) and heard at once. Opened from the
-//! master strip's stomp box.
+//! master strip's stomp box. The recording played along has the same window for its own
+//! effects, opened from the Audio row's stomp box.
 
 use egui::{Margin, Pos2, RichText, vec2};
 
 use super::GuitarScoreApp;
-use super::sound_chain::{MASTER_BOARD, SoundClip, board, editor, move_block};
+use super::sound_chain::{MASTER_BOARD, RECORDING_BOARD, SoundClip, board, editor, move_block};
 use super::style;
-use crate::chain_settings::{BlockChoice, BlockSetting};
+use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting};
 use crate::plugins::Owner;
 use gscore_guitar::BLOCKS;
 
 /// Width of the window's content (the same as the Sound chain window, whose board it
 /// shows).
 const WIDTH: f32 = 700.0;
-/// The window's [`egui::Area`] id.
-const WINDOW_ID: &str = "gscore_master_chain";
+
+/// Whose chain such a window shows: one that belongs to no track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MixChain {
+    /// The whole mix.
+    Master,
+    /// The recording played along.
+    Recording,
+}
+
+impl MixChain {
+    /// The window's [`egui::Area`] id.
+    fn window_id(self) -> &'static str {
+        match self {
+            MixChain::Master => "gscore_master_chain",
+            MixChain::Recording => "gscore_recording_chain",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            MixChain::Master => "Master chain",
+            MixChain::Recording => "Audio chain",
+        }
+    }
+
+    /// What the sound comes from, as the board's first box says it.
+    fn source(self) -> super::sound_chain::BoardSource<'static> {
+        let (title, detail) = match self {
+            MixChain::Master => ("Master", "After the tracks and buses"),
+            MixChain::Recording => ("Audio", "The recording"),
+        };
+        super::sound_chain::BoardSource {
+            symbol: None,
+            title,
+            detail,
+        }
+    }
+
+    fn about(self) -> &'static str {
+        match self {
+            MixChain::Master => {
+                "The effects on the whole mix: after every track and bus and before the master \
+                 fader. The metronome's click is added after it, so a compressor or limiter \
+                 here never pumps with the click. This chain is kept with the song."
+            }
+            MixChain::Recording => {
+                "The effects on the recording alone, before its volume: an EQ to make room for \
+                 your guitar, for example. The file itself is not changed. This chain is kept \
+                 with the song."
+            }
+        }
+    }
+
+    /// Said below the board while its first box is selected.
+    fn hint(self) -> &'static str {
+        match self {
+            MixChain::Master => {
+                "The master sum: choose a place on the board to add an effect after it."
+            }
+            MixChain::Recording => {
+                "The recording: choose a place on the board to add an effect after it."
+            }
+        }
+    }
+
+    fn board(self) -> usize {
+        match self {
+            MixChain::Master => MASTER_BOARD,
+            MixChain::Recording => RECORDING_BOARD,
+        }
+    }
+
+    fn owner(self, place: usize) -> Owner {
+        match self {
+            MixChain::Master => Owner::master(place),
+            MixChain::Recording => Owner::Recording { place },
+        }
+    }
+
+    /// Why a Send has no place in it.
+    fn no_send(self) -> &'static str {
+        match self {
+            MixChain::Master => {
+                "A Send belongs in a track's sound chain. The master already includes the bus returns."
+            }
+            MixChain::Recording => {
+                "A Send belongs in a track's sound chain. The recording goes straight to the mix."
+            }
+        }
+    }
+}
 
 /// The window while it is open.
 #[derive(Debug)]
@@ -29,31 +120,59 @@ pub(super) struct MasterChainWindow {
     plugin_choosing: bool,
 }
 
+impl MasterChainWindow {
+    fn new() -> Self {
+        MasterChainWindow {
+            selected: 0,
+            pos: None,
+            plugin_filter: String::new(),
+            plugin_choosing: false,
+        }
+    }
+}
+
 impl GuitarScoreApp {
     /// Opens the master's sound chain window (from the master strip).
     pub(super) fn open_master_chain_window(&mut self) {
         if self.master_chain_window.is_none() {
-            self.master_chain_window = Some(MasterChainWindow {
-                selected: 0,
-                pos: None,
-                plugin_filter: String::new(),
-                plugin_choosing: false,
-            });
+            self.master_chain_window = Some(MasterChainWindow::new());
         }
     }
 
-    /// The impulse response chosen for place `place` of the master's chain: read (an error
-    /// is shown) and heard at once.
-    pub(super) fn use_master_impulse(&mut self, place: usize, path: std::path::PathBuf) {
+    /// Opens the window of the recording's effects, when the song has a recording.
+    pub(super) fn open_recording_chain_window(&mut self) {
+        if self.recording_chain_window.is_none() && self.links_recording() {
+            self.recording_chain_window = Some(MasterChainWindow::new());
+        }
+    }
+
+    /// The chain of the open song that `of` names.
+    fn mix_chain(&self, of: MixChain) -> ChainSetting {
+        match of {
+            MixChain::Master => self.song_master_chain(),
+            MixChain::Recording => self.recording_chain(),
+        }
+    }
+
+    fn set_mix_chain(&mut self, of: MixChain, chain: ChainSetting) {
+        match of {
+            MixChain::Master => self.set_song_master_chain(chain),
+            MixChain::Recording => self.set_recording_chain(chain),
+        }
+    }
+
+    /// The impulse response chosen for place `place` of the chain `of`: read (an error is
+    /// shown) and heard at once.
+    pub(super) fn use_mix_impulse(&mut self, of: MixChain, place: usize, path: std::path::PathBuf) {
         if let Err(error) = self.playback.impulse(&path) {
             self.notice = Some(error);
             return;
         }
-        let mut chain = self.song_master_chain();
+        let mut chain = self.mix_chain(of);
         if let Some(block) = chain.blocks.get_mut(place) {
             block.file = Some(path);
         }
-        self.set_song_master_chain(chain);
+        self.set_mix_chain(of, chain);
     }
 
     /// A click on its stomp box: opens the window, or closes it.
@@ -63,17 +182,38 @@ impl GuitarScoreApp {
         }
     }
 
-    /// The master's sound chain window, while it is open.
-    pub(super) fn show_master_chain_window(&mut self, ctx: &egui::Context) {
-        let Some(mut window) = self.master_chain_window.take() else {
-            return;
-        };
-        let title = "Master chain";
+    /// The same for the recording's effects, from the Audio row and strip.
+    pub(super) fn toggle_recording_chain_window(&mut self) {
+        if self.recording_chain_window.take().is_none() {
+            self.open_recording_chain_window();
+        }
+    }
+
+    /// The windows of the master's and the recording's chains, while they are open.
+    pub(super) fn show_mix_chain_windows(&mut self, ctx: &egui::Context) {
+        if let Some(window) = self.master_chain_window.take() {
+            self.master_chain_window = self.show_mix_chain(ctx, MixChain::Master, window);
+        }
+        if let Some(window) = self.recording_chain_window.take()
+            && self.links_recording()
+        {
+            self.recording_chain_window = self.show_mix_chain(ctx, MixChain::Recording, window);
+        }
+    }
+
+    /// The window of the chain `of`; `None` once it is closed.
+    fn show_mix_chain(
+        &mut self,
+        ctx: &egui::Context,
+        of: MixChain,
+        mut window: MasterChainWindow,
+    ) -> Option<MasterChainWindow> {
+        let title = of.title();
         let size = vec2(WIDTH + 32.0, 320.0);
         let pos = *window
             .pos
             .get_or_insert_with(|| style::centered_window_pos(ctx, size));
-        let mut chain = self.song_master_chain();
+        let mut chain = self.mix_chain(of);
         let mut changed = false;
         let mut load = None;
         let mut close = false;
@@ -87,13 +227,13 @@ impl GuitarScoreApp {
                 *open = self
                     .playback
                     .plugins()
-                    .editor(Owner::master(place))
+                    .editor(of.owner(place))
                     .unwrap_or(false);
             }
         }
         let plugin_offer = self.plugin_offer();
         let plugin_panel = window.selected.checked_sub(1).and_then(|place| {
-            self.plugin_panel(Owner::master(place), &chain, place, window.plugin_choosing)
+            self.plugin_panel(of.owner(place), &chain, place, window.plugin_choosing)
         });
         if plugin_panel.is_none() {
             window.plugin_choosing = false;
@@ -111,7 +251,7 @@ impl GuitarScoreApp {
         let clipboard = self.sound_clipboard.clone();
         let mut copied: Option<SoundClip> = None;
         egui::Window::new(title)
-            .id(egui::Id::unique(WINDOW_ID))
+            .id(egui::Id::unique(of.window_id()))
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
@@ -125,31 +265,19 @@ impl GuitarScoreApp {
                     .inner_margin(Margin::symmetric(16, 12))
                     .show(ui, |ui| {
                         ui.set_width(WIDTH);
-                        ui.label(
-                            RichText::new(
-                                "The effects on the whole mix: after every track and bus and \
-                                 before the master fader. The metronome's click is added \
-                                 after it, so a compressor or limiter here never pumps with \
-                                 the click. This chain is kept with the song.",
-                            )
-                            .weak(),
-                        );
+                        ui.label(RichText::new(of.about()).weak());
                         ui.add_space(6.0);
                         let shown = board(
                             ui,
-                            super::sound_chain::BoardSource {
-                                symbol: None,
-                                title: "Master",
-                                detail: "After the tracks and buses",
-                            },
+                            of.source(),
                             &chain,
                             window.selected,
-                            MASTER_BOARD,
+                            of.board(),
                             clipboard.as_ref(),
                             // No trim or output boxes; a plugin block is offered like on
                             // a track's board.
                             super::sound_chain::BoardExtras {
-                                can_send: false,
+                                no_send: Some(of.no_send()),
                                 ends: None,
                                 plugins: Some(plugin_offer.clone()),
                                 editors_open,
@@ -214,13 +342,7 @@ impl GuitarScoreApp {
                         ui.separator();
                         match window.selected.checked_sub(1) {
                             None => {
-                                ui.label(
-                                    RichText::new(
-                                        "The master sum: choose a place on the board to add \
-                                         an effect after it.",
-                                    )
-                                    .weak(),
-                                );
+                                ui.label(RichText::new(of.hint()).weak());
                             }
                             Some(place)
                                 if plugin_panel
@@ -260,6 +382,7 @@ impl GuitarScoreApp {
                                         channels: None,
                                         view: &crate::LoopView::default(),
                                         taken_by: "",
+                                        wah_signs: false,
                                     },
                                 );
                                 if let Some(edited_chain) = edited.chain {
@@ -296,12 +419,9 @@ impl GuitarScoreApp {
             self.sound_clipboard = Some(clip);
         }
         if changed && chain.blocks.iter().any(|b| b.choice == BlockChoice::Sends) {
-            self.notice = Some(
-                "A Send belongs in a track's sound chain. The master already includes the bus returns."
-                    .to_owned(),
-            );
+            self.notice = Some(of.no_send().to_owned());
         } else if changed {
-            self.set_song_master_chain(chain.clone());
+            self.set_mix_chain(of, chain.clone());
         }
         if let Some((place, open)) = plugin_editor {
             if open {
@@ -310,13 +430,16 @@ impl GuitarScoreApp {
                     .get(place)
                     .and_then(|block| block.plugin.as_ref())
                     .map_or_else(|| "Plugin".to_owned(), |plugin| plugin.name.clone());
-                self.open_plugin_editor(Owner::master(place), &name, "Master", ctx);
+                self.open_plugin_editor(of.owner(place), &name, of.source().title, ctx);
             } else {
-                self.playback.plugins().close_editor(Owner::master(place));
+                self.playback.plugins().close_editor(of.owner(place));
             }
         }
         if plugin_restart {
-            self.playback.restart_master_chain();
+            match of {
+                MixChain::Master => self.playback.restart_master_chain(),
+                MixChain::Recording => self.playback.restart_recording_chain(),
+            }
         }
         if plugin_rescan {
             self.playback.plugins().rescan();
@@ -325,17 +448,13 @@ impl GuitarScoreApp {
             self.plugin_list = true;
         }
         if let Some(place) = load
-            && let Err(error) = self.tasks.pick_master_impulse(place, ctx)
+            && let Err(error) = self.tasks.pick_mix_impulse(of, place, ctx)
         {
             self.notice = Some(error);
         }
         // Escape closes the window the user is looking at (a popup or a text field gets it
         // first).
-        close |= style::escape_closes(ctx, egui::Id::unique(WINDOW_ID));
-        if close {
-            self.master_chain_window = None;
-        } else {
-            self.master_chain_window = Some(window);
-        }
+        close |= style::escape_closes(ctx, egui::Id::unique(of.window_id()));
+        (!close).then_some(window)
     }
 }

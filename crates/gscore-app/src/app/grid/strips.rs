@@ -176,6 +176,7 @@ pub(super) fn strips(
                             MediaKind::Audio,
                             media.recording,
                             heard.recording,
+                            Some(view.chains.recording),
                             height,
                             state,
                             actions,
@@ -188,6 +189,7 @@ pub(super) fn strips(
                             MediaKind::Video,
                             media.video_level,
                             heard.video,
+                            None,
                             height,
                             state,
                             actions,
@@ -410,7 +412,8 @@ fn track_strip(
 
 /// A media source's strip (Audio or Video): the same fader, decibel field and mute/solo as
 /// a track's, but its level is the song's media state, so its actions are `SetSongMedia`
-/// commands, not track commands.
+/// commands, not track commands. `chain_open`: whether its effects' window is open (`None`:
+/// it has no effects, as a video).
 #[allow(clippy::too_many_arguments)]
 fn media_strip(
     ui: &mut egui::Ui,
@@ -418,6 +421,7 @@ fn media_strip(
     kind: MediaKind,
     level: Level,
     audible: bool,
+    chain_open: Option<bool>,
     height: f32,
     state: &mut MixerState,
     actions: &mut Vec<GridAction>,
@@ -499,7 +503,20 @@ fn media_strip(
         pos2(bottom.left(), bottom.top() + 18.0),
         vec2(bottom.width(), 20.0),
     );
-    let (buttons, _stomp, _) = buttons_and_stomp(buttons, false);
+    let (buttons, stomp, _) = buttons_and_stomp(buttons, false);
+    if let Some(open) = chain_open
+        && strip_icon(
+            &mut strip,
+            stomp,
+            ("stomp", id),
+            icons::Icon::StompBox,
+            Some(open),
+            RECORDING_CHAIN,
+            RECORDING_CHAIN_TIP,
+        )
+    {
+        actions.push(GridAction::ToggleRecordingChain);
+    }
     let width = (buttons.width() - 4.0) / 2.0;
     let mute_rect = Rect::from_min_size(buttons.min, vec2(width, buttons.height()));
     let solo_rect = Rect::from_min_size(
@@ -1517,6 +1534,11 @@ fn buttons_and_stomp(row: Rect, plugin: bool) -> (Rect, Rect, Option<Rect>) {
     let buttons = Rect::from_min_max(row.min, pos2(buttons_right.max(row.left()), row.bottom()));
     (buttons, stomp, plugin_rect)
 }
+
+/// The name and the tip of the stomp boxes of the recording's effects.
+pub(super) const RECORDING_CHAIN: &str = "Sound chain for the audio";
+pub(super) const RECORDING_CHAIN_TIP: &str =
+    "Open the recording's sound chain: an EQ or other effects on it alone";
 
 /// A small icon button in a strip (the stomp box, the plugin editor's window). True when
 /// clicked.

@@ -1294,6 +1294,8 @@ pub(super) struct DraggedBlock {
 
 /// The origin of the master chain's board (no track can have this number).
 pub(super) const MASTER_BOARD: usize = usize::MAX;
+/// The origin of the board of the recording's effects.
+pub(super) const RECORDING_BOARD: usize = usize::MAX - 2;
 
 /// The origin number of a track's or drum part's board (they never collide with
 /// [`MASTER_BOARD`]).
@@ -1306,8 +1308,9 @@ pub(super) fn board_origin(track: usize, part: Option<DrumPart>) -> usize {
 /// What a board has besides its blocks.
 #[derive(Debug, Clone, Default)]
 pub(super) struct BoardExtras {
-    /// This sound has its own signal to send to the mixer.
-    pub(super) can_send: bool,
+    /// Why a Send has no place here (`None`: this sound has its own signal to send to the
+    /// mixer). The menu shows the Send greyed out with it.
+    pub(super) no_send: Option<&'static str>,
     /// The input trim's and the output's boxes (`None`: a board without them, the
     /// master's).
     pub(super) ends: Option<ChainEnds>,
@@ -1507,7 +1510,7 @@ fn room_page(ui: &mut egui::Ui, mut room: BlockSetting, actions: &mut Actions) {
         .weak(),
     );
     ui.add_space(6.0);
-    if block_knobs(ui, &mut room, true, 0.0, None).changed {
+    if block_knobs(ui, &mut room, true, 0.0, None, false).changed {
         actions.room = Some(room);
     }
 }
@@ -1633,12 +1636,42 @@ fn menu_row(
     response.on_hover_text(tip)
 }
 
-/// What an empty place can hold: the block, the name its menu shows, and what it does.
-pub(super) fn block_choices(
+/// The rows of a menu of blocks for an empty place of `chain`, without the block `but` that is
+/// there already; the one clicked. What cannot go there is greyed out and says why: `no_send`
+/// for a Send.
+pub(super) fn block_choice_rows(
+    ui: &mut egui::Ui,
     chain: &ChainSetting,
-    track: bool,
-) -> impl Iterator<Item = (BlockChoice, &'static str, &'static str)> {
-    let offer_sends = track && !chain.blocks.iter().any(|b| b.choice == BlockChoice::Sends);
+    no_send: Option<&'static str>,
+    but: Option<BlockChoice>,
+) -> Option<BlockChoice> {
+    let has_send = chain.blocks.iter().any(|b| b.choice == BlockChoice::Sends);
+    let no_send = no_send.or(has_send.then_some("This chain has a Send already"));
+    let mut clicked = None;
+    for (choice, label, tip) in block_choices() {
+        // Picking the same effect must not reset its settings.
+        if but == Some(choice) {
+            continue;
+        }
+        let reason = no_send.filter(|_| choice == BlockChoice::Sends);
+        let row = ui
+            .add_enabled_ui(reason.is_none(), |ui| {
+                block_menu_item(ui, choice, label, tip)
+            })
+            .inner;
+        let row = match reason {
+            Some(reason) => row.on_disabled_hover_text(reason),
+            None => row,
+        };
+        if row.clicked() {
+            clicked = Some(choice);
+        }
+    }
+    clicked
+}
+
+/// What an empty place can hold: the block, the name its menu shows, and what it does.
+fn block_choices() -> impl Iterator<Item = (BlockChoice, &'static str, &'static str)> {
     [
         (
             BlockChoice::Gate,
@@ -1731,14 +1764,14 @@ pub(super) fn block_choices(
             "A live spectrum of the sound reaching this place: it passes the sound \
              unchanged, so it can sit anywhere in the chain",
         ),
+        (
+            BlockChoice::Sends,
+            "Send",
+            "Send the sound from here in the chain to the mixer's reverb, compressor and chorus, \
+             or to a hardware effect",
+        ),
     ]
     .into_iter()
-    .chain(offer_sends.then_some((
-        BlockChoice::Sends,
-        "Send",
-        "Send the sound from here in the chain to the mixer's reverb, compressor and chorus, or \
-         to a hardware effect",
-    )))
 }
 
 /// The symbol of what plays a track, in its box on the board and on its sound's card.
@@ -1948,7 +1981,7 @@ pub(super) fn board(
     extras: BoardExtras,
 ) -> BoardActions {
     let BoardExtras {
-        can_send,
+        no_send,
         ends,
         plugins,
         editors_open,
@@ -2204,15 +2237,10 @@ pub(super) fn board(
                             actions.paste_block = Some(place);
                             ui.close();
                         }
-                        for (choice, label, tip) in block_choices(chain, can_send) {
-                            // Picking the same effect must not reset its settings.
-                            if block.is_some_and(|current| current.choice == choice) {
-                                continue;
-                            }
-                            if block_menu_item(ui, choice, label, tip).clicked() {
-                                actions.fill = Some((place, choice));
-                                ui.close();
-                            }
+                        let here = block.map(|block| block.choice);
+                        if let Some(choice) = block_choice_rows(ui, chain, no_send, here) {
+                            actions.fill = Some((place, choice));
+                            ui.close();
                         }
                         // A Plugin block already has its own plugin chooser.
                         if let Some(offer) = &plugins
@@ -2717,7 +2745,7 @@ pub(super) fn editor(
                 rebuild: false,
             }
         } else {
-            block_knobs(ui, &mut edited, false, reduction, spectrum)
+            block_knobs(ui, &mut edited, false, reduction, spectrum, send.wah_signs)
         };
         changed |= moved.changed;
         // A value from a hand-edited settings file comes back within its range.
@@ -2742,13 +2770,15 @@ pub(super) fn editor(
 }
 
 /// The knobs of the block in `block`, as round knobs. `all_wet` hides the mix (a bus runs
-/// all wet: its sends decide how much each track gives it).
+/// all wet: its sends decide how much each track gives it). `wah_signs`: a wah here can follow
+/// a track's wah signs.
 pub(super) fn block_knobs(
     ui: &mut egui::Ui,
     block: &mut BlockSetting,
     all_wet: bool,
     reduction: f32,
     spectrum: Option<&super::spectrum::Spectrum>,
+    wah_signs: bool,
 ) -> KnobChanges {
     let mut moved = KnobChanges::default();
     if all_wet {
@@ -2802,7 +2832,9 @@ pub(super) fn block_knobs(
             BlockChoice::Flanger => {
                 moved.changed |= super::amp_knobs::flanger_knobs(ui, block, all_wet);
             }
-            BlockChoice::Wah => moved.changed |= super::wah_knobs::wah_knobs(ui, block, all_wet),
+            BlockChoice::Wah => {
+                moved.changed |= super::wah_knobs::wah_knobs(ui, block, all_wet, wah_signs);
+            }
             BlockChoice::Pitch => {
                 moved.changed |= super::pitch_knobs::pitch_knobs(ui, block, all_wet);
             }
@@ -3631,6 +3663,7 @@ impl GuitarScoreApp {
             compressor: self.compressor_bus_window.is_some(),
             chorus: self.chorus_bus_window.is_some(),
             master: self.master_chain_window.is_some(),
+            recording: self.recording_chain_window.is_some(),
         }
     }
 
@@ -4231,7 +4264,11 @@ impl GuitarScoreApp {
                                     board_origin(window.track, window.part),
                                     clipboard.as_ref(),
                                     BoardExtras {
-                                        can_send: window.part.is_none() && player.can_send,
+                                        no_send: if window.part.is_some() {
+                                            Some("A part has no Send: put one in the kit's own chain")
+                                        } else {
+                                            player.no_send
+                                        },
                                         ends: Some(ChainEnds {
                                             input_db: trim_db,
                                             output_db: chain.output_db,
@@ -4528,8 +4565,8 @@ impl GuitarScoreApp {
                                                 }
                                             }
                                             Some(place) => {
-                                                if !player.can_send && chain.blocks.get(place).is_some_and(|block| block.choice == BlockChoice::Sends) {
-                                                    ui.label("This Send is inactive: the track's sounds share one stream. Choose modelled strings or a plugin instrument for them.");
+                                                if let Some(why) = player.no_send && chain.blocks.get(place).is_some_and(|block| block.choice == BlockChoice::Sends) {
+                                                    ui.label(format!("This Send is inactive. {why}"));
                                                 }
                                                 let edited = editor(
                                                     ui,
@@ -4543,6 +4580,7 @@ impl GuitarScoreApp {
                                                         channels: loop_channels.as_ref(),
                                                         view: &loop_view,
                                                         taken_by: &taken_by,
+                                                        wah_signs: window.part.is_none(),
                                                     },
                                                 );
                                                 if let Some(changed) = edited.chain {

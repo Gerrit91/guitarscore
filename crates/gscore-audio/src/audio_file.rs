@@ -200,6 +200,33 @@ pub fn write_audio_file(
     })
 }
 
+/// The bitrate a recording is saved in a song at: a little above the recordings in Guitar
+/// Pro's own example songs (about 150 kbit/s Ogg Vorbis).
+#[cfg(not(target_arch = "wasm32"))]
+const SAVED_RECORDING_BITRATE: u32 = 192_000;
+
+/// The recording in `bytes` (a file of `extension`) as Ogg Vorbis in stereo at most, when it
+/// is of a kind that is stored in full (WAV, AIFF, FLAC); `None` for one compressed already,
+/// which would only lose by it. Ogg starts where the recording does, so sync points stay
+/// right.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn compressed_recording(bytes: &[u8], extension: &str) -> Option<Result<Vec<u8>, String>> {
+    let full = ["wav", "wave", "aiff", "aif", "aifc", "flac"];
+    if !full.iter().any(|kind| kind.eq_ignore_ascii_case(extension)) {
+        return None;
+    }
+    let compress = || {
+        let (_, mut buffer) = craft_audio::decode(bytes, Some(extension))?;
+        buffer.channels.truncate(2);
+        for sample in buffer.channels.iter_mut().flatten() {
+            *sample = finite(*sample);
+        }
+        let options = EncodeOptions::new(EncodeFormat::Ogg).with_bitrate(SAVED_RECORDING_BITRATE);
+        craft_audio::encode(&buffer, &options)
+    };
+    Some(compress().map_err(|error| error.to_string()))
+}
+
 /// An MP3 `stream` of `samples` samples with the frame in front that says where its sound
 /// begins and ends (the "Info" frame with LAME's tag, which players and DAWs read). MP3
 /// encoding shifts the sound by [`craft_audio::mp3::DELAY`]: without the tag a file starts
@@ -366,6 +393,27 @@ mod tests {
                 assert_eq!(best, Some(2_000), "{format:?} at {rate}");
             }
         }
+    }
+
+    /// A recording saved in a song is small, as long as before, and the same every time.
+    #[test]
+    fn a_recording_stored_in_full_is_compressed() {
+        let tone: Vec<f32> = (0..96_000).map(|i| 0.5 * (i as f32 * 0.05).sin()).collect();
+        let buffer = AudioBuffer {
+            sample_rate: 96_000,
+            channels: vec![tone.clone(), tone],
+        };
+        let full = craft_audio::encode(&buffer, &EncodeOptions::new(EncodeFormat::Flac)).unwrap();
+        let small = compressed_recording(&full, "FLAC").unwrap().unwrap();
+        assert!(small.len() < 60_000, "{}", small.len());
+        let (info, heard) = craft_audio::decode(&small, Some("ogg")).unwrap();
+        assert_eq!((info.sample_rate, heard.frames()), (96_000, 96_000));
+        assert!(compressed_recording(&full, "flac").unwrap().unwrap() == small);
+        for extension in ["wav", "aiff", "flac"] {
+            let broken = compressed_recording(b"no audio", extension).unwrap();
+            assert!(broken.is_err(), "{extension}");
+        }
+        assert!(compressed_recording(b"any", "mp3").is_none());
     }
 
     #[test]
