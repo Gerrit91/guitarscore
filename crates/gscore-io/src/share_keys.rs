@@ -541,4 +541,5 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "MidiPoint.messages#",
     "ChordDiagram.hide_grid",
     "ChordDiagram.hide_name",
+    "PageSetup.hide_diagrams",
 ];

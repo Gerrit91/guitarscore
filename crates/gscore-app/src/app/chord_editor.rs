@@ -143,6 +143,8 @@ pub(super) struct ChordEditor {
     show_fingers: bool,
     /// The score shows the grid, not the name alone.
     show_grid: bool,
+    /// The page layout shows no diagrams over the beats.
+    hidden_in_song: bool,
     /// The score does not show the name.
     hide_name: bool,
     dots: Dots,
@@ -365,6 +367,7 @@ impl ChordEditor {
             frets,
             fingers,
             show_fingers,
+            hidden_in_song: snapshot.diagrams_hidden,
             show_grid: snapshot.chord.as_ref().is_none_or(|own| !own.hide_grid),
             hide_name: snapshot.chord.as_ref().is_some_and(|own| own.hide_name),
             dots: Dots::Functions,
@@ -804,6 +807,7 @@ impl ChordEditor {
         used: &[UsedChord],
         (jazz, folded): (&mut bool, &mut bool),
     ) -> Outcome {
+        self.hidden_in_song = snapshot.diagrams_hidden;
         if !self.shown {
             self.jazz = *jazz;
             if self.naming {
@@ -1415,14 +1419,34 @@ impl ChordEditor {
                 };
             }
         });
-        ui.add(style::switch(&mut self.show_grid, "Diagram in the score"))
-            .on_hover_text("Draw the diagram over the beat, not its name alone");
+        const IN_SONG: &str = "This song shows the chords' names alone: turn the diagrams on in \
+                               Settings › Page layout";
+        // Off is what the song shows; the chord keeps its own choice.
+        let (mut off, mut no_fingers) = (false, false);
+        let grid = if self.hidden_in_song {
+            &mut off
+        } else {
+            &mut self.show_grid
+        };
         ui.add_enabled(
-            self.show_grid,
-            style::switch(&mut self.show_fingers, "Fingers in the score"),
+            !self.hidden_in_song,
+            style::switch(grid, "Diagram in the score"),
         )
-        .on_hover_text("Write the finger numbers under the diagram")
-        .on_disabled_hover_text("The score shows the name alone: turn the diagram on first");
+        .on_hover_text("Draw the diagram over the beat, not its name alone")
+        .on_disabled_hover_text(IN_SONG);
+        let drawn = self.show_grid && !self.hidden_in_song;
+        let fingers = if drawn {
+            &mut self.show_fingers
+        } else {
+            &mut no_fingers
+        };
+        ui.add_enabled(drawn, style::switch(fingers, "Fingers in the score"))
+            .on_hover_text("Write the finger numbers under the diagram")
+            .on_disabled_hover_text(if self.hidden_in_song {
+                IN_SONG
+            } else {
+                "The score shows the name alone: turn the diagram on first"
+            });
     }
 
     /// What the dots of the diagram say.

@@ -87,6 +87,7 @@ pub(super) enum Window {
     Loop,
     ReturnOnStop,
     ChordList,
+    Diagrams,
     BarNumbers(BarNumbers),
     LyricPlace(LyricPlace),
     /// Where the tab has the stems of the cursor's voice.
@@ -186,6 +187,7 @@ const WINDOWS: &[Window] = &[
     Window::Loop,
     Window::ReturnOnStop,
     Window::ChordList,
+    Window::Diagrams,
     Window::BarNumbers(BarNumbers::All),
     Window::BarNumbers(BarNumbers::EachLine),
     Window::BarNumbers(BarNumbers::None),
@@ -333,6 +335,10 @@ impl Window {
                 "Chords at the top of the score",
                 "list diagrams header show toggle",
             ),
+            Window::Diagrams => (
+                "Diagrams with the chords over the beats",
+                "show hide toggle chord names grid",
+            ),
             Window::BarNumbers(numbers) => match numbers {
                 BarNumbers::All => ("Number every bar", "bar numbers measure show all"),
                 BarNumbers::EachLine => (
@@ -470,6 +476,7 @@ impl Window {
             Window::Loop => Icon::Loop,
             Window::ReturnOnStop => Icon::ReturnOnStop,
             Window::ChordList
+            | Window::Diagrams
             | Window::BarNumbers(_)
             | Window::LyricPlace(_)
             | Window::TabStems(_)
@@ -559,6 +566,7 @@ impl Window {
             | Window::ClearRecent
             | Window::SongInfo
             | Window::ChordList
+            | Window::Diagrams
             | Window::BarNumbers(_)
             | Window::LyricPlace(_)
             | Window::TabStems(_)
@@ -759,6 +767,7 @@ impl GuitarScoreApp {
             Window::PageBreak => self.page_break_here().map(|(on, _)| on),
             Window::ReturnOnStop => Some(self.settings.return_on_stop),
             Window::ChordList => page(&|setup| setup.chord_list),
+            Window::Diagrams => page(&|setup| setup.diagrams),
             Window::BarNumbers(numbers) => page(&|setup| setup.bar_numbers == numbers),
             Window::LyricPlace(place) => page(&|setup| setup.lyrics == place),
             Window::TabStems(place) => {
@@ -898,6 +907,7 @@ impl GuitarScoreApp {
             Window::Loop => self.set_loop_selection(!on),
             Window::ReturnOnStop => self.set_return_on_stop(!on),
             Window::ChordList
+            | Window::Diagrams
             | Window::BarNumbers(_)
             | Window::LyricPlace(_)
             | Window::TabStems(_)
@@ -909,6 +919,7 @@ impl GuitarScoreApp {
                 if let Some(mut setup) = song.map(|song| song.page_setup()) {
                     match window {
                         Window::ChordList => setup.chord_list = !on,
+                        Window::Diagrams => setup.diagrams = !on,
                         Window::BarNumbers(numbers) => setup.bar_numbers = numbers,
                         Window::LyricPlace(place) => setup.lyrics = place,
                         Window::TabStems(place) => {

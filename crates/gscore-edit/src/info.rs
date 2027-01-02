@@ -1206,6 +1206,11 @@ const PAGE_PARAMS: &[ParamInfo] = &[
         "The track's chords at the top of the score: true or false",
     ),
     page_mm(
+        "diagrams",
+        "true",
+        "Diagrams with the chords over the beats, not the names alone: true or false",
+    ),
+    page_mm(
         "bar_numbers",
         "all",
         "The bars with a number: all, line (the first of each line) or none",

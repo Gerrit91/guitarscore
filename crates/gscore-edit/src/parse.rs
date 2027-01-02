@@ -1864,6 +1864,7 @@ fn page_setup_arg(args: &mut Args) -> Result<PageSetup, ParseError> {
         running_header: bool_or(args, "header", d.running_header)?,
         tab_rhythm: bool_or(args, "tab_rhythm", d.tab_rhythm)?,
         chord_list: bool_or(args, "chord_list", d.chord_list)?,
+        diagrams: bool_or(args, "diagrams", d.diagrams)?,
         bar_numbers: match args.take("bar_numbers") {
             Some(text) => gscore_model::BarNumbers::ALL
                 .into_iter()

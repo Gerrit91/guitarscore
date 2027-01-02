@@ -1473,7 +1473,7 @@ impl Command {
             }
             Command::SetPageSetup { setup } => format!(
                 "{id} width={} height={} top={} right={} bottom={} left={} scale={} \
-                 page_numbers={} copyright={} header={} tab_rhythm={} chord_list={} \
+                 page_numbers={} copyright={} header={} tab_rhythm={} chord_list={} diagrams={} \
                  bar_numbers={} lyrics={} dynamics={} slide_text={} concert_tone={} \
                  standard_reading={} tab_voices={} first_indent={} line_space={}",
                 setup.width_mm,
@@ -1488,6 +1488,7 @@ impl Command {
                 setup.running_header,
                 setup.tab_rhythm,
                 setup.chord_list,
+                setup.diagrams,
                 setup.bar_numbers.id(),
                 setup.lyrics.id(),
                 setup.dynamics,

@@ -13932,3 +13932,6 @@ Found in 87 files saved by Guitar Pro 8.
   of 396 notes under such diagrams agree), we read and wrote them from the nut. Files written by
   GuitarScore before are told by their missing `barsStates`. `ShowDiagram` and `ShowName` are read,
   written and can be switched in the chord window; a chord without its diagram is its name.
+- The style sheet's `System/drawChordInScore` is read and written: off, as in most songs Guitar Pro
+  writes, the chords over the beats are their names alone. In the page layout, `set_page_setup
+  diagrams=` and the command palette.

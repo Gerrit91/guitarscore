@@ -25,6 +25,7 @@ pub(crate) fn store(setup: &PageSetup, gp: &mut gscore_gp::page::PageSetup) {
     gp.score_size_proportion = f32::from(setup.scale_percent) / 100.0;
     gp.tab_rhythm = setup.tab_rhythm;
     gp.chord_list = setup.chord_list;
+    gp.hide_diagrams = !setup.diagrams;
     gp.bar_numbers = match setup.bar_numbers {
         BarNumbers::All => 0,
         BarNumbers::EachLine => 1,
@@ -76,6 +77,7 @@ pub(crate) fn load(gp: &gscore_gp::page::PageSetup) -> PageSetup {
         running_header: gp.header_and_footer & HEADER_FOOTER_RUNNING_HEADER != 0,
         tab_rhythm: gp.tab_rhythm,
         chord_list: gp.chord_list,
+        diagrams: !gp.hide_diagrams,
         bar_numbers: match gp.bar_numbers {
             1 => BarNumbers::EachLine,
             2 => BarNumbers::None,

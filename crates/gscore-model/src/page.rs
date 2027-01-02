@@ -102,6 +102,8 @@ pub struct PageSetup {
     pub tab_rhythm: bool,
     /// The chords of the shown tracks are listed at the top of the score.
     pub chord_list: bool,
+    /// Chords over the beats have their diagrams, not their names alone.
+    pub diagrams: bool,
     /// Which bars are numbered.
     pub bar_numbers: BarNumbers,
     /// Dynamics (*mf*, *f*, ...) are written. Crescendos stay either way.
@@ -226,6 +228,7 @@ impl Default for PageSetup {
             running_header: false,
             tab_rhythm: false,
             chord_list: false,
+            diagrams: true,
             bar_numbers: BarNumbers::All,
             lyrics: LyricPlace::Below,
             dynamics: true,

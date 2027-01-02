@@ -1067,7 +1067,7 @@ fn the_first_line_is_indented_and_lines_stand_as_far_apart_as_asked() {
 #[test]
 fn a_chord_without_its_diagram_is_its_name() {
     use gscore_model::{BeatIndex, BeatPosition, ChordDiagram, StaffIndex, VoiceIndex};
-    let drawn = |hide_grid: bool, hide_name: bool| {
+    let of_song = |diagrams: bool, hide_grid: bool, hide_name: bool| {
         let mut song = testing::song(&[GUITAR_6], 1).unwrap();
         let at = BeatPosition {
             track: TrackIndex::new(0),
@@ -1082,7 +1082,10 @@ fn a_chord_without_its_diagram_is_its_name() {
             ..ChordDiagram::of_shape("Gm9", &[-1, -1, 7, 8, 8, 10])
         };
         let _ = song.set_chord_diagram(at, Some(&chord)).unwrap();
-        let options = LayoutOptions::default();
+        let options = LayoutOptions {
+            diagrams,
+            ..LayoutOptions::default()
+        };
         let layout = layout_track(
             &song,
             TrackIndex::new(0),
@@ -1099,11 +1102,14 @@ fn a_chord_without_its_diagram_is_its_name() {
             .any(|op| matches!(op, DrawOp::Text { text, .. } if text == "7fr"));
         (named, first, layout.height)
     };
+    let drawn = |hide_grid, hide_name| of_song(true, hide_grid, hide_name);
     let (whole, name, grid) = (drawn(false, false), drawn(true, false), drawn(false, true));
     assert_eq!((whole.0, whole.1), (true, true));
     assert_eq!((name.0, name.1), (true, false));
     assert_eq!((grid.0, grid.1), (false, true));
     assert!(name.2 < whole.2);
+    // The page layout hides them all.
+    assert_eq!(of_song(false, false, false), name);
 }
 
 /// Two long chord names on beats close together stand beside each other.

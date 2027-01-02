@@ -65,7 +65,8 @@ step entry, and step entry ends it.
 ## Page settings
 
 **Settings › Page layout** has the paper, bar numbers, header and footer, tablature stems and
-**Chords at the top of the score**. They are saved with the song.
+**Chords at the top of the score**, and whether the chords over the beats have diagrams. They are
+saved with the song.
 
 **Spacing and font** there is yours and applies to every song:
 

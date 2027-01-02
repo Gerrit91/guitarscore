@@ -605,7 +605,9 @@ impl MeasureLayout {
             });
             data.octave = under_octave.map(|(_, sign)| sign);
             data.chord = beats.iter().find_map(|&(voice, beat)| {
-                Some((VoiceIndex::new(voice), beat.index(), beat.chord_diagram()?))
+                let mut diagram = beat.chord_diagram()?;
+                diagram.hide_grid |= !ctx.options.diagrams;
+                Some((VoiceIndex::new(voice), beat.index(), diagram))
             });
             if let Some(notation) = &ctx.notation {
                 data.notation = notation::column_items(beats, &held, notation, key)?;

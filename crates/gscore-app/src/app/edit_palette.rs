@@ -181,6 +181,8 @@ pub(super) struct PaletteSnapshot {
     pub(super) lyric_lines: Vec<gscore_model::LyricLine>,
     /// The page layout hides the lyrics.
     pub(super) lyrics_hidden: bool,
+    /// The page layout shows chords without their diagrams.
+    pub(super) diagrams_hidden: bool,
     /// The kind of instrument, which says how fingers are written.
     pub(super) instrument: gscore_model::InstrumentKind,
     /// The cursor's track, whose lyrics the lyrics dialog edits.
@@ -534,6 +536,7 @@ impl PaletteSnapshot {
             last_fret,
             lyric_lines,
             lyrics_hidden: song.page_setup().lyrics == gscore_model::LyricPlace::Hidden,
+            diagrams_hidden: !song.page_setup().diagrams,
             instrument: track.map_or(gscore_model::InstrumentKind::Strings, |track| {
                 track.instrument_kind()
             }),

@@ -201,6 +201,11 @@ fn score_fields(ui: &mut Ui, setup: &mut PageSetup) {
          beats stay.",
     );
     ui.add(super::style::switch(
+        &mut setup.diagrams,
+        "Diagrams with the chords over the beats",
+    ))
+    .on_hover_text("Off shows the chords' names alone, as Guitar Pro does unless told otherwise.");
+    ui.add(super::style::switch(
         &mut setup.dynamics,
         "Dynamics in the score",
     ))

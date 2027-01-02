@@ -785,6 +785,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 running_header: true,
                 tab_rhythm: true,
                 chord_list: true,
+                diagrams: false,
                 bar_numbers: gscore_model::BarNumbers::EachLine,
                 lyrics: gscore_model::LyricPlace::Hidden,
                 dynamics: false,
