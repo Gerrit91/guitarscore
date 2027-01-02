@@ -76,7 +76,7 @@ pub struct KeptPitch {
     /// The note's string, counted as GPIF counts it (1 is the lowest string).
     pub string: i8,
     pub fret: i16,
-    /// The open string's MIDI pitch when read (`None`: the staff had no such string).
+    /// The open string's MIDI pitch when read (`None`: a drum, or the staff had no such string).
     pub open: Option<i16>,
     /// The track's transposition in semitones when read.
     pub transpose: i32,

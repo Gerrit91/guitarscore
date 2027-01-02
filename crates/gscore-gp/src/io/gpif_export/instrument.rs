@@ -119,7 +119,7 @@ pub(super) fn written_pitch(
     if let Some(kept) = note.gpif_pitch.as_deref()
         && kept.string == note.string
         && kept.fret == note.value
-        && kept.open == open
+        && kept.open == open.filter(|_| !context.percussion)
         && kept.key.is_none_or(|key| key == context.key)
     {
         let mut transposed = kept.transposed.clone();

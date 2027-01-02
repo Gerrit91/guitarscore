@@ -215,5 +215,5 @@ fn a_very_high_note_and_a_drum_keep_the_usual_accidental() {
     let high = kept(0);
     assert_eq!(high.concert.midi(), 130);
     assert_eq!(high.concert, SpelledPitch::in_key(130, 7, false));
-    assert_eq!(kept(1).key, None);
+    assert_eq!((kept(1).key, kept(1).open), (None, None));
 }

@@ -1213,7 +1213,8 @@ fn keep_read_against(tracks: &mut [SongTrack], headers: &[MeasureHeader]) {
                     .flat_map(|beat| &mut beat.notes)
                 {
                     if let Some(kept) = note.gpif_pitch.as_deref_mut() {
-                        kept.open = gpif_open_pitch(staff.strings, kept.string);
+                        // A drum has no open string, so its pitch counts on a drum track only.
+                        kept.open = gpif_open_pitch(staff.strings, kept.string).filter(|_| !drums);
                         let own = at_pitch && kept.transposed == kept.concert;
                         kept.transpose = if own { 0 } else { transpose };
                         // A drum's pitch is the same in every key: it has no spelling.
