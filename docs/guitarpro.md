@@ -381,7 +381,7 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     along; Guitar Pro's per-track playback settings (`PalmMute`, `AutoAccentuation`,
     `PlayingStyle`, `UseOneChannelPerString`, `IconId`, `ForcedSound`) are
     kept element by element (`Track::gpif_playback`), `AutoBrush` and `LetRingThroughout`
-    in the track's settings as GP5 has them; the song's page header and footer
+    in the track's settings as GP5 has them, a key's `TransposeAs` on the bar's header; the song's page header and footer
     templates and its words-and-music credit are kept (`Song::page_header`,
     `page_footer`, `first_page_header`, `first_page_footer`, `words_and_music`); the whole
     master effect chain including its bypass, bypassed automations and automation points

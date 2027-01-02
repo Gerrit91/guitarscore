@@ -644,6 +644,12 @@ pub(super) fn merge_headers(
                 merged
                     .mid_tempo_signs
                     .clone_from(&taken.unwrap_or(&mine_h).mid_tempo_signs);
+                // How a transposed key is written goes with the key taken.
+                let taken = [&mine_h, &theirs_h].into_iter().find(|side| {
+                    side.key_signature == merged.key_signature
+                        && side.key_as_sharps != base_h.key_as_sharps
+                });
+                merged.key_as_sharps = taken.unwrap_or(&mine_h).key_as_sharps;
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, free_time, bar);
                 merge_header_field!(
                     resolver,

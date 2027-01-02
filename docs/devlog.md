@@ -13921,3 +13921,4 @@ Found in 87 files saved by Guitar Pro 8.
 - A track can let every note ring without a mark (`LetRingThroughout`, GP5's track flag, which
   was read and never used): played, saved, in Track properties, `set_track_let_ring`. Palm muted,
   staccato and dead notes stay short. `AutoBrush` goes from GP5 to GP7 and back too.
+- A key's `TransposeAs` (sharps or flats once transposed) is kept in a save while the key stays.

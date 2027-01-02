@@ -107,10 +107,6 @@ const VERDICTS: &[(&str, Verdict)] = &[
         Verdict::Rebuilt("names in a drum kit's notation table (the track's name is kept)"),
     ),
     (
-        "MasterBar <TransposeAs>",
-        Verdict::Rebuilt("a per-bar default"),
-    ),
-    (
         "Lyrics <Line>",
         Verdict::Rebuilt("an empty lyrics line (a line with text counts as Lyrics text)"),
     ),

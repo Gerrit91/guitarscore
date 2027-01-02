@@ -111,6 +111,8 @@ pub(crate) struct Key {
     pub accidental_count: i32,
     #[serde(rename = "Mode", default)]
     pub mode: String,
+    #[serde(rename = "TransposeAs", default)]
+    pub transpose_as: Option<String>,
 }
 
 impl Default for Key {
@@ -118,6 +120,7 @@ impl Default for Key {
         Key {
             accidental_count: 0,
             mode: "Major".to_string(),
+            transpose_as: None,
         }
     }
 }

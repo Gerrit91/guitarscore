@@ -800,8 +800,16 @@ impl WriteGpifInGpifStringOrder for Song {
             } else {
                 "Major"
             };
+            let spelled = mh
+                .key_as_sharps
+                .filter(|(key, _)| *key == mh.key_signature.key);
+            let spelled = match spelled {
+                Some((_, true)) => "<TransposeAs>Sharps</TransposeAs>",
+                Some((_, false)) => "<TransposeAs>Flats</TransposeAs>",
+                None => "",
+            };
             xml.push_str(&format!(
-                "<Key><AccidentalCount>{}</AccidentalCount><Mode>{mode}</Mode></Key>",
+                "<Key><AccidentalCount>{}</AccidentalCount><Mode>{mode}</Mode>{spelled}</Key>",
                 mh.key_signature.key
             ));
             let bar_ids = (0..staff_count)

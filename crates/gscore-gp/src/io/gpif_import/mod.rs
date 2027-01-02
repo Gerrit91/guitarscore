@@ -393,6 +393,11 @@ impl SongGpifOps for Song {
             if let Some(key) = &mb.key {
                 mh.key_signature.key = low_i8(key.accidental_count);
                 mh.key_signature.is_minor = key.mode == "Minor";
+                mh.key_as_sharps = match key.transpose_as.as_deref() {
+                    Some("Sharps") => Some((mh.key_signature.key, true)),
+                    Some("Flats") => Some((mh.key_signature.key, false)),
+                    _ => None,
+                };
             }
 
             // Tempo at this bar (a change later in the bar goes on its beat, see `tempo`;

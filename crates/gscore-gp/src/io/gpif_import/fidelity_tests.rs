@@ -418,3 +418,27 @@ fn let_ring_throughout_and_brush_survive_a_save() {
     gp5.read_gp5(&gp7.write((5, 1, 0), None).unwrap()).unwrap();
     check(&gp5);
 }
+
+/// How GP7 spells a transposed key stays while the bar has the key it was read with.
+#[test]
+fn a_keys_spelling_survives_a_save() {
+    use crate::model::{Measure, MeasureHeader, Song, Track};
+    let mut song = Song {
+        measure_headers: vec![MeasureHeader::default(); 3],
+        channels: vec![Default::default(); 64],
+        tracks: vec![Track {
+            measures: vec![Measure::default(); 3],
+            ..Track::default()
+        }],
+        ..Song::default()
+    };
+    song.measure_headers[0].key_as_sharps = Some((0, false));
+    song.measure_headers[1].key_as_sharps = Some((0, true));
+    // Read with another key than the bar has now.
+    song.measure_headers[2].key_as_sharps = Some((3, true));
+    let mut gp7 = Song::default();
+    gp7.read_gp(&song.write_gp().unwrap()).unwrap();
+    let headers = gp7.measure_headers.iter();
+    let spelled: Vec<_> = headers.map(|header| header.key_as_sharps).collect();
+    assert_eq!(spelled, [Some((0, false)), Some((0, true)), None]);
+}
