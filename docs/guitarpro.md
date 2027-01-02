@@ -379,8 +379,9 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     (Guitar Pro's `Sound` automations) are kept on their bar (`Measure::sound_changes`) and
     written as `<Track><Automations>` again, bar 0's too, so editing bars carries them
     along; Guitar Pro's per-track playback settings (`PalmMute`, `AutoAccentuation`,
-    `AutoBrush`, `PlayingStyle`, `UseOneChannelPerString`, `IconId`, `ForcedSound`) are
-    kept element by element (`Track::gpif_playback`); the song's page header and footer
+    `PlayingStyle`, `UseOneChannelPerString`, `IconId`, `ForcedSound`) are
+    kept element by element (`Track::gpif_playback`), `AutoBrush` and `LetRingThroughout`
+    in the track's settings as GP5 has them; the song's page header and footer
     templates and its words-and-music credit are kept (`Song::page_header`,
     `page_footer`, `first_page_header`, `first_page_footer`, `words_and_music`); the whole
     master effect chain including its bypass, bypassed automations and automation points

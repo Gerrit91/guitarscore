@@ -4494,6 +4494,23 @@ fn another_instrument_keeps_the_notes() {
     );
 }
 
+/// The switch for a track that rings throughout: one step to undo, and not for drums.
+#[test]
+fn the_properties_let_a_track_ring_throughout() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    let rings = |harness: &Harness<'static, GuitarScoreApp>| {
+        song(harness).track(TrackIndex::new(0)).unwrap().lets_ring()
+    };
+    open_properties(&mut harness);
+    harness.get_by_label("Let ring throughout").click();
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert!(rings(&harness));
+    undo(&mut harness);
+    assert!(!rings(&harness));
+}
+
 /// Of a track with several sounds, the window changes the first.
 #[test]
 fn the_properties_change_the_first_sound_alone() {

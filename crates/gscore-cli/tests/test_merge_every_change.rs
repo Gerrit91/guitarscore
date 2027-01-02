@@ -223,6 +223,7 @@ const CHANGES: &[(&str, &str)] = &[
     ("", "set_track_pan track=1 pan=111"),
     ("", "set_track_reverb track=1 reverb=77"),
     ("", "set_track_chorus track=1 chorus=55"),
+    ("", "set_track_let_ring track=1 on=true"),
     ("", "set_track_mute track=1 mute=true"),
     ("", "set_track_solo track=1 solo=true"),
     ("", "set_track_program track=1 program=61"),

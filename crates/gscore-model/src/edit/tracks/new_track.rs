@@ -45,6 +45,7 @@ pub(super) fn fresh_track(
     track.solo = false;
     track.mute = false;
     track.visible = true;
+    track.settings.auto_let_ring = false;
     track.session_key = crate::score_views::new_track_key();
     track.channel_index = channel;
     track.color = TrackColor::DEFAULT.rgb() as i32;

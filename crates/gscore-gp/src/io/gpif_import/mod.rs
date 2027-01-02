@@ -576,6 +576,17 @@ impl SongGpifOps for Song {
                 track.gpif_sounds = raw.sounds.clone();
                 track.gpif_audio_engine = raw.audio_engine.clone();
                 track.gpif_playback = raw.playback.clone();
+                // Both are settings of the track (GP5 has them too); the writer puts them back.
+                let mut take = |name: &str| {
+                    let before = track.gpif_playback.len();
+                    track
+                        .gpif_playback
+                        .retain(|element| !element.trim_start().starts_with(name));
+                    track.gpif_playback.len() < before
+                };
+                let (let_ring, brush) = (take("<LetRingThroughout"), take("<AutoBrush"));
+                track.settings.auto_let_ring = let_ring;
+                track.settings.auto_brush = brush;
                 track.gpif_instrument_set = raw.instrument_set.clone();
                 track.gpif_channel_strip = raw.channel_strip.clone();
             }

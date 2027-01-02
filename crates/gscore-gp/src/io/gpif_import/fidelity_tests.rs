@@ -385,3 +385,36 @@ fn a_tempo_keeps_the_note_it_counts() {
     let written = song.write_gpif_xml().unwrap();
     assert!(written.contains("<Value>90 2</Value>") && !written.contains("60.5"));
 }
+
+/// Two settings of a track that GP5 has too.
+#[test]
+fn let_ring_throughout_and_brush_survive_a_save() {
+    use crate::model::{Measure, MeasureHeader, Song, Track};
+    let track = Track {
+        measures: vec![Measure::default()],
+        ..Track::default()
+    };
+    let mut song = Song {
+        measure_headers: vec![MeasureHeader::default()],
+        channels: vec![Default::default(); 64],
+        tracks: vec![track; 2],
+        ..Song::default()
+    };
+    song.tracks[0].settings.auto_let_ring = true;
+    song.tracks[0].settings.auto_brush = true;
+    let check = |read: &Song| {
+        let set = |track: &Track| (track.settings.auto_let_ring, track.settings.auto_brush);
+        assert_eq!(set(&read.tracks[0]), (true, true));
+        assert_eq!(set(&read.tracks[1]), (false, false));
+    };
+    let mut gp7 = Song::default();
+    gp7.read_gp(&song.write_gp().unwrap()).unwrap();
+    check(&gp7);
+    // And once more, from what was read, and to GP5.
+    let mut again = Song::default();
+    again.read_gp(&gp7.write_gp().unwrap()).unwrap();
+    check(&again);
+    let mut gp5 = Song::default();
+    gp5.read_gp5(&gp7.write((5, 1, 0), None).unwrap()).unwrap();
+    check(&gp5);
+}

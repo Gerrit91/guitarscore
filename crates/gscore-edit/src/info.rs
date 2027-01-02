@@ -1009,6 +1009,23 @@ pub(crate) const SET_TRACK_CHORUS: CommandInfo = CommandInfo {
     params: &[TRACK, CHORUS],
 };
 
+pub(crate) const SET_TRACK_LET_RING: CommandInfo = CommandInfo {
+    id: "set_track_let_ring",
+    aliases: &[],
+    label: "Let a track ring throughout",
+    help: "Every note rings on without a let ring mark, except palm muted, staccato and dead \
+           notes. Not for drums.",
+    params: &[
+        TRACK,
+        ParamInfo {
+            name: "on",
+            required: true,
+            default: None,
+            help: "true to let every note ring, false for only the marked ones",
+        },
+    ],
+};
+
 pub(crate) const SET_TRACK_MUTE: CommandInfo = CommandInfo {
     id: "set_track_mute",
     aliases: &[],
@@ -2471,6 +2488,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_GRAND_STAFF,
     SET_MASTER_VOLUME,
     SET_MASTER_PAN,
+    SET_TRACK_LET_RING,
     SET_TRACK_MUTE,
     SET_TRACK_SOLO,
     SET_TRACK_PROGRAM,

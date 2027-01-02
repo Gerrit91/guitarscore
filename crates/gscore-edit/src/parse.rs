@@ -709,6 +709,10 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             chorus: midi_value_arg(args, "chorus")?,
         }),
+        "set_track_let_ring" => Ok(Command::SetTrackLetRing {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            on: bool_arg(args, "on")?,
+        }),
         "set_track_mute" => Ok(Command::SetTrackMute {
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             mute: bool_arg(args, "mute")?,

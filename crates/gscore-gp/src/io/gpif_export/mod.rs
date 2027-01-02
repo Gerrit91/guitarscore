@@ -272,6 +272,12 @@ impl WriteGpifInGpifStringOrder for Song {
             // GuitarScore addition: Guitar Pro's per-track playback settings (its icon,
             // palm-mute strength, playing style, ...), kept exactly as the file had them.
             let stringed = track.has_tuning && track.is_string_instrument();
+            if track.settings.auto_brush {
+                xml.push_str("<AutoBrush />");
+            }
+            if track.settings.auto_let_ring {
+                xml.push_str("<LetRingThroughout />");
+            }
             if !track.gpif_playback.is_empty() {
                 let mut use_one = track
                     .gpif_playback

@@ -358,6 +358,10 @@ enum ChangeKind {
         previous: bool,
     },
     /// A track's mute or solo flag changed.
+    TrackLetRing {
+        at: TrackIndex,
+        previous: bool,
+    },
     TrackFlag {
         at: TrackIndex,
         flag: MixFlag,
@@ -938,6 +942,7 @@ impl Change {
             | ChangeKind::TrackMoved { .. }
             | ChangeKind::TrackColor { .. }
             | ChangeKind::TrackFlag { .. }
+            | ChangeKind::TrackLetRing { .. }
             | ChangeKind::TrackNotationTranspose { .. }
             | ChangeKind::TrackCapo { .. }
             | ChangeKind::SongTranspose { .. }
@@ -1353,6 +1358,10 @@ impl Song {
             }
             ChangeKind::TrackVisible { at, previous } => self.edit_track_settings(|inner| {
                 track_mut(inner, *at)?.visible = *previous;
+                Ok(())
+            }),
+            ChangeKind::TrackLetRing { at, previous } => self.edit_track_settings(|inner| {
+                track_mut(inner, *at)?.settings.auto_let_ring = *previous;
                 Ok(())
             }),
             ChangeKind::TrackFlag { at, flag, previous } => self.edit_track_settings(|inner| {

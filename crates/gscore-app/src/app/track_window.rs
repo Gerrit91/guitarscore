@@ -137,6 +137,8 @@ struct Choices {
     strings: Vec<u8>,
     tuning_name: Option<String>,
     capo: u8,
+    /// Every note rings on.
+    let_ring: bool,
     staves: TrackStaves,
     /// The clef to write, unless it stays.
     clef: Option<Clef>,
@@ -204,6 +206,7 @@ impl GuitarScoreApp {
             strings: strings.collect(),
             tuning_name: view.own_tuning_name().map(str::to_owned),
             capo: view.capo().unwrap_or(0),
+            let_ring: view.lets_ring(),
             staves: view.staves(),
             clef: None,
             grand: view.staff_count() > 1,
@@ -416,6 +419,7 @@ impl TrackWindow {
                 strings: Vec::new(),
                 tuning_name: None,
                 capo: 0,
+                let_ring: false,
                 staves: TrackStaves::default(),
                 clef: None,
                 grand: false,
@@ -728,6 +732,17 @@ impl TrackWindow {
                 });
             });
         }
+        ui.add_space(8.0);
+        ui.add_enabled_ui(!new.drums, |ui| {
+            let mut shown = new.let_ring && !new.drums;
+            let response = ui
+                .checkbox(&mut shown, "Let ring throughout")
+                .on_hover_text("Every note rings on, without a let ring mark in the score")
+                .on_disabled_hover_text("Drums ring out anyway");
+            if response.changed() {
+                new.let_ring = shown;
+            }
+        });
         if let Some(choice) = picked {
             self.choose_sound(choice, offer.drums);
         }
@@ -869,6 +884,7 @@ impl TrackWindow {
             strings: own.strings.to_vec(),
             tuning_name: None,
             capo: 0,
+            let_ring: self.choices.let_ring,
             staves: own.staves,
             clef: Some(own.clef),
             grand: own.grand,
@@ -1068,6 +1084,10 @@ impl Choices {
         if let Some(clef) = self.clef.filter(|_| !drums) {
             commands.push(clefs(track, clef, bars));
         }
+        if self.let_ring != before.let_ring && !drums {
+            let on = self.let_ring;
+            commands.push(Command::SetTrackLetRing { track, on });
+        }
         if self.grand && !before.grand && !drums {
             commands.push(Command::SetGrandStaff { track, on: true });
         }
@@ -1156,6 +1176,9 @@ impl Choices {
         });
         if self.grand && !self.drums {
             commands.push(Command::SetGrandStaff { track, on: true });
+        }
+        if self.let_ring && !self.drums {
+            commands.push(Command::SetTrackLetRing { track, on: true });
         }
         // The program, or the drum kit in the percussion bank.
         commands.push(Command::SetTrackProgram {

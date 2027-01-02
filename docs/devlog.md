@@ -13913,3 +13913,11 @@ shown (`MeasurePlace::in_rest_run`), and the alignment guide does not snap to it
   sound at the start of a later bar, as a bar read from a GP7 file does not say which it is.
   And a note's slides were kept in the order they were added, a saved song's in the file's
   order, so the two were not the same.
+
+## 2027-01-02 — Let ring throughout
+
+Found in 87 files saved by Guitar Pro 8.
+
+- A track can let every note ring without a mark (`LetRingThroughout`, GP5's track flag, which
+  was read and never used): played, saved, in Track properties, `set_track_let_ring`. Palm muted,
+  staccato and dead notes stay short. `AutoBrush` goes from GP5 to GP7 and back too.

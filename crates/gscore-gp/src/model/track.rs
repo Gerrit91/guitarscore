@@ -18,6 +18,8 @@ pub struct TrackSettings {
     pub force_channels: bool,
     pub diagram_list: bool,
     pub diagram_in_score: bool,
+    /// Every note of the track rings on, without a mark of its own (GP7's "Let ring
+    /// throughout").
     pub auto_let_ring: bool,
     pub auto_brush: bool,
     pub extend_rhythmic: bool,

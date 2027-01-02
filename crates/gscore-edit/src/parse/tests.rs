@@ -806,6 +806,10 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             semitones: -9,
             octave: 1,
         },
+        Command::SetTrackLetRing {
+            track: TrackIndex::new(1),
+            on: true,
+        },
         Command::SetGrandStaff {
             track: TrackIndex::new(1),
             on: true,

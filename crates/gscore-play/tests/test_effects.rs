@@ -134,6 +134,35 @@ fn palm_mute_shortens_and_let_ring_holds() {
     );
 }
 
+/// A track that lets everything ring plays as if each note had the mark, but for those cut
+/// short on purpose.
+#[test]
+fn a_track_rings_throughout_without_marks() {
+    let track = TrackIndex::new(0);
+    let offs = |song: &Song| note_offs(&Sequence::new(song, None).unwrap());
+    let plain = two_beats();
+    let mut throughout = two_beats();
+    let change = throughout.set_track_let_ring(track, true).unwrap();
+    let mut marked = two_beats();
+    for (beat, notes) in [(0, 6), (1, 5)] {
+        let _ = marked.set_note_effect(at(beat), string(notes), NoteEffect::LetRing(true));
+    }
+    assert_eq!(offs(&throughout), offs(&marked));
+    assert_ne!(offs(&throughout), offs(&plain));
+
+    for short in [NoteEffect::PalmMute(true), NoteEffect::Staccato(true)] {
+        let (mut rings, mut plain) = (throughout.clone(), plain.clone());
+        for song in [&mut rings, &mut plain] {
+            let _ = song
+                .set_note_effect(at(0), string(6), short.clone())
+                .unwrap();
+        }
+        assert_eq!(offs(&rings)[0], offs(&plain)[0], "{short:?}");
+    }
+    throughout.revert(&change).unwrap();
+    assert_eq!(offs(&throughout), offs(&plain));
+}
+
 #[test]
 fn a_brush_stroke_spreads_the_chord() {
     let mut song = testing::song_with_notes(&[(
