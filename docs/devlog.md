@@ -13976,3 +13976,16 @@ Found in 87 files saved by Guitar Pro 8.
 - The synthesizer runs it after the transposition and before the recording's volume
   (`recording_voice.rs`, in the browser too). The voice reads ahead by what the effects hold back, so a
   plugin or pitch block does not put the recording behind the score; an echo sounds on after a stop.
+- A block that does not work in a chain (a Send on the recording, the master or a drum part, a second
+  Send) is listed greyed out with the reason; so is the wah's **Signs** mode off a track's own chain.
+- The sync strip has a button for saving the audio in the file.
+
+## 2027-01-02 — The video's picture in the corner, more recent songs
+
+- Linux: closing a song with a video, with another such song behind it, showed the old picture in the
+  window's upper left corner for a frame. The web view was made visible again before it had a place,
+  and WebKit draws its last picture at full size even in a view without one. A removed video stays
+  parked outside the window now, and the view is clipped to its rectangle (`gscore-gtk/src/video.rs`;
+  reproduced and checked frame by frame in a headless mutter).
+- 200 recent songs are kept (20 before). **File › Open Recent** lists the newest 20 and the pinned ones;
+  the start page and the command palette search them all.

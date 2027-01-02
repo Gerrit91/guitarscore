@@ -118,6 +118,14 @@ struct Origin {
 }
 
 impl Palette {
+    /// The palette asking for an open or a recent song.
+    pub(super) fn songs() -> Self {
+        Self {
+            steps: vec![(Ask::Song, String::new())],
+            ..Self::default()
+        }
+    }
+
     /// Lets what was chosen ask for its value.
     fn ask(&mut self, ask: Ask) {
         let before = std::mem::take(&mut self.query);
@@ -549,15 +557,17 @@ impl GuitarScoreApp {
         match palette.steps.last() {
             Some((Ask::Song, _)) => {
                 let query = normalize(&palette.query);
+                let rows = self.song_rows().into_iter();
+                let rows = rows.filter_map(|row| row.matching(&query));
                 return Listing {
                     title: "Go: Tab or recent song".to_owned(),
                     hint: "An open song, or one opened lately".to_owned(),
-                    rows: sorted(
-                        self.song_rows()
-                            .into_iter()
-                            .filter_map(|row| row.matching(&query)),
-                        &[],
-                    ),
+                    // To look through: the newest first.
+                    rows: if query.is_empty() {
+                        rows.collect()
+                    } else {
+                        sorted(rows, &[])
+                    },
                 };
             }
             Some((Ask::Tone, _)) => {

@@ -54,6 +54,7 @@ impl GuitarScoreApp {
                     }
                     let mut chosen = None;
                     let mut clear = false;
+                    let mut search = false;
                     paged_menu::submenu(ui, "Open Recent", |ui| {
                         if !self.settings.has_recent_files() {
                             ui.label("No recent files");
@@ -77,7 +78,8 @@ impl GuitarScoreApp {
                         {
                             ui.separator();
                         }
-                        for path in &self.settings.recent_files {
+                        let listed = crate::settings::MENU_RECENT_FILES;
+                        for path in self.settings.recent_files.iter().take(listed) {
                             if self.settings.is_recent_pinned(path) {
                                 continue;
                             }
@@ -95,6 +97,16 @@ impl GuitarScoreApp {
                             }
                         }
                         ui.separator();
+                        // The older ones are found by name.
+                        if self.settings.recent_files.len() > listed
+                            && ui
+                                .button("Search Recent Songs…")
+                                .on_hover_text("Type a part of its name")
+                                .clicked()
+                        {
+                            search = true;
+                            ui.close();
+                        }
                         if ui
                             .add_enabled(
                                 !self.settings.recent_files.is_empty(),
@@ -109,6 +121,9 @@ impl GuitarScoreApp {
                     if clear {
                         self.settings.clear_recent_files();
                         self.save_settings();
+                    }
+                    if search {
+                        self.command_palette = Some(super::command_palette::Palette::songs());
                     }
                     if let Some(path) = chosen {
                         self.open(path, ui.ctx());
@@ -309,11 +324,7 @@ impl GuitarScoreApp {
                                         "Save the Audio in the File",
                                     ),
                                 )
-                                .on_hover_text(
-                                    "The song plays with its recording on any computer, also in \
-                                     Guitar Pro 8. The file gets larger, about 1.5 MB a minute. \
-                                     Share links never hold the recording",
-                                )
+                                .on_hover_text(Self::IN_FILE_TIP)
                                 .on_disabled_hover_text(why_not.unwrap_or_default())
                                 .changed()
                             {
