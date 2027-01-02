@@ -1732,9 +1732,14 @@ impl GuitarScoreApp {
                             );
                         }
                     }
+                    let tempos = tempo_labels(preview.as_ref().unwrap_or(&state.points), &ticks);
                     let mut free_from = f32::NEG_INFINITY;
                     let mut flags = Vec::new();
-                    for (index, x) in &markers {
+                    // Beside a flag, the tempo the recording goes on at from there, where
+                    // it fits before the next marker.
+                    let next_x = markers.iter().skip(1).map(|(_, x)| *x);
+                    let next_x = next_x.chain([rect.right()]);
+                    for ((index, x), next_x) in markers.iter().zip(next_x) {
                         let Some(&point) = state.points.get(*index) else {
                             continue;
                         };
@@ -1776,6 +1781,21 @@ impl GuitarScoreApp {
                         if on_top(*index) || *x >= free_from {
                             if !on_top(*index) {
                                 free_from = *x + size.x + 2.0;
+                            }
+                            if let Some(tempo) = tempos.get(*index).cloned().flatten() {
+                                let galley = painter.layout_no_wrap(
+                                    tempo,
+                                    FontId::proportional(10.0),
+                                    tokens.text.gamma_multiply(dim),
+                                );
+                                let at = pos2(*x + size.x + 2.0, rect.top());
+                                let plate = Rect::from_min_size(at, galley.size() + vec2(6.0, 2.0));
+                                if plate.right() + 2.0 <= next_x {
+                                    let ground = Color32::from_black_alpha(190);
+                                    painter.rect_filled(plate, 2.0, ground.gamma_multiply(dim));
+                                    let text = plate.min + vec2(3.0, 1.0);
+                                    painter.galley(text, galley, tokens.text);
+                                }
                             }
                             flags.push((
                                 Rect::from_min_size(pos2(*x, rect.top()), size),
@@ -2343,6 +2363,40 @@ pub(super) fn point_ticks(
             .ok()
         })
         .collect()
+}
+
+/// The tempo the recording plays at from each point to the next, in quarters a minute, where
+/// it is another than before (`ticks`: where the points are played). The last point goes on
+/// as before it, so it has none.
+fn tempo_labels(points: &[MediaPoint], ticks: &[Option<u64>]) -> Vec<Option<String>> {
+    let mut labels = vec![None; points.len()];
+    let mut placed: Vec<(usize, u64, i64)> = points
+        .iter()
+        .zip(ticks)
+        .enumerate()
+        .filter_map(|(index, (point, tick))| Some((index, (*tick)?, point.media_micros)))
+        .collect();
+    placed.sort_by_key(|(_, _, micros)| *micros);
+    let mut before = None;
+    for pair in placed.windows(2) {
+        let [(index, tick, micros), (_, next_tick, next_micros)] = pair else {
+            continue;
+        };
+        let quarters = next_tick.saturating_sub(*tick) as f64 / f64::from(gscore_play::PPQ);
+        let minutes = next_micros.saturating_sub(*micros) as f64 / 60_000_000.0;
+        if quarters <= 0.0 || minutes <= 0.0 {
+            continue;
+        }
+        // In tenths: what is shown decides whether it changed.
+        let tempo = (quarters / minutes * 10.0).round() / 10.0;
+        if before != Some(tempo) {
+            before = Some(tempo);
+            if let Some(label) = labels.get_mut(*index) {
+                *label = Some(format!("{tempo} BPM"));
+            }
+        }
+    }
+    labels
 }
 
 /// Puts `new` (whose beat plays at `tick`) among `points` (played at `ticks`): it replaces
@@ -3515,6 +3569,31 @@ mod tests {
         }
         let sequence = Sequence::new(&song, None).expect("sequence");
         (song, sequence)
+    }
+
+    #[test]
+    fn a_marker_says_the_tempo_from_it_on_where_it_changes() {
+        let at = |measure, seconds: f64| MediaPoint {
+            measure,
+            beat: 0,
+            occurrence: 0,
+            media_micros: (seconds * 1e6) as i64,
+            auto: false,
+        };
+        let bar = u64::from(gscore_play::PPQ) * 4;
+        // 120, 120 again (a hair off), then 96, a point that does not fit, and the last.
+        let points = [
+            at(0, 1.0),
+            at(1, 3.0),
+            at(2, 5.000_1),
+            at(9, 6.0),
+            at(3, 7.500_1),
+        ];
+        let ticks = [Some(0), Some(bar), Some(bar * 2), None, Some(bar * 3)];
+        let labels = tempo_labels(&points, &ticks);
+        let shown: Vec<Option<&str>> = labels.iter().map(Option::as_deref).collect();
+        assert_eq!(shown, [Some("120 BPM"), None, Some("96 BPM"), None, None]);
+        assert!(tempo_labels(&[], &[]).is_empty());
     }
 
     #[test]
