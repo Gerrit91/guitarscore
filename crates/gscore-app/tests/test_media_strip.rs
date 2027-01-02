@@ -3106,6 +3106,14 @@ fn a_click_on_a_media_row_never_shows_a_track() {
 fn the_strip_has_the_audio_saved_in_the_file() {
     let (mut harness, dir) = linked(false);
     let button = "Save the audio in the file";
+    // Its tip says how much larger the file gets: the recording as it is saved.
+    harness.get_by_label(button).hover();
+    settle(&mut harness);
+    harness.run_steps(60);
+    let wav = std::fs::read(dir.join("take.wav")).unwrap();
+    let saved = gscore_audio::compressed_recording(&wav, "wav").unwrap();
+    let size = format!("The audio adds {:.1} KB", saved.unwrap().len() as f64 / 1e3);
+    harness.get_by_label_contains(&size);
     harness.get_by_label(button).click();
     harness.run();
     assert_eq!(media_json(&harness)["in_file"], true);

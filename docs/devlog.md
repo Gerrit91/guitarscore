@@ -13978,7 +13978,9 @@ Found in 87 files saved by Guitar Pro 8.
   plugin or pitch block does not put the recording behind the score; an echo sounds on after a stop.
 - A block that does not work in a chain (a Send on the recording, the master or a drum part, a second
   Send) is listed greyed out with the reason; so is the wah's **Signs** mode off a track's own chain.
-- The sync strip has a button for saving the audio in the file.
+- The sync strip has a button for saving the audio in the file. Its tip (and the menu entry's) says how
+  much the audio adds: pointing at it makes the recording ready in the background, as the save does, and
+  the save uses that. An estimate would not do: at the same setting, music takes 1.3 to 2.4 MB a minute.
 
 ## 2027-01-02 — The video's picture in the corner, more recent songs
 

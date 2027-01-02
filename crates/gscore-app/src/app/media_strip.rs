@@ -923,7 +923,7 @@ impl GuitarScoreApp {
                             }
                             unlink.on_disabled_hover_text("Unlink audio\nNo recording is linked");
                             let in_file_tip =
-                                format!("Save the audio in the file\n{}", Self::IN_FILE_TIP);
+                                format!("Save the audio in the file\n{}", self.in_file_tip());
                             let save = ui
                                 .add_enabled_ui(no_file.is_none(), |ui| {
                                     icons::toggle_button(
@@ -938,9 +938,12 @@ impl GuitarScoreApp {
                             if save.clicked() {
                                 actions.push(Action::SaveInFile(!in_file));
                             }
+                            if no_file.is_none() && save.contains_pointer() {
+                                self.size_recording(ui.ctx());
+                            }
                             save.on_disabled_hover_text(format!(
                                 "Save the audio in the file\n{}",
-                                no_file.unwrap_or_default()
+                                self.not_in_file_tip(no_file.unwrap_or_default())
                             ));
                             // The speaker shows or hides the volume and mute underneath the row.
                             let volume = ui

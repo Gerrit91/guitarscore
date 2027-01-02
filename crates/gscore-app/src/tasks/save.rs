@@ -23,12 +23,7 @@ fn embedded(
     read: Result<(Vec<u8>, String), String>,
 ) -> (Song, String) {
     let read = read.and_then(|(audio, extension)| {
-        if audio.len() > MAX_EMBEDDED_BYTES {
-            return Err(format!(
-                "its {} MB are more than a song file can hold",
-                audio.len() / 1_000_000
-            ));
-        }
+        fits_in_file(audio.len())?;
         Ok((audio, extension))
     });
     match read {
@@ -52,6 +47,17 @@ fn embedded(
         ),
         Err(why) => (song, format!("; the recording is not in the file: {why}")),
     }
+}
+
+/// `bytes` of audio, if a song file can hold that much.
+fn fits_in_file(bytes: usize) -> Result<usize, String> {
+    if bytes > MAX_EMBEDDED_BYTES {
+        return Err(format!(
+            "its {} MB are more than a song file can hold",
+            bytes / 1_000_000
+        ));
+    }
+    Ok(bytes)
 }
 
 /// The extension of the file called `name`.
@@ -96,6 +102,40 @@ fn prepared(path: &std::path::Path) -> Result<(Vec<u8>, String), String> {
 }
 
 impl Tasks {
+    /// Finds out in the background how large the recording at `path` is in a song's file, by
+    /// making it ready for one: a save after this has it at once.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn size_recording(
+        &mut self,
+        path: PathBuf,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        let wanted = path.clone();
+        let failure = move |why| Event::SizedRecording {
+            path: wanted,
+            result: Err(why),
+        };
+        self.spawn_with_failure("recording size", ctx, failure, move || {
+            let result = prepared(&path).and_then(|(audio, _)| fits_in_file(audio.len()));
+            Event::SizedRecording { path, result }
+        })
+    }
+
+    /// How large the recording linked as `path` is in a song's file: the browser puts it in
+    /// as it is, and its size is part of its name.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn size_recording(
+        &mut self,
+        path: PathBuf,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        let result = crate::recording_store::linked_size(&path)
+            .ok_or_else(|| "it is on another computer".to_owned())
+            .and_then(fits_in_file);
+        self.deliver(Event::SizedRecording { path, result }, ctx);
+        Ok(())
+    }
+
     /// Saves `song` (editor `revision`) to `path` as `.gp` in the background, with the
     /// safe-save procedure of `gscore-session`.
     #[cfg(not(target_arch = "wasm32"))]

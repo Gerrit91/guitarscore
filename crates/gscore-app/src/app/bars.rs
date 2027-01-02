@@ -316,7 +316,7 @@ impl GuitarScoreApp {
                                 ui.close();
                             }
                             let (mut in_file, why_not) = self.recording_in_file();
-                            if ui
+                            let save = ui
                                 .add_enabled(
                                     why_not.is_none(),
                                     egui::Checkbox::new(
@@ -324,10 +324,14 @@ impl GuitarScoreApp {
                                         "Save the Audio in the File",
                                     ),
                                 )
-                                .on_hover_text(Self::IN_FILE_TIP)
-                                .on_disabled_hover_text(why_not.unwrap_or_default())
-                                .changed()
-                            {
+                                .on_hover_text(self.in_file_tip())
+                                .on_disabled_hover_text(
+                                    self.not_in_file_tip(why_not.unwrap_or_default()),
+                                );
+                            if why_not.is_none() && save.contains_pointer() {
+                                self.size_recording(ui.ctx());
+                            }
+                            if save.changed() {
                                 self.save_recording_in_file(in_file);
                             }
                             ui.separator();

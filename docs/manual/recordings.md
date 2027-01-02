@@ -75,7 +75,7 @@ For fine work, click the waveform and use the keyboard:
   asks for it and the markers stay.
 - **File › Sync Audio… › Save the Audio in the File**, or the page with a wave in the sync strip, puts the recording into the song's file: it then
   plays on any computer, also in Guitar Pro 8. MP3, Ogg and M4A are kept as they are; WAV, AIFF and
-  FLAC are compressed (about 1.5 MB a minute). *(In the browser nothing is compressed.)*
+  FLAC are compressed. The tip of both says how much larger the file gets. *(In the browser nothing is compressed.)*
 - A song shared as a link keeps the video and the markers, but not the recording.
 - Without a recording or video being heard or shown, the score plays at its written tempo.
 - Recordings can be up to 30 minutes long: WAV, AIFF, FLAC, MP3, Ogg, Opus or M4A.

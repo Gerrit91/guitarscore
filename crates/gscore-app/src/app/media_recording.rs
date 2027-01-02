@@ -18,6 +18,7 @@ use super::GuitarScoreApp;
 use super::alert::{AlertIcon, Answer, Reply, alert};
 use super::files::Dialog;
 use super::media::{Heard, MediaSource, MediaState, PathBase, heard_playable, relative_between};
+use super::share_targets::human_size;
 use super::tab::TabId;
 use crate::chain_settings::ChainSetting;
 use crate::playback::media::MediaProblem;
@@ -110,6 +111,9 @@ pub(super) struct RecordingLink {
     /// The linked local file was not on disk when the song was last looked at (the song
     /// came from another machine, or the file moved); the strip names its path.
     pub(super) missing: bool,
+    /// How much the wanted file adds to the song's, or why it cannot be saved there; the
+    /// inner `None` while that is being found out.
+    size: Option<Option<Result<usize, String>>>,
     /// The sync strip's own state.
     pub(super) view: super::media_strip::StripView,
 }
@@ -180,10 +184,64 @@ impl GuitarScoreApp {
         }
     }
 
-    /// What saving the recording in the file means, as a tip.
-    pub(super) const IN_FILE_TIP: &str = "The song plays with its recording on any computer, \
-         also in Guitar Pro 8. The file gets larger, about 1.5 MB a minute. Share links never \
-         hold the recording";
+    /// What saving the recording in the file means, as a tip, with what it adds to the file.
+    pub(super) fn in_file_tip(&self) -> String {
+        // The linked file may be gone: a save keeps the copy the song has.
+        let copy = || {
+            let song = self.tabs.get(self.active)?.document.song();
+            let media = MediaState::of_song(song).filter(MediaState::saved_in_file);
+            media.and(song.embedded_audio())
+        };
+        let size = match (&self.recording.size, copy()) {
+            (Some(Some(Ok(bytes))), _) => {
+                format!("The audio adds {} to the file", human_size(*bytes))
+            }
+            (Some(Some(Err(_))), Some(copy)) => {
+                format!(
+                    "The audio adds {} to the file",
+                    human_size(copy.bytes.len())
+                )
+            }
+            (Some(Some(Err(why))), None) => format!("The audio cannot be saved: {why}"),
+            _ => "The audio's size in the file is being worked out…".to_owned(),
+        };
+        format!(
+            "The song plays with its recording on any computer, also in Guitar Pro 8. Share \
+             links never hold the recording\n{size}"
+        )
+    }
+
+    /// Why the recording cannot be taken into or out of the file (`why`), as a tip: a Guitar
+    /// Pro 8 song's own recording with its size.
+    pub(super) fn not_in_file_tip(&self, why: &str) -> String {
+        let song = self.tabs.get(self.active).map(|tab| tab.document.song());
+        match song.and_then(gscore_model::Song::embedded_audio) {
+            Some(audio) => format!("{why} ({})", human_size(audio.bytes.len())),
+            None => why.to_owned(),
+        }
+    }
+
+    /// Finds out how much the linked recording adds to the song's file, once: the pointer is
+    /// on a control whose tip says it.
+    pub(super) fn size_recording(&mut self, ctx: &egui::Context) {
+        if self.recording.size.is_some() {
+            return;
+        }
+        let Some(path) = self.recording.path.clone() else {
+            return;
+        };
+        self.recording.size = Some(None);
+        if let Err(why) = self.tasks.size_recording(path, ctx) {
+            self.recording.size = Some(Some(Err(why)));
+        }
+    }
+
+    /// The size of the recording at `path` in a song's file is known.
+    pub(super) fn recording_sized(&mut self, path: PathBuf, result: Result<usize, String>) {
+        if self.recording.path.as_ref() == Some(&path) {
+            self.recording.size = Some(Some(result));
+        }
+    }
 
     /// Has Save put the linked recording into the song's file, or not (one undo step).
     pub(super) fn save_recording_in_file(&mut self, on: bool) {
@@ -485,6 +543,7 @@ impl GuitarScoreApp {
         }
         self.recording.path = wanted.clone();
         self.recording.loaded = None;
+        self.recording.size = None;
         self.recording.error = None;
         self.playback.set_media_recording(None);
         // A linked file that is not on this machine (another computer, or it moved): the

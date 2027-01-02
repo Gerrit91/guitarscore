@@ -147,6 +147,7 @@ impl GuitarScoreApp {
                 Event::DecodedRecording { path, result, .. } => {
                     self.recording_decoded(path, result, ctx)
                 }
+                Event::SizedRecording { path, result } => self.recording_sized(path, result),
                 Event::AutoSynced { result, .. } => self.auto_synced(result, ctx),
                 Event::PickedBusImpulse(Some(path)) => self.use_bus_impulse(path),
                 Event::PickedBusImpulse(None) => {}

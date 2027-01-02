@@ -84,6 +84,12 @@ pub(crate) enum Event {
         /// the same file is being read again.
         cancel: Arc<AtomicBool>,
     },
+    /// How many bytes the recording at `path` takes in a song's file, or why it cannot be
+    /// saved there.
+    SizedRecording {
+        path: PathBuf,
+        result: Result<usize, String>,
+    },
     /// The score was matched with a recording: the sync points (measure, pass, time), or
     /// why there are none.
     AutoSynced {
