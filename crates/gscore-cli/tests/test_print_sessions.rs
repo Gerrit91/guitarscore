@@ -346,6 +346,8 @@ const FOUND: &[(&str, &[&str])] = &[
         "ornaments.gp",
         &["set_lyric_line track=1 line=1 measure=11 text=%%la%20la"],
     ),
+    // A tempo and the swing after it, at the right edge of the page.
+    ("multi_staff.gp", &["set_feel measure=10 feel=eighth"]),
 ];
 
 #[test]

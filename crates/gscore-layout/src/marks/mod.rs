@@ -658,6 +658,40 @@ fn thousandths(position: f32) -> u16 {
     }
 }
 
+/// A mark of a bar's tempo row.
+enum InTempoRow<'a> {
+    FreeTime,
+    /// The bar's own tempo.
+    Tempo(&'a TempoSign),
+    Feel(Feel),
+    /// A tempo inside the bar, and how far into it.
+    Change(f32, &'a TempoSign),
+}
+
+impl InTempoRow<'_> {
+    /// Writes the mark at `x`; returns its width.
+    fn draw(&self, x: f32, baseline: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) -> f32 {
+        match self {
+            InTempoRow::FreeTime => {
+                // Guitar Pro writes "Free time" above the first measure whose metronome is off.
+                ops.push(DrawOp::Text {
+                    text: "Free time".to_owned(),
+                    at: Point::new(x, baseline),
+                    size: TEXT_SIZE,
+                    font: TextFont::Bold,
+                    anchor: TextAnchor::Start,
+                    color: ColorToken::Annotation,
+                });
+                crate::pdf::bold_text_width("Free time", TEXT_SIZE)
+            }
+            InTempoRow::Tempo(tempo) | InTempoRow::Change(_, tempo) => {
+                text::draw_tempo(x, baseline, tempo, ctx, ops)
+            }
+            InTempoRow::Feel(feel) => feel::draw_feel(x, baseline, *feel, ctx, ops),
+        }
+    }
+}
+
 /// The marks of a system's tempo row ("Free time", tempos, feels), written from left to
 /// right: each starts where it belongs, or after the one before it.
 #[derive(Debug)]
@@ -680,18 +714,19 @@ impl TempoRow {
     }
 
     /// Writes a mark at `x` with `draw`, which returns its width; returns its left and
-    /// right edge.
+    /// right edge. `after` is the room the bar's marks still to come need.
     fn put(
         &mut self,
         x: f32,
+        after: f32,
         ops: &mut Vec<DrawOp>,
         draw: impl Fn(f32, &mut Vec<DrawOp>) -> f32,
     ) -> (f32, f32) {
         let start = x.max(self.end + FEEL_GAP);
         let drawn = ops.len();
         let width = draw(start, ops);
-        // One that would run off the page ends at its margin.
-        let back = (start + width - self.limit).max(0.0);
+        // One that would run off the page ends at its margin, before those after it.
+        let back = (start + width + after - self.limit).max(0.0);
         let start = if back > 0.0 {
             ops.truncate(drawn);
             draw(start - back, ops);
@@ -839,53 +874,39 @@ pub(crate) fn draw(
     }
     let tempo_y = rows.baseline(rows.tempo_row(), top);
     let start = placed.left + 0.3;
-    if marks.free_time_starts {
-        let from = ops.len();
-        // Guitar Pro writes "Free time" above the first measure whose metronome is off.
-        tempo_row.put(start, ops, |x, ops| {
-            ops.push(DrawOp::Text {
-                text: "Free time".to_owned(),
-                at: Point::new(x, tempo_y),
-                size: TEXT_SIZE,
-                font: TextFont::Bold,
-                anchor: TextAnchor::Start,
-                color: ColorToken::Annotation,
-            });
-            crate::pdf::bold_text_width("Free time", TEXT_SIZE)
-        });
-        tag(ops, from, MarkKind::FreeTime, None, start, top);
-    }
-    let own = marks.tempo.iter().map(|tempo| (None, tempo));
+    let own = marks.tempo.iter().map(InTempoRow::Tempo);
     let inner = marks.inner_tempos.iter();
-    let inner = inner.map(|(share, tempo)| (Some(*share), tempo));
-    let mut feel = marks.feel;
-    for (share, tempo) in own.chain(inner) {
-        let at_start = share.is_none();
-        // The feel mark follows a tempo mark at the measure start.
-        if !at_start && let Some(feel) = feel.take() {
-            let from = ops.len();
-            tempo_row.put(start, ops, |x, ops| {
-                feel::draw_feel(x, tempo_y, feel, ctx, ops)
-            });
-            tag(ops, from, MarkKind::Feel, None, start, top);
-        }
-        let at = share.map_or(start, |share| {
-            let x = placed.layout.switch_x(&xs, share, placed.right);
-            x.unwrap_or(placed.left) - 0.5
-        });
-        let from = ops.len();
-        let (left, right) = tempo_row.put(at, ops, |x, ops| {
-            text::draw_tempo(x, tempo_y, tempo, ctx, ops)
-        });
-        let kind = if at_start {
-            MarkKind::Tempo
-        } else {
-            MarkKind::TempoChange
+    // The feel mark follows a tempo mark at the measure start.
+    let row: Vec<InTempoRow<'_>> = (marks.free_time_starts.then_some(InTempoRow::FreeTime))
+        .into_iter()
+        .chain(own)
+        .chain(marks.feel.map(InTempoRow::Feel))
+        .chain(inner.map(|(share, tempo)| InTempoRow::Change(*share, tempo)))
+        .collect();
+    for (index, mark) in row.iter().enumerate() {
+        let after = row.iter().skip(index.saturating_add(1));
+        let after = after
+            .map(|mark| FEEL_GAP + mark.draw(0.0, tempo_y, ctx, &mut Vec::new()))
+            .sum();
+        let at = match mark {
+            InTempoRow::Change(share, _) => {
+                let x = placed.layout.switch_x(&xs, *share, placed.right);
+                x.unwrap_or(placed.left) - 0.5
+            }
+            _ => start,
         };
-        tag(ops, from, kind, None, at + 0.5, top);
+        let from = ops.len();
+        let (left, right) = tempo_row.put(at, after, ops, |x, ops| mark.draw(x, tempo_y, ctx, ops));
+        let (kind, anchor) = match mark {
+            InTempoRow::FreeTime => (MarkKind::FreeTime, at),
+            InTempoRow::Feel(_) => (MarkKind::Feel, at),
+            InTempoRow::Tempo(_) => (MarkKind::Tempo, at + 0.5),
+            InTempoRow::Change(..) => (MarkKind::TempoChange, at + 0.5),
+        };
+        tag(ops, from, kind, None, anchor, top);
         // The bar's own tempo mark can be clicked (a change inside the bar belongs to a
         // beat).
-        if at_start {
+        if matches!(mark, InTempoRow::Tempo(_)) {
             clickable.push(ScoreMark::new(
                 ScoreMarkKind::Tempo { measure },
                 left,
@@ -894,13 +915,6 @@ pub(crate) fn draw(
                 tempo_y + 0.3,
             ));
         }
-    }
-    if let Some(feel) = feel {
-        let from = ops.len();
-        tempo_row.put(start, ops, |x, ops| {
-            feel::draw_feel(x, tempo_y, feel, ctx, ops)
-        });
-        tag(ops, from, MarkKind::Feel, None, start, top);
     }
     if let Some(title) = &marks.section {
         let from = ops.len();
