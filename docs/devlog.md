@@ -13947,3 +13947,22 @@ Found in 87 files saved by Guitar Pro 8.
   the window listens on the loopback address and keeps port and secret in a private file in the
   settings folder, one per screen. Comparisons and merges from the command line have their own window
   (Subversion and Git wait for it), as do another build and `--new-window`.
+
+## 2027-01-02 — The recording in the file
+
+- **File › Sync Audio… › Save the Audio in the File** (per song, off by default, also in the command
+  palette): Save puts the linked recording into the `.gp` file as its Guitar Pro 8 backing track,
+  with our sync points (`media_gp8::to_embed`, `tasks/save.rs`, `gscore-gp`'s `backing_track.rs`).
+  This reverses the decision of 2026-12-04, as an option. The link stays; the copy plays where the
+  linked file is missing, and a save there keeps it.
+- What Guitar Pro 8 does: in the 44 recordings of its own example songs the stored file has the
+  format of the original (34 Ogg, 7 MP3, 3 M4A; the Ogg ones about 150 kbit/s). So those are stored
+  as they are; WAV, AIFF and FLAC become Ogg at 192 kbit/s (not in the browser, which has no
+  encoder). What Guitar Pro does with a WAV is not known. A recording over 48 MB is left out, and
+  the save says so.
+- Only the recording's file name is written, no folders. A share link holds neither the audio nor
+  its name, also of a Guitar Pro 8 file.
+- Unlinking a recording takes it out of the file with the next save; a Guitar Pro 8 file's own came
+  back when the song was opened again.
+- The sync strip shows the tempo from a marker to the next beside its flag, where it changes and
+  there is room (as Guitar Pro 8 does when zoomed in).

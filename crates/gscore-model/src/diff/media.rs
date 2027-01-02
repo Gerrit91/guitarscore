@@ -51,10 +51,11 @@ fn says_nothing(state: &Map<String, Value>) -> bool {
 }
 
 /// The settings a diff names in the app's words; others go by their key.
-const NAMES: [(&str, &str); 13] = [
+const NAMES: [(&str, &str); 14] = [
     ("source", "recording"),
     ("source_base", "recording's path starts at"),
     ("source_absolute", "recording's full path"),
+    ("in_file", "recording saved in the file"),
     ("videos", "videos"),
     ("active_video", "video shown"),
     ("song_muted", "score muted"),

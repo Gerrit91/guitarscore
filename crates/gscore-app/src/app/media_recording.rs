@@ -158,7 +158,48 @@ fn local_wanted(media: Option<&MediaState>, _song_dir: Option<&Path>) -> (Option
     (path, false)
 }
 
+/// The file of the recording linked to `tab`'s song.
+pub(super) fn linked_file(tab: &super::tab::Tab) -> Option<PathBuf> {
+    let media = MediaState::of_song(tab.document.song());
+    local_wanted(media.as_ref(), song_folder(tab.document.path()).as_deref()).0
+}
+
 impl GuitarScoreApp {
+    /// Whether Save puts the open song's recording into its file, and why that cannot be
+    /// chosen, if it cannot.
+    pub(super) fn recording_in_file(&self) -> (bool, Option<&'static str>) {
+        let media = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| MediaState::of_song(tab.document.song()));
+        match media {
+            Some(media) if media.embedded() => (true, Some("The recording is the song file's own")),
+            Some(media) if media.source.is_some() => (media.saved_in_file(), None),
+            _ => (false, Some("No audio is linked")),
+        }
+    }
+
+    /// Has Save put the linked recording into the song's file, or not (one undo step).
+    pub(super) fn save_recording_in_file(&mut self, on: bool) {
+        let (now, off) = self.recording_in_file();
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let Some(mut state) = MediaState::of_song(tab.document.song()) else {
+            return;
+        };
+        if off.is_some() || now == on {
+            return;
+        }
+        state.in_file = Some(on);
+        self.apply_command(
+            Command::SetSongMedia {
+                state: Some(state.to_json()),
+            },
+            false,
+        );
+    }
+
     /// Asks for a recording to link to the open song.
     pub(super) fn link_recording(&mut self, ctx: &egui::Context) {
         if self.document().is_none() {
@@ -269,6 +310,10 @@ impl GuitarScoreApp {
         };
         if state.source.is_none() {
             return;
+        }
+        // The copy in the file goes too: left there, the song would open linked to it again.
+        if state.in_file.is_some() || tab.document.song().embedded_audio().is_some() {
+            state.in_file = Some(false);
         }
         state.source = None;
         state.source_base = PathBase::Absolute;
@@ -417,8 +462,9 @@ impl GuitarScoreApp {
     fn wanted_recording(&self, media: Option<&MediaState>) -> (Option<PathBuf>, bool) {
         // A file is known by its path; a song's own backing track (a Guitar Pro 8 file's)
         // by the song's file and the asset's name (its bytes are read from the song). A
-        // linked file is never copied into the song: one that is not there (the song on
-        // another computer) is reported, and the strip offers to find it.
+        // linked file that is not there (the song on another computer) plays from the copy
+        // in the song, if it was saved with one; else it is reported, and the strip offers
+        // to find it.
         let folder = self
             .tabs
             .get(self.active)
@@ -439,8 +485,18 @@ impl GuitarScoreApp {
             });
             (key, false)
         } else {
-            local_wanted(media, folder.as_deref())
+            let (path, missing) = local_wanted(media, folder.as_deref());
+            (path, missing && !self.holds_copy(media))
         }
+    }
+
+    /// Whether the open song, whose media are `media`, holds a copy of its linked recording.
+    fn holds_copy(&self, media: Option<&MediaState>) -> bool {
+        media.is_some_and(MediaState::saved_in_file)
+            && self
+                .tabs
+                .get(self.active)
+                .is_some_and(|tab| tab.document.song().embedded_audio().is_some())
     }
 
     /// Reads the open song's recording, known as `path`, in the background.
@@ -451,7 +507,14 @@ impl GuitarScoreApp {
             .tabs
             .get(self.active)
             .map(|tab| tab.document.song())
-            .filter(|song| MediaState::of_song(song).is_some_and(|media| media.embedded()))
+            .filter(|song| {
+                // In the browser no path is a file: the page's storage is asked first there.
+                MediaState::of_song(song).is_some_and(|media| {
+                    media.embedded()
+                        || media.saved_in_file()
+                            && (cfg!(target_arch = "wasm32") || !path.is_file())
+                })
+            })
             .and_then(|song| {
                 let audio = song.embedded_audio()?;
                 let extension = audio
@@ -460,13 +523,28 @@ impl GuitarScoreApp {
                     .map(|(_, extension)| extension.to_owned());
                 Some((audio.bytes.to_vec(), extension))
             });
+        // A recording the page's storage may have: the song's copy plays only if it has not.
+        #[cfg(target_arch = "wasm32")]
+        if crate::recording_store::file_key(&path).is_some() {
+            let cancel = Arc::new(AtomicBool::new(false));
+            self.recording.decoding = Some(Arc::clone(&cancel));
+            let copy = embedded.map(|(bytes, _)| bytes);
+            self.tasks.decode_kept_recording(path, copy, cancel, ctx);
+            return;
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         self.recording.decoding = Some(Arc::clone(&cancel));
         let started = match embedded {
             Some((bytes, extension)) => self
                 .tasks
                 .decode_embedded_recording(path, bytes, extension, cancel, ctx),
+            #[cfg(not(target_arch = "wasm32"))]
             None => self.tasks.decode_recording(path, cancel, ctx),
+            #[cfg(target_arch = "wasm32")]
+            None => {
+                self.tasks.decode_kept_recording(path, None, cancel, ctx);
+                Ok(())
+            }
         };
         if let Err(error) = started {
             self.notice = Some(error);

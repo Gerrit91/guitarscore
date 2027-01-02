@@ -300,6 +300,25 @@ impl GuitarScoreApp {
                                 self.ask_unlink_recording();
                                 ui.close();
                             }
+                            let (mut in_file, why_not) = self.recording_in_file();
+                            if ui
+                                .add_enabled(
+                                    why_not.is_none(),
+                                    egui::Checkbox::new(
+                                        &mut in_file,
+                                        "Save the Audio in the File",
+                                    ),
+                                )
+                                .on_hover_text(
+                                    "The song plays with its recording on any computer, also in \
+                                     Guitar Pro 8. The file gets larger, about 1.5 MB a minute. \
+                                     Share links never hold the recording",
+                                )
+                                .on_disabled_hover_text(why_not.unwrap_or_default())
+                                .changed()
+                            {
+                                self.save_recording_in_file(in_file);
+                            }
                             ui.separator();
                             if ui
                             .add_enabled(

@@ -470,6 +470,11 @@ pub(crate) struct MediaState {
     /// The colors of the Audio, Video and Master rows.
     #[serde(default, skip_serializing_if = "RowColors::is_default")]
     pub colors: RowColors,
+    /// Whether Save puts a recording linked from a file of its own into the song's file, as
+    /// its Guitar Pro 8 backing track. `None`: never chosen, the file keeps what it has;
+    /// `Some(false)`: the file is to hold no recording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_file: Option<bool>,
     /// The sync points, in the order they are heard (recording time).
     pub points: Vec<MediaPoint>,
 }
@@ -554,6 +559,7 @@ struct RawMediaState {
     volume: f32,
     steady: bool,
     colors: RowColors,
+    in_file: Option<bool>,
     points: Vec<MediaPoint>,
     /// The points as a share link writes them ([`pack_points`]), when `points` is empty.
     packed_points: Vec<Vec<i64>>,
@@ -582,6 +588,7 @@ impl Default for RawMediaState {
             volume: 1.0,
             steady: false,
             colors: RowColors::default(),
+            in_file: None,
             points: Vec::new(),
             packed_points: Vec::new(),
         }
@@ -648,6 +655,7 @@ impl From<RawMediaState> for MediaState {
             video_level,
             steady: raw.steady,
             colors: raw.colors,
+            in_file: raw.in_file,
             points: if raw.points.is_empty() {
                 unpack_points(&raw.packed_points)
                     .into_iter()
@@ -772,6 +780,7 @@ impl Default for MediaState {
             video_level: Level::default(),
             steady: false,
             colors: RowColors::default(),
+            in_file: None,
             points: Vec::new(),
         }
     }
@@ -817,6 +826,8 @@ struct WrittenMediaState<'a> {
     steady: bool,
     #[serde(skip_serializing_if = "RowColors::is_default")]
     colors: RowColors,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    in_file: Option<bool>,
     points: &'a Vec<MediaPoint>,
 }
 
@@ -842,6 +853,7 @@ impl Serialize for MediaState {
             video_level: (!self.video_level.is_default()).then_some(&self.video_level),
             steady: self.steady,
             colors: self.colors,
+            in_file: self.in_file,
             points: &self.points,
         }
         .serialize(serializer)
@@ -864,6 +876,7 @@ pub(crate) fn shareable(json: Option<String>, song: &Song) -> Option<String> {
         source: None,
         source_base: PathBase::Absolute,
         source_absolute: String::new(),
+        in_file: None,
         // Older builds read `hear`; the video is what a share link can carry now.
         hear: AudioSource::Auto,
         ..state
@@ -951,6 +964,11 @@ impl MediaState {
     /// Whether the recording is the song file's own backing track.
     pub(crate) fn embedded(&self) -> bool {
         matches!(self.source, Some(MediaSource::Embedded { .. }))
+    }
+
+    /// Whether Save puts the linked recording into the song's file.
+    pub(crate) fn saved_in_file(&self) -> bool {
+        self.in_file == Some(true) && matches!(self.source, Some(MediaSource::Local { .. }))
     }
 
     /// The media state `song` carries, or `None` when it has none (or one that does not
@@ -1100,12 +1118,13 @@ impl MediaState {
         next
     }
 
-    /// What stays when the song has no recording and no video any more: the rows' colors and
-    /// the tempo switch. `None` when that is nothing.
+    /// What stays when the song has no recording and no video any more: the rows' colors, the
+    /// tempo switch, and that the file is to hold no recording. `None` when that is nothing.
     pub(crate) fn without_media(&self) -> Option<Self> {
         let kept = MediaState {
             tempo_off: self.tempo_off,
             colors: self.colors,
+            in_file: self.in_file,
             ..MediaState::default()
         };
         (kept != MediaState::default()).then_some(kept)
@@ -2019,6 +2038,7 @@ mod tests {
                 soloed: true,
             },
             steady: true,
+            in_file: Some(true),
             points: vec![
                 point(0, 0, 1_500_000),
                 MediaPoint {

@@ -24,6 +24,7 @@
 mod io;
 pub mod model;
 
+pub use io::NewBackingTrack;
 pub use io::error::{GpError, GpResult};
 pub use io::gpif::fingerprint::{gpif_fingerprint, xml_fingerprint};
 pub use io::gpif_check::guitar_pro_problems;

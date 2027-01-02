@@ -8,8 +8,11 @@
 //! keeps the tempo each anchor plays on with (`ModifiedTempo`): after the last anchor the
 //! song plays on at it, which GuitarScore expresses as one more point at the last bar.
 //!
-//! The file's own backing-track element and audio are written back as they were read; a
-//! recording linked from a separate file is not embedded.
+//! The file's own backing-track element and audio are written back as they were read. A
+//! recording linked from a separate file goes into the song's file only when the person
+//! chose so ([`to_embed`]); the link stays, and the copy plays where the file is missing.
+
+use std::path::PathBuf;
 
 use gscore_model::{
     BeatIndex, BeatPosition, EmbeddedSyncPoint, MeasureIndex, Song, StaffIndex, TrackIndex,
@@ -179,11 +182,77 @@ fn imported_point(
     ))
 }
 
-/// `state`'s points as GP8 sync points for `song`, when its media is the song's own
-/// embedded backing track; `None` otherwise (the file keeps what it has).
+/// `song` as it is saved, its recording not read yet: our points are those of the backing
+/// track it embeds (its own, or the copy of the linked recording an earlier save put there),
+/// and a recording that is to leave the file is out of it.
+pub(crate) fn for_saving(song: Song) -> Song {
+    let Some(state) = MediaState::of_song(&song) else {
+        return song;
+    };
+    if state.in_file == Some(false) && !state.embedded() {
+        return if song.embedded_audio().is_some() {
+            song.without_backing_track()
+        } else {
+            song
+        };
+    }
+    match exported(&song, &state) {
+        Some(points) => song.with_embedded_sync_points(&points),
+        None => song,
+    }
+}
+
+/// A recording to put into the saved file; the save reads it, not the UI.
+#[derive(Debug, Clone)]
+pub(crate) struct ToEmbed {
+    /// Where it is, as the song links it.
+    pub path: PathBuf,
+    /// Its file's name.
+    pub name: String,
+    pub enabled: bool,
+    pub level: Level,
+    /// The backing track's frame padding, and the sync points counted from it.
+    pub padding: i64,
+    pub points: Vec<EmbeddedSyncPoint>,
+}
+
+/// What a save of `song` puts into the file: the recording linked at `path`, when the person
+/// chose to have it there.
+pub(crate) fn to_embed(song: &Song, path: Option<PathBuf>) -> Option<ToEmbed> {
+    let state = MediaState::of_song(song).filter(MediaState::saved_in_file)?;
+    let Some(MediaSource::Local { name, .. }) = &state.source else {
+        return None;
+    };
+    let padding = new_padding(&state);
+    Some(ToEmbed {
+        path: path?,
+        name: name.clone(),
+        enabled: state.enabled,
+        level: state.recording,
+        padding,
+        points: gp8_points(song, &state, padding).unwrap_or_default(),
+    })
+}
+
+/// The frame padding of a new backing track: as Guitar Pro 8 counts, the frames start where
+/// bar 1 is pinned (its padding the negative of that place), or at the recording's start when
+/// it is not pinned.
+fn new_padding(state: &MediaState) -> i64 {
+    state
+        .points
+        .iter()
+        .find(|point| point.measure == 0 && point.beat == 0 && point.occurrence == 0)
+        .and_then(|point| {
+            i64::try_from(i128::from(point.media_micros) * GP8_FRAMES_PER_SECOND / 1_000_000).ok()
+        })
+        .map_or(0, i64::saturating_neg)
+}
+
+/// `state`'s points as GP8 sync points for `song`, when its media is the backing track the
+/// song embeds; `None` otherwise (the file keeps what it has).
 pub(crate) fn exported(song: &Song, state: &MediaState) -> Option<Vec<EmbeddedSyncPoint>> {
     let audio = song.embedded_audio()?;
-    if !matches!(state.source, Some(MediaSource::Embedded { .. })) {
+    if !state.embedded() && !state.saved_in_file() {
         return None;
     }
     gp8_points(song, state, audio.frame_padding)

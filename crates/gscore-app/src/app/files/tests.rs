@@ -1191,3 +1191,111 @@ fn files_of_later_starts_open_as_tabs() {
     app.shutdown();
     assert!(hand_over_at(&at, "v1", None, None).is_none());
 }
+
+/// A recording saved in the file plays where its own file is missing, stays when the song is
+/// saved there, never goes into a share link, and leaves the file when it is unlinked.
+#[test]
+fn a_recording_saved_in_the_file_goes_with_the_song() {
+    use crate::app::media::{MediaPoint, MediaSource, MediaState};
+    let dir = crate::single_window::Folder::new();
+    let (path, wav) = (dir.0.join("song.gp"), dir.0.join("take.wav"));
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    std::fs::copy(data, &path).unwrap();
+    // Twelve seconds of a tone, 16 bits mono at 8 kHz.
+    let samples = (0..96_000_i32).map(|i| ((f64::from(i) * 0.3).sin() * 9_000.0) as i16);
+    let sound: Vec<u8> = samples.flat_map(i16::to_le_bytes).collect();
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend((36 + sound.len() as u32).to_le_bytes());
+    bytes.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    bytes.extend([8_000_u32.to_le_bytes(), 16_000_u32.to_le_bytes()].concat());
+    bytes.extend(b"\x02\0\x10\0data");
+    bytes.extend((sound.len() as u32).to_le_bytes());
+    bytes.extend(sound);
+    std::fs::write(&wav, bytes).unwrap();
+
+    let ctx = egui::Context::default();
+    let open = || {
+        let mut app = app_with_tabs(0);
+        app.open(path.clone(), &ctx);
+        settle(&mut app, &ctx);
+        app.sync_recording(&ctx);
+        settle(&mut app, &ctx);
+        app
+    };
+    let save = |app: &mut GuitarScoreApp| {
+        app.save_song(&ctx);
+        settle(app, &ctx);
+        assert!(!app.tabs[0].document.is_dirty(), "{:?}", app.notice);
+        gscore_session::open(&path).unwrap().song
+    };
+    let mut app = open();
+    assert_eq!(app.recording_in_file(), (false, Some("No audio is linked")));
+    let point = |measure, media_micros| MediaPoint {
+        measure,
+        beat: 0,
+        occurrence: 0,
+        media_micros,
+        auto: false,
+    };
+    let state = MediaState {
+        source: Some(MediaSource::Local {
+            path: wav.to_string_lossy().into_owned(),
+            name: "take.wav".to_owned(),
+        }),
+        points: vec![point(0, 500_000), point(4, 8_500_000)],
+        ..MediaState::default()
+    };
+    app.apply_command(
+        gscore_edit::Command::SetSongMedia {
+            state: Some(state.to_json()),
+        },
+        false,
+    );
+    assert!(save(&mut app).embedded_audio().is_none(), "only the link");
+    app.save_recording_in_file(true);
+    assert_eq!(app.recording_in_file(), (true, None));
+    let saved = save(&mut app);
+    let audio = saved.embedded_audio().expect("the take is in the file");
+    assert!(audio.asset_path.unwrap().ends_with(".ogg"));
+    assert!(audio.bytes.len() < 100_000, "{}", audio.bytes.len());
+    // As Guitar Pro 8 counts: from where bar 1 is pinned.
+    assert_eq!(audio.frame_padding, -22_050);
+    let frames = |song: &gscore_model::Song| -> Vec<Option<i64>> {
+        song.embedded_sync_points()
+            .map(|point| point.frame_offset)
+            .collect()
+    };
+    assert_eq!(frames(&saved), [Some(0), Some(352_800)]);
+
+    // Another computer: no take.
+    std::fs::remove_file(&wav).unwrap();
+    let mut app = open();
+    assert!(app.recording_plays_or_decodes() && !app.recording.missing);
+    assert!(app.recording.error.is_none(), "{:?}", app.recording.error);
+    let mut moved = MediaState::of_song(app.tabs[0].document.song()).unwrap();
+    assert_eq!(moved.points, state.points);
+    moved.points[1].media_micros = 9_500_000;
+    app.apply_command(
+        gscore_edit::Command::SetSongMedia {
+            state: Some(moved.to_json()),
+        },
+        false,
+    );
+    let saved = save(&mut app);
+    assert_eq!(saved.embedded_audio().unwrap().frame_padding, -22_050);
+    assert_eq!(frames(&saved), [Some(0), Some(396_900)]);
+
+    // A share link holds neither the audio nor its name.
+    let options = super::super::share_song::ShareOptions::all(1, 0);
+    let shared = app.song_to_share(&app.tabs[0], &options).unwrap();
+    let link = gscore_io::share_bytes(&shared).unwrap();
+    let arrived = gscore_io::import_shared_bytes(&link).unwrap().song;
+    assert!(shared.embedded_audio().is_none() && arrived.embedded_audio().is_none());
+    assert!(!format!("{arrived:?}{shared:?}").contains("take.wav"));
+    assert!(link.len() < 20_000, "{}", link.len());
+
+    app.unlink_recording();
+    assert!(save(&mut app).embedded_audio().is_none());
+    let app = open();
+    assert!(!app.links_recording(), "it does not come back");
+}

@@ -80,7 +80,7 @@ pub use align::{AlignError, AutoSync, Timing, align_recording, align_recording_n
 mod audio_file;
 pub use audio_file::AudioFileFormat;
 #[cfg(not(target_arch = "wasm32"))]
-pub use audio_file::write_audio_file;
+pub use audio_file::{compressed_recording, write_audio_file};
 // Recordings to play along with (M27); the browser decodes them with its own decoder.
 mod recording;
 #[cfg(not(target_arch = "wasm32"))]

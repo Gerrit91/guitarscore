@@ -89,6 +89,26 @@ impl Song {
         song
     }
 
+    /// A copy with `track` as its embedded backing track and `points` as its sync points,
+    /// replacing any it had.
+    pub fn with_new_backing_track(
+        &self,
+        track: gscore_gp::NewBackingTrack,
+        points: &[EmbeddedSyncPoint],
+    ) -> Self {
+        let mut song = self.clone();
+        song.inner_mut().set_backing_track(track);
+        song.set_sync_points(points);
+        song
+    }
+
+    /// A copy without an embedded backing track, its name and its sync points.
+    pub fn without_backing_track(&self) -> Self {
+        let mut song = self.clone();
+        song.inner_mut().remove_backing_track();
+        song
+    }
+
     /// A copy whose GP8 sync points are `points`, whether or not the song embeds audio.
     /// Share links carry a song's sync points this way, so a recipient can use them even
     /// though the link holds no recording.
