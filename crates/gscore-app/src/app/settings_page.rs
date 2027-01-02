@@ -194,7 +194,7 @@ fn score_fields(ui: &mut Ui, setup: &mut PageSetup) {
     tab_voices(ui, setup);
     ui.add(super::style::switch(
         &mut setup.chord_list,
-        "Chords at the top of the score",
+        "Chord diagrams at the top of the score",
     ))
     .on_hover_text(
         "Lists the diagrams of the shown track once each, under its tuning. The ones over the \
@@ -202,9 +202,9 @@ fn score_fields(ui: &mut Ui, setup: &mut PageSetup) {
     );
     ui.add(super::style::switch(
         &mut setup.diagrams,
-        "Diagrams with the chords over the beats",
+        "Show chord diagrams with the chord names",
     ))
-    .on_hover_text("Off shows the chords' names alone, as Guitar Pro does unless told otherwise.");
+    .on_hover_text("Off shows the chords' names alone. A single chord's diagram is hidden in the chord window.");
     ui.add(super::style::switch(
         &mut setup.dynamics,
         "Dynamics in the score",

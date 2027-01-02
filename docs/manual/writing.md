@@ -138,7 +138,7 @@ Most changes to notes show in the score while you choose. `Enter` keeps them, `E
 
 - **Dots** shows each note's function (`1`, `b3`, `5`) or a suggested finger.
 - **Jazz symbols** writes `CΔ` instead of `Cmaj7`.
-- **Diagram in the score** off shows the chord's name alone.
+- **Show this chord's diagram** off shows the chord's name alone.
 
 ## Voices
 

@@ -332,11 +332,11 @@ impl Window {
             Window::Loop => ("Loop selection", "repeat practice toggle on off"),
             Window::ReturnOnStop => ("Return on Stop", "toggle cursor back start"),
             Window::ChordList => (
-                "Chords at the top of the score",
+                "Chord diagrams at the top of the score",
                 "list diagrams header show toggle",
             ),
             Window::Diagrams => (
-                "Diagrams with the chords over the beats",
+                "Show chord diagrams with the chord names",
                 "show hide toggle chord names grid",
             ),
             Window::BarNumbers(numbers) => match numbers {

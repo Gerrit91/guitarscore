@@ -1208,7 +1208,7 @@ const PAGE_PARAMS: &[ParamInfo] = &[
     page_mm(
         "diagrams",
         "true",
-        "Diagrams with the chords over the beats, not the names alone: true or false",
+        "Chord diagrams over the beats, not the names alone: true or false",
     ),
     page_mm(
         "bar_numbers",

@@ -13935,3 +13935,5 @@ Found in 87 files saved by Guitar Pro 8.
 - The style sheet's `System/drawChordInScore` is read and written: off, as in most songs Guitar Pro
   writes, the chords over the beats are their names alone. In the page layout, `set_page_setup
   diagrams=` and the command palette.
+- Diagrams over beats close together take the room they need, the first fret's number included.
+- The crosses and circles over a diagram stand clear of its nut, and the first fret's number close to its own grid.

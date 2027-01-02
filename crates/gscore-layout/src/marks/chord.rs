@@ -17,7 +17,7 @@ const BARRE: f32 = 2.0 * DOT_RADIUS;
 /// The size of an open string's circle and a muted string's cross (half their width).
 const MARKER_HALF: f32 = 0.2;
 /// The marker row above the grid.
-const MARKER_ROW: f32 = 0.65;
+const MARKER_ROW: f32 = 0.85;
 /// The chord name's size, and the gap from its baseline down to the marker row.
 pub(crate) const NAME_SIZE: f32 = 1.35;
 const NAME_GAP: f32 = 0.35;
@@ -43,6 +43,94 @@ pub(super) const ROW: f32 = NAME_SIZE + NAME_GAP + MARKER_ROW + 5.0 * FRET_GAP +
 pub(crate) fn half_width(diagram: &ChordDiagram) -> f32 {
     let gaps = usize::from(diagram.string_count.max(1)).saturating_sub(1);
     gaps as f32 * STRING_GAP / 2.0 + DOT_RADIUS
+}
+
+/// The first fret's number beside a grid up the neck: its size and the gap before it.
+const FRET_LABEL_SIZE: f32 = 0.95;
+const FRET_LABEL_GAP: f32 = 0.15;
+/// What follows that number, more than after a grid, so that it is not read with the next one.
+const FRET_LABEL_AFTER: f32 = 0.9;
+
+/// Whether the grid starts at the nut.
+fn at_nut(diagram: &ChordDiagram) -> bool {
+    diagram.base_fret <= 1
+}
+
+/// The number beside a grid up the neck.
+fn first_fret(diagram: &ChordDiagram) -> String {
+    format!("{}fr", diagram.base_fret)
+}
+
+/// The least gap between two diagrams.
+const GRIDS_GAP: f32 = 0.5;
+
+/// How far `diagram` reaches left and right of its column: its grid with the first fret's
+/// number, or its name.
+pub(crate) fn reach(diagram: &ChordDiagram) -> (f32, f32) {
+    let name = if diagram.hide_name {
+        0.0
+    } else {
+        crate::pdf::bold_text_width(&diagram.name, NAME_SIZE) / 2.0
+    };
+    if diagram.hide_grid {
+        return (name, name);
+    }
+    let grid = half_width(diagram);
+    let fret = if at_nut(diagram) {
+        0.0
+    } else {
+        let text = first_fret(diagram);
+        FRET_LABEL_GAP
+            + crate::pdf::text_width(&text, FRET_LABEL_SIZE, TextFont::Regular)
+            + FRET_LABEL_AFTER
+    };
+    (grid.max(name), (grid + fret).max(name))
+}
+
+/// Widens `rooms` (from each column to the next, the last one's to the barline) and `lead`
+/// (before the first column) until no diagram of `chords`, one per column, stands on the next.
+/// Where all chords are their names alone they need none: a name goes on after the one before.
+pub(crate) fn make_room<'a>(
+    chords: impl Iterator<Item = Option<&'a ChordDiagram>>,
+    rooms: &mut [f32],
+    lead: &mut f32,
+) {
+    let chords: Vec<(usize, &ChordDiagram)> = chords
+        .enumerate()
+        .filter_map(|(column, diagram)| Some((column, diagram?)))
+        .collect();
+    if chords.iter().all(|(_, diagram)| diagram.hide_grid) {
+        return;
+    }
+    // Half of the usual diagram: what the next bar's first may have before its column.
+    let usual = 5.0 * STRING_GAP / 2.0 + DOT_RADIUS;
+    let mut before: Option<(usize, f32)> = None;
+    for (column, diagram) in chords {
+        let (left, right) = reach(diagram);
+        match before {
+            Some((from, reached)) => {
+                widen(rooms.get_mut(from..column), reached + GRIDS_GAP + left);
+            }
+            None => {
+                let have: f32 = rooms.iter().take(column).sum();
+                *lead += (left - usual - have).max(0.0);
+            }
+        }
+        before = Some((column, right));
+    }
+    if let Some((from, reached)) = before {
+        let next = usual - crate::measure::MIN_LEAD;
+        widen(rooms.get_mut(from..), reached + GRIDS_GAP + next);
+    }
+}
+
+/// Spreads what `rooms` lack of `needed` over them.
+fn widen(rooms: Option<&mut [f32]>, needed: f32) {
+    let Some(rooms) = rooms else { return };
+    let more = (needed - rooms.iter().sum::<f32>()).max(0.0) / rooms.len().max(1) as f32;
+    for room in rooms {
+        *room += more;
+    }
 }
 
 /// How far the diagram reaches above its row's bottom.
@@ -78,7 +166,8 @@ pub(crate) fn draw(x: f32, bottom: f32, diagram: &ChordDiagram, ops: &mut Vec<Dr
     let grid_bottom = bottom - BELOW;
     // A grid of other than five frets stays on the same baseline, so names line up.
     let grid_top = grid_bottom - frets as f32 * FRET_GAP;
-    let marker_y = grid_top - MARKER_ROW / 2.0 - 0.05;
+    // Clear of the nut, which reaches up from the grid.
+    let marker_y = grid_top - MARKER_ROW / 2.0 - 0.1;
     let name_y = grid_top - MARKER_ROW - NAME_GAP;
     let line = |from: Point, to: Point, thickness: f32| DrawOp::Line {
         from,
@@ -96,7 +185,7 @@ pub(crate) fn draw(x: f32, bottom: f32, diagram: &ChordDiagram, ops: &mut Vec<Dr
             LINE,
         ));
     }
-    let at_nut = diagram.base_fret <= 1;
+    let at_nut = at_nut(diagram);
     for fret in 0..=frets {
         let fy = grid_top + fret as f32 * FRET_GAP;
         let thickness = if fret == 0 && at_nut { NUT } else { LINE };
@@ -114,9 +203,12 @@ pub(crate) fn draw(x: f32, bottom: f32, diagram: &ChordDiagram, ops: &mut Vec<Dr
     }
     if !at_nut {
         ops.push(DrawOp::Text {
-            text: format!("{}fr", diagram.base_fret),
-            at: Point::new(left + width + DOT_RADIUS + 0.25, grid_top + FRET_GAP * 0.8),
-            size: 0.85,
+            text: first_fret(diagram),
+            at: Point::new(
+                left + width + DOT_RADIUS + FRET_LABEL_GAP,
+                grid_top + FRET_GAP * 0.8,
+            ),
+            size: FRET_LABEL_SIZE,
             font: TextFont::Regular,
             anchor: TextAnchor::Start,
             color: ColorToken::Notation,

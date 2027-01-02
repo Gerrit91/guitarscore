@@ -1419,8 +1419,8 @@ impl ChordEditor {
                 };
             }
         });
-        const IN_SONG: &str = "This song shows the chords' names alone: turn the diagrams on in \
-                               Settings › Page layout";
+        const IN_SONG: &str = "This song shows the chords' names alone: turn on “Show chord \
+                               diagrams with the chord names” in Settings › Page layout";
         // Off is what the song shows; the chord keeps its own choice.
         let (mut off, mut no_fingers) = (false, false);
         let grid = if self.hidden_in_song {
@@ -1430,7 +1430,7 @@ impl ChordEditor {
         };
         ui.add_enabled(
             !self.hidden_in_song,
-            style::switch(grid, "Diagram in the score"),
+            style::switch(grid, "Show this chord's diagram"),
         )
         .on_hover_text("Draw the diagram over the beat, not its name alone")
         .on_disabled_hover_text(IN_SONG);

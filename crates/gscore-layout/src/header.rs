@@ -224,7 +224,7 @@ pub(crate) fn draw(
         _ => track_blocks(tracks, &mut lines, left, right, ctx)?,
     }
     if options.chord_list {
-        chord_list(song, tracks, &mut lines, (left, right), ctx);
+        chord_list(song, tracks, &mut lines, (left, right));
     }
 
     // A tempo Guitar Pro hides is played and not written.
@@ -270,7 +270,6 @@ fn chord_list(
     tracks: &[TrackView<'_>],
     lines: &mut Lines<'_>,
     (left, right): (f32, f32),
-    ctx: &Context<'_>,
 ) {
     let mut chords: Vec<ChordDiagram> = Vec::new();
     for used in tracks.iter().flat_map(|t| song.chords_used(t.index())) {
@@ -283,12 +282,8 @@ fn chord_list(
     let mut rows: Vec<Vec<(f32, ChordDiagram)>> = Vec::new();
     let mut x = right;
     for diagram in chords {
-        // Beside the grid stands the first fret of one up the neck, over it the name.
-        let grid = marks::chord::half_width(&diagram);
-        let fret = if diagram.base_fret > 1 { 2.0 } else { 0.0 };
-        let name = ctx.fonts.text.width(&diagram.name, marks::chord::NAME_SIZE) * 1.08;
-        let half = grid.max(name / 2.0);
-        let width = half + half.max(grid + fret);
+        let (half, after) = marks::chord::reach(&diagram);
+        let width = half + after;
         let fits = x + width <= right;
         match rows.last_mut() {
             Some(row) if fits => row.push((x + half, diagram)),

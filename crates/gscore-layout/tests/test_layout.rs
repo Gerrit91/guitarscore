@@ -1112,6 +1112,51 @@ fn a_chord_without_its_diagram_is_its_name() {
     assert_eq!(of_song(false, false, false), name);
 }
 
+/// Diagrams on beats close together, and over the barline, move their beats apart.
+#[test]
+fn chord_diagrams_close_together_do_not_overlap() {
+    use gscore_model::{BeatIndex, BeatPosition, ChordDiagram, StaffIndex, VoiceIndex};
+    let mut song = common::open("basic/note_lengths.gp");
+    let read = song.clone();
+    let track = read.track(TrackIndex::new(0)).unwrap();
+    let count = |bar: gscore_model::MeasureView<'_>| bar.voices().next().unwrap().beats().count();
+    // A bar of short notes: its first two beats and its last one, then the next bar's first.
+    let bar = track.measures().find(|bar| count(*bar) >= 8).unwrap();
+    let (index, last) = (bar.index().get(), count(bar) - 1);
+    let places = [(index, 0), (index, 1), (index, last), (index + 1, 0)];
+    for (number, (measure, beat)) in places.into_iter().enumerate() {
+        let at = BeatPosition {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(0),
+            measure: MeasureIndex::new(measure),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(beat),
+        };
+        let name = format!("X{number}");
+        let chord = ChordDiagram::of_shape(&name, &[-1, -1, 7, 8, 8, 10]);
+        let _ = song.set_chord_diagram(at, Some(&chord)).unwrap();
+    }
+    let options = LayoutOptions {
+        page_width: 400.0,
+        ..LayoutOptions::default()
+    };
+    let fonts = Fonts::bundled().unwrap();
+    let layout = layout_track(&song, TrackIndex::new(0), &options, &fonts).unwrap();
+    let names: Vec<f32> = layout
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Text { text, at, .. } if text.starts_with('X') => Some(at.x),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names.len(), 4);
+    // A grid is 4.3 wide, and "7fr" stands beside it.
+    for pair in names.windows(2) {
+        assert!(pair[1] - pair[0] > 5.5, "{names:?}");
+    }
+}
+
 /// Two long chord names on beats close together stand beside each other.
 #[test]
 fn chord_names_close_together_do_not_overlap() {
