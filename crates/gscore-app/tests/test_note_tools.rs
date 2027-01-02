@@ -69,6 +69,7 @@ fn undo(harness: &mut Harness<'static, GuitarScoreApp>) {
 
 #[test]
 fn the_fretboard_shows_the_beat_and_a_click_enters_a_note() {
+    let _gpu = common::lock_gpu();
     let mut harness = app_with("basic/steel_guitar_dadgad.gp");
     assert_eq!(beat_notes(&harness), [(6, 0)]);
     harness.get_by_label("Fretboard").click();
@@ -109,6 +110,7 @@ fn the_fretboard_shows_the_beat_and_a_click_enters_a_note() {
 /// A note entered with a tool is heard like a typed fret; taking it out is silent.
 #[test]
 fn a_note_entered_on_the_fretboard_is_heard() {
+    let _gpu = common::lock_gpu();
     // Plays a sine-wave SoundFont on the default audio device; skipped where there is none.
     let dir = std::env::temp_dir().join(format!("gscore-note-tools-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -160,6 +162,7 @@ fn a_note_entered_on_the_fretboard_is_heard() {
 
 #[test]
 fn the_keyboard_shows_the_beat_and_a_click_enters_a_note() {
+    let _gpu = common::lock_gpu();
     let mut harness = app_with("basic/steel_guitar_dadgad.gp");
     harness.get_by_label("Keyboard").click();
     harness.run();
@@ -182,6 +185,7 @@ fn the_keyboard_shows_the_beat_and_a_click_enters_a_note() {
 
 #[test]
 fn the_drum_map_lists_the_kit_and_enters_drums_on_a_drum_track() {
+    let _gpu = common::lock_gpu();
     let mut harness = app_with("basic/multi_staff.gp");
     // From the Tools menu.
     harness.get_by_label("Tools").click();
@@ -260,6 +264,7 @@ fn the_track_panel_switches_a_drum_tracks_tablature() {
 /// like a typed one: the note's beat is made first, as one undo step with the note.
 #[test]
 fn the_tools_enter_a_note_in_a_bar_without_beats() {
+    let _gpu = common::lock_gpu();
     use gscore_edit::Command;
     use gscore_model::TrackIndex;
 

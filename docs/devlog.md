@@ -14011,3 +14011,10 @@ None made it panic.
   reproduced and checked frame by frame in a headless mutter).
 - 200 recent songs are kept (20 before). **File › Open Recent** lists the newest 20 and the pinned ones;
   the start page and the command palette search them all.
+
+## 2027-01-02 — Every test that draws holds the GPU lock
+
+- CI's `test_practice` died with SIGSEGV, no test failing: its snapshot tests never took the lock that
+  keeps the runner's software Vulkan to one device (see 2026-11-14 and 2026-11-18), nor did 33
+  others. All do now, and `tests/test_gpu_lock.rs` reads the sources and names a test that draws
+  without it.

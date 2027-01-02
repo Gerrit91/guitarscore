@@ -471,6 +471,7 @@ mod tests {
 
     #[test]
     fn a_click_stays_in_the_voice_unless_all_are_edited() {
+        let _gpu = crate::test_support::lock_gpu();
         let mut harness = app();
         edit(
             &mut harness,
@@ -502,6 +503,7 @@ mod tests {
 
     #[test]
     fn the_notation_tiles_move_and_swap_voices() {
+        let _gpu = crate::test_support::lock_gpu();
         let mut harness = app();
         let bass = place(&mut harness, 0, 0, 6);
         click(&mut harness, bass);
@@ -626,6 +628,7 @@ mod tests {
     /// The right-click menu of a voice's button: the whole track, or only the selected bars.
     #[test]
     fn a_right_click_on_a_voice_clears_it() {
+        let _gpu = crate::test_support::lock_gpu();
         let mut harness = app();
         for line in [
             "insert_measure measure=2",
@@ -683,6 +686,7 @@ mod tests {
 
     #[test]
     fn a_second_click_on_a_voice_goes_to_its_first_note() {
+        let _gpu = crate::test_support::lock_gpu();
         let mut harness = app();
         for line in [
             "insert_measure measure=2",
@@ -737,6 +741,7 @@ mod tests {
 
     #[test]
     fn copied_bars_go_into_one_voice_from_the_paste_window() {
+        let _gpu = crate::test_support::lock_gpu();
         let mut harness = app();
         let track = TrackIndex::new(0);
         let bar = Selection::Measures {
@@ -830,6 +835,7 @@ mod tests {
 
     #[test]
     fn the_page_shows_the_chosen_voices_dynamics() {
+        let _gpu = crate::test_support::lock_gpu();
         let mut harness = app();
         edit(
             &mut harness,
