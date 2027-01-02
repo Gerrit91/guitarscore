@@ -655,6 +655,15 @@ pub fn with_backing_track(
     song.with_embedded_sync_points(points)
 }
 
+/// `song` with its backing track's state in Guitar Pro's mixer ("Default", "Solo" or "Mute").
+pub fn with_backing_track_state(song: &Song, state: &str) -> Song {
+    let mut song = song.clone();
+    song.inner_mut().gpif_backing_track = Some(format!(
+        "<BackingTrack><PlaybackState>{state}</PlaybackState></BackingTrack>"
+    ));
+    song
+}
+
 /// `song` with volume and pan changes: each point with its track and bar, in bar order.
 pub fn with_mix_points(song: &Song, points: &[(usize, usize, crate::MixPoint)]) -> Song {
     let mut song = song.clone();
