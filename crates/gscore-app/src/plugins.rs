@@ -27,6 +27,8 @@ pub(crate) enum Owner {
     },
     /// The master chain, after every track and bus.
     Master { place: usize },
+    /// The effects of the recording played along.
+    Recording { place: usize },
     /// A track's sound source: the plugin instrument that plays it.
     Instrument { track: usize },
 }

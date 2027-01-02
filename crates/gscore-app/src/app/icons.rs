@@ -50,6 +50,8 @@ pub(crate) enum Icon {
     Print,
     /// Save as PDF (a page over the letters PDF).
     Pdf,
+    /// The audio saved in the file (a page with a waveform on it).
+    AudioInFile,
     /// A new song (a page with a plus).
     NewSong,
     /// Restore a default (a counter-clockwise arrow).
@@ -1012,6 +1014,33 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 ),
                 color,
             );
+        }
+        Icon::AudioInFile => {
+            // A page with a folded corner, as the PDF's, and the recording's wave on it.
+            let page = Rect::from_center_size(center, vec2(size * 0.8, size)).shrink(0.75);
+            let fold = size * 0.28;
+            let corner = pos2(page.right() - fold, page.top());
+            let below = pos2(page.right(), page.top() + fold);
+            painter.add(Shape::closed_line(
+                vec![
+                    page.left_top(),
+                    corner,
+                    below,
+                    page.right_bottom(),
+                    page.left_bottom(),
+                ],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![corner, pos2(corner.x, below.y), below],
+                stroke,
+            ));
+            for (step, height) in [(-1.5, 0.12), (-0.5, 0.36), (0.5, 0.24), (1.5, 0.12)] {
+                let x = center.x + step * size * 0.15;
+                let y = page.top() + size * 0.6;
+                let half = size * height / 2.0;
+                painter.line_segment([pos2(x, y - half), pos2(x, y + half)], stroke);
+            }
         }
         Icon::NewSong => {
             // A page with a folded corner and a plus on it.

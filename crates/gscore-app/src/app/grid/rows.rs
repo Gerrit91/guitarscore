@@ -368,6 +368,41 @@ fn level_mut(state: &mut MediaState, kind: MediaKind) -> &mut Level {
     }
 }
 
+/// A row's stomp box, which opens a sound chain: blue while its window is open, pale while
+/// the row is not heard. True when clicked.
+fn stomp_box(
+    ui: &egui::Ui,
+    rect: Rect,
+    id: (&'static str, usize),
+    open: bool,
+    audible: bool,
+    label: &str,
+    tip: &str,
+) -> bool {
+    let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(label);
+        node.set_role(egui::Role::Button);
+        node.set_toggled(open.into());
+    });
+    let visuals = ui.visuals();
+    let painter = ui.painter();
+    if open {
+        painter.rect_filled(rect, 4.0, style::tokens(ui).accent);
+    } else if response.hovered() || response.has_focus() {
+        painter.rect_filled(rect, 4.0, visuals.widgets.hovered.weak_bg_fill);
+    }
+    let ink = if open {
+        style::tokens(ui).on_accent
+    } else if audible {
+        visuals.text_color()
+    } else {
+        visuals.weak_text_color()
+    };
+    icons::paint(painter, rect.shrink(1.5), ink, icons::Icon::StompBox);
+    response.on_hover_text(tip).clicked()
+}
+
 /// A media row: the source's icon and name, its mute, solo, volume and level. A click
 /// never moves the cursor or shows a track: these rows are not song tracks.
 #[allow(clippy::too_many_arguments)]
@@ -467,6 +502,19 @@ fn media_header(
             },
         ),
     });
+    if kind == MediaKind::Audio
+        && stomp_box(
+            ui,
+            mixer::stomp_rect(rect),
+            ("media_stomp", 0),
+            view.chains.recording,
+            audible,
+            super::strips::RECORDING_CHAIN,
+            super::strips::RECORDING_CHAIN_TIP,
+        )
+    {
+        actions.push(GridAction::ToggleRecordingChain);
+    }
     // Mute and solo, in the same columns as the tracks' own buttons. While the audio is
     // switched off (the strip's power), the rows show their state but cannot change it.
     let can = media.enabled;
@@ -685,38 +733,15 @@ fn track_header(
     // The sound chain's stomp box, left of mute and solo (the mixer strip has one too).
     // Blue while the chain's window is open, which also says whose it is.
     let stomp = mixer::stomp_rect(rect);
-    let chain_open = view.chains.of_track(index);
-    let stomp_response = ui.interact(
+    if stomp_box(
+        ui,
         stomp,
-        ui.scope_id().with(("track_stomp", index)),
-        Sense::click(),
-    );
-    ui.ctx().accesskit_node_builder(stomp_response.id, |node| {
-        node.set_label(format!("Sound chain for {}", row.name));
-        node.set_role(egui::Role::Button);
-        node.set_toggled(chain_open.into());
-    });
-    if chain_open {
-        painter.rect_filled(stomp, 4.0, style::tokens(ui).accent);
-    } else if stomp_response.hovered() || stomp_response.has_focus() {
-        painter.rect_filled(stomp, 4.0, visuals.widgets.hovered.weak_bg_fill);
-    }
-    icons::paint(
-        &painter,
-        stomp.shrink(1.5),
-        if chain_open {
-            style::tokens(ui).on_accent
-        } else if audible {
-            visuals.text_color()
-        } else {
-            visuals.weak_text_color()
-        },
-        icons::Icon::StompBox,
-    );
-    if stomp_response
-        .on_hover_text("Open this track's sound chain: its blocks, its strings and the tone")
-        .clicked()
-    {
+        ("track_stomp", index),
+        view.chains.of_track(index),
+        audible,
+        &format!("Sound chain for {}", row.name),
+        "Open this track's sound chain: its blocks, its strings and the tone",
+    ) {
         actions.push(GridAction::ToggleSoundChain { track: index });
     }
     // The loudspeaker, left of the stomp box (desktop): hear the input through this

@@ -681,6 +681,16 @@ impl WebPlayer {
         self.sound(&SoundMessage::MasterChainSettings(knobs))
     }
 
+    /// Gives the recording the effects `spec` with `knobs`.
+    pub fn set_recording_chain(&self, spec: ChainSpec, knobs: ChainKnobs) -> Result<(), PlayError> {
+        self.sound(&SoundMessage::RecordingChain(spec, knobs))
+    }
+
+    /// New knob values for the recording's effects.
+    pub fn set_recording_chain_settings(&self, knobs: ChainKnobs) -> Result<(), PlayError> {
+        self.sound(&SoundMessage::RecordingChainSettings(knobs))
+    }
+
     /// Gives `part` of the song's drum track `track` the chain `spec` with `knobs`.
     pub fn set_part_chain(
         &self,

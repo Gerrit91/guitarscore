@@ -1786,14 +1786,16 @@ fn a_drum_kit_has_a_send_block_and_its_parts_have_none() {
         .click();
     harness.run();
     assert_eq!(harness.query_all_by_label("Follow track").count(), 3);
-    assert!(harness.query_by_label("This Send is inactive: the track's sounds share one stream. Choose modelled strings or a plugin instrument for them.").is_none());
+    assert!(harness.query_by_label("This Send is inactive. The track's sounds share one stream. Choose modelled strings or a plugin instrument for them.").is_none());
     click_in_chain(&harness, "Kick");
     harness.run();
     let place = empty_block_index(&harness);
     harness.get_by_label(&format!("Block {place}: +")).click();
     harness.run();
     assert!(harness.query_by_label("EQ").is_some());
-    assert!(harness.query_by_label("Send").is_none());
+    // It is listed, greyed out.
+    let send = harness.get_by_label("Send");
+    assert!(send.accesskit_node().is_disabled());
 }
 
 #[test]

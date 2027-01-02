@@ -50,6 +50,10 @@ pub enum SoundMessage {
     MasterChain(ChainSpec, ChainKnobs),
     /// New knob values for the master's chain.
     MasterChainSettings(ChainKnobs),
+    /// The recording's effects, to be prepared.
+    RecordingChain(ChainSpec, ChainKnobs),
+    /// New knob values for the recording's effects.
+    RecordingChainSettings(ChainKnobs),
     /// A bus's chain, to be prepared, with its knobs, level (0-127) and mute.
     Bus(Bus, ChainSpec, ChainKnobs, u8, bool),
     /// New knob values, level and mute for a bus.
@@ -99,6 +103,13 @@ impl SynthEngine {
                 drop(self.set_master_chain(chain, knobs));
             }
             SoundMessage::MasterChainSettings(knobs) => self.set_master_chain_settings(knobs),
+            SoundMessage::RecordingChain(spec, knobs) => {
+                let chain = prepare_chain(&spec, &knobs, rate);
+                drop(self.set_recording_chain(chain, knobs));
+            }
+            SoundMessage::RecordingChainSettings(knobs) => {
+                self.set_recording_chain_settings(knobs);
+            }
             SoundMessage::Bus(bus, spec, knobs, level, muted) => {
                 let chain = prepare_chain(&spec, &knobs, rate);
                 drop(self.set_bus(bus, chain));
@@ -195,6 +206,15 @@ pub fn encode_sound(message: &SoundMessage) -> Vec<u8> {
         }
         SoundMessage::MasterChainSettings(knobs) => {
             out.u8(11);
+            out.knobs(knobs);
+        }
+        SoundMessage::RecordingChain(spec, knobs) => {
+            out.u8(21);
+            out.spec(spec);
+            out.knobs(knobs);
+        }
+        SoundMessage::RecordingChainSettings(knobs) => {
+            out.u8(22);
             out.knobs(knobs);
         }
         SoundMessage::Bus(bus, spec, knobs, level, muted) => {
@@ -335,6 +355,8 @@ pub fn decode_sound(bytes: &[u8]) -> Result<SoundMessage, String> {
                 }),
             }
         }),
+        21 => SoundMessage::RecordingChain(input.spec()?, input.knobs()?),
+        22 => SoundMessage::RecordingChainSettings(input.knobs()?),
         other => return Err(format!("unknown sound message {other}")),
     };
     if input.at != bytes.len() {
@@ -1258,6 +1280,8 @@ mod tests {
             SoundMessage::PartSolo(5, 1, true),
             SoundMessage::MasterChain(spec.clone(), knobs),
             SoundMessage::MasterChainSettings(knobs),
+            SoundMessage::RecordingChain(spec.clone(), knobs),
+            SoundMessage::RecordingChainSettings(knobs),
             SoundMessage::Bus(Bus::Chorus, spec, knobs, 90, true),
             SoundMessage::BusSettings(Bus::Compressor, knobs, 64, false),
             SoundMessage::CompSend(7, 33),

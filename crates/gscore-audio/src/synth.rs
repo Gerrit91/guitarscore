@@ -515,6 +515,21 @@ impl SynthEngine {
         self.recording.set_pitch(semitones);
     }
 
+    /// Gives the recording the effects `chain` (`None`: none) with its knob values, before
+    /// its level. Returns the chain it replaces, to be freed off the audio thread.
+    pub fn set_recording_chain(
+        &mut self,
+        chain: Option<Box<Chain>>,
+        knobs: ChainKnobs,
+    ) -> Option<Box<Chain>> {
+        self.recording.set_chain(chain, knobs)
+    }
+
+    /// New knob values for the recording's effects, heard at once.
+    pub fn set_recording_chain_settings(&mut self, knobs: ChainKnobs) {
+        self.recording.set_chain_settings(knobs);
+    }
+
     /// The recording's level, 0 to 1 (0: muted).
     pub fn set_recording_gain(&mut self, gain: f32) {
         self.recording.set_gain(gain);
@@ -687,6 +702,13 @@ impl SynthEngine {
             }
             Command::MasterChainSettings(knobs) => {
                 self.set_master_chain_settings(knobs);
+                return None;
+            }
+            Command::RecordingChain(chain, knobs) => {
+                return self.set_recording_chain(chain, *knobs).map(Retired::Chain);
+            }
+            Command::RecordingChainSettings(knobs) => {
+                self.set_recording_chain_settings(knobs);
                 return None;
             }
             Command::Bus(bus, chain) => {
@@ -905,6 +927,7 @@ impl SynthEngine {
         // loaded).
         if let Some(transport) = self.song_transport() {
             self.mixer.set_transport(transport);
+            self.recording.set_transport(transport);
             self.instruments.set_transport(transport);
         }
     }

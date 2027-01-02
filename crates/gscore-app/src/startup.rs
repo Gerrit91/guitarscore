@@ -30,6 +30,26 @@ pub struct CommandLine {
     pub merge: Option<MergeAsked>,
     /// The automation channel, when `--control` asked for one.
     pub automation: Option<AutomationAsked>,
+    /// Whether `--new-window` asked for a window of its own.
+    pub new_window: bool,
+}
+
+impl CommandLine {
+    /// Whether this start goes to the window that is open. A comparison or a merge has its own:
+    /// Subversion and Git wait for it to close.
+    pub fn shares_window(&self) -> bool {
+        !self.new_window && self.diff.is_none() && self.merge.is_none() && self.automation.is_none()
+    }
+}
+
+/// Hands the file named in `args` (the arguments after the program name) to the window that is
+/// open already, or only brings that forward. Whether it did: this start is done then. Call it
+/// before anything opens a window.
+pub fn went_to_open_window(args: impl Iterator<Item = std::ffi::OsString>) -> bool {
+    // Bad arguments, `--help` and the like are answered later, as always.
+    parse_command_line(args).is_ok_and(|asked| {
+        asked.shares_window() && crate::single_window::hand_over(asked.file.as_deref())
+    })
 }
 
 /// A merge requested on the command line: base, mine, theirs and the output path.
@@ -105,6 +125,9 @@ struct CliArgs {
     /// Where --merge writes the merged song (default: MINE)
     #[arg(short = 'o', long, value_name = "OUT")]
     output: Option<PathBuf>,
+    /// Open a window of its own, not a tab in the window that is open
+    #[arg(long)]
+    new_window: bool,
     /// Start the automation channel (development builds only), optionally at ADDR
     #[arg(long, value_name = "ADDR", num_args = 0..=1, default_missing_value = "")]
     control: Option<String>,
@@ -160,6 +183,7 @@ impl CommandLine {
             control,
             control_token,
             control_file,
+            new_window,
         } = cli;
         let mut address = control;
         // `--control song.gp`: a non-address after `--control` is the file, as before.
@@ -285,6 +309,7 @@ impl CommandLine {
             diff,
             merge,
             automation,
+            new_window,
         })
     }
 }
@@ -463,6 +488,7 @@ pub struct Startup {
     settings_store: SettingsStore,
     settings: Settings,
     problem: Option<String>,
+    shares_window: bool,
 }
 
 impl Startup {
@@ -483,6 +509,16 @@ impl Startup {
             settings_store,
             settings,
             problem,
+            shares_window: false,
+        }
+    }
+
+    /// Whether later starts open their files in this window
+    /// ([`CommandLine::shares_window`]).
+    pub fn sharing_window(self, shares_window: bool) -> Self {
+        Self {
+            shares_window,
+            ..self
         }
     }
 
@@ -500,6 +536,7 @@ impl Startup {
             settings_store,
             settings,
             problem,
+            shares_window,
         } = self;
         // An update that did not finish (or a new build that never confirmed itself) is
         // dealt with before the window opens. On Windows a rollback needs the helper,
@@ -544,6 +581,9 @@ impl Startup {
             settings,
             Some(settings_store),
         );
+        if shares_window {
+            app.share_window(ctx);
+        }
         app.set_templates_folder(
             gscore_session::default_config_dir().map(|folder| folder.join("templates")),
         );
@@ -709,6 +749,17 @@ mod tests {
         let parsed = parse(&["song.gp"]).unwrap();
         assert_eq!(parsed.file.as_deref(), Some(Path::new("song.gp")));
         assert!(parsed.automation.is_none());
+    }
+
+    #[test]
+    fn a_song_goes_to_the_open_window_and_a_comparison_does_not() {
+        let shares = |args: &[&str]| parse(args).unwrap().shares_window();
+        assert!(shares(&[]));
+        assert!(shares(&["song.gp"]));
+        assert!(!shares(&["--new-window", "song.gp"]));
+        assert!(!shares(&["old.gp", "new.gp"]));
+        assert!(!shares(&["--merge", "base.gp", "mine.gp", "theirs.gp"]));
+        assert!(!shares(&["--control"]));
     }
 
     #[test]

@@ -137,6 +137,8 @@ pub(super) struct Tab {
     pub(super) shown_cursor: Option<(Cursor, u64)>,
     /// How the page was seen last, and the tracks on it with their staves.
     pub(super) shown_look: Option<(ScoreView, Vec<(TrackIndex, TrackStaves)>)>,
+    /// What a pinch or Ctrl+wheel over the page holds under the pointer.
+    pub(super) zoom_anchor: Option<super::page_zoom::ZoomAnchor>,
     /// Whether the cursor's beat was in view when the page was last drawn.
     pub(super) cursor_in_view: bool,
     /// Where the cursor's beat was drawn last, on the screen.
@@ -380,6 +382,7 @@ impl Tab {
             tone_choice: std::collections::BTreeMap::new(),
             shown_cursor: None,
             shown_look: None,
+            zoom_anchor: None,
             cursor_in_view: false,
             cursor_on_screen: None,
             previewed: false,

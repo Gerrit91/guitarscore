@@ -76,6 +76,8 @@ mod live_input;
 mod live_input;
 mod media_follow;
 mod media_gp8;
+pub(crate) use master_chain_window::MixChain;
+pub(crate) use media_gp8::ToEmbed;
 mod media_link;
 mod media_marks;
 mod media_recording;
@@ -97,6 +99,7 @@ mod note_tools;
 mod page;
 mod page_lines;
 mod page_menu;
+mod page_zoom;
 mod paged_menu;
 mod palm_mutes;
 mod paste;
@@ -284,6 +287,9 @@ pub struct GuitarScoreApp {
     /// The automation channel (M26), while `--control` asked for one.
     #[cfg(not(target_arch = "wasm32"))]
     control: Option<control::Control>,
+    /// Takes the files of later starts, if this window is the one they go to.
+    #[cfg(not(target_arch = "wasm32"))]
+    later_starts: Option<crate::single_window::Listener>,
     keymap: Keymap,
     keys: KeyReader,
     /// A typed fret (or step-entry beat) held back until no second digit can change it.
@@ -406,6 +412,8 @@ pub struct GuitarScoreApp {
     chorus_bus_window: Option<chorus_bus_window::ChorusBusWindow>,
     /// The master's sound chain window, while it is open.
     master_chain_window: Option<master_chain_window::MasterChainWindow>,
+    /// The window of the recording's effects, while it is open.
+    recording_chain_window: Option<master_chain_window::MasterChainWindow>,
     /// What the app remembers between runs.
     settings: Settings,
     /// The settings file (`config.toml`; in a browser, its storage), saved shortly after
@@ -675,6 +683,8 @@ impl GuitarScoreApp {
             live_input: live_input::LiveInput::default(),
             #[cfg(not(target_arch = "wasm32"))]
             control: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            later_starts: None,
             keymap,
             keys: KeyReader::default(),
             deferred_audition: None,
@@ -733,6 +743,7 @@ impl GuitarScoreApp {
             compressor_bus_window: None,
             chorus_bus_window: None,
             master_chain_window: None,
+            recording_chain_window: None,
             settings,
             settings_store,
             panel_sizes,
@@ -1301,6 +1312,9 @@ impl GuitarScoreApp {
             return;
         }
         self.exited = true;
+        // A start from now on opens its own window.
+        #[cfg(not(target_arch = "wasm32"))]
+        drop(self.later_starts.take());
         // A download still running must not keep going after the window is gone.
         #[cfg(not(target_arch = "wasm32"))]
         self.stop_install_at_exit();
@@ -1778,6 +1792,8 @@ impl GuitarScoreApp {
         // so what they change shows in this frame.
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_control(&ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.open_from_later_starts(&ctx);
         #[cfg(target_arch = "wasm32")]
         self.mark_browser_sound(&ctx);
         #[cfg(target_arch = "wasm32")]
@@ -1937,7 +1953,7 @@ impl GuitarScoreApp {
         self.show_reverb_bus_window(&ctx);
         self.show_compressor_bus_window(&ctx);
         self.show_chorus_bus_window(&ctx);
-        self.show_master_chain_window(&ctx);
+        self.show_mix_chain_windows(&ctx);
         self.show_settings_window(&ctx);
         self.show_shortcuts(&ctx);
         self.show_command_palette(&ctx);

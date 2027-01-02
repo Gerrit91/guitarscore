@@ -35,6 +35,10 @@ fn main() -> ExitCode {
     // Windows GUI program was started from (the plugin host above talks through pipes).
     #[cfg(windows)]
     gscore_win_console::attach_parent_console();
+    // A song opens as a tab in the window that is open already.
+    if startup::went_to_open_window(std::env::args_os().skip(1)) {
+        return ExitCode::SUCCESS;
+    }
     // On Linux the GTK host is tried first: it draws the same app in a GTK 4 window (the
     // future home of the video). A missing library, a missing display or GSCORE_NO_GTK=1
     // leaves the eframe window below; the library runs the whole app itself, including
@@ -47,12 +51,15 @@ fn main() -> ExitCode {
     // window opens are recorded too; the log file follows once the arguments are read.
     let logger = startup::install_logging();
     // clap prints help, version and bad arguments itself (0 or 2) and exits there.
+    let asked = startup::parse_command_line_or_exit(std::env::args_os().skip(1));
+    let shares_window = asked.shares_window();
     let startup::CommandLine {
         file,
         diff,
         merge,
         automation,
-    } = startup::parse_command_line_or_exit(std::env::args_os().skip(1));
+        ..
+    } = asked;
     startup::attach_logging(logger, file.as_deref());
     // Why the GTK host was not used, in the log file a bug report can carry.
     #[cfg(target_os = "linux")]
@@ -122,7 +129,8 @@ fn main() -> ExitCode {
         settings_store,
         settings,
         settings_problem,
-    );
+    )
+    .sharing_window(shares_window);
     let started = eframe::run_native(
         "GuitarScore",
         options,

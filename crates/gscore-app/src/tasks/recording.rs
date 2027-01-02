@@ -126,14 +126,15 @@ impl Tasks {
         Ok(())
     }
 
-    /// Decodes the recording linked as `path` (kept in the site's storage) with the
-    /// browser's decoder; setting `cancel` drops the result.
-    pub(crate) fn decode_recording(
+    /// Decodes the recording linked as `path` (kept in the site's storage, else `copy`, the
+    /// one in the song's file) with the browser's decoder; setting `cancel` drops the result.
+    pub(crate) fn decode_kept_recording(
         &mut self,
         path: PathBuf,
+        copy: Option<Vec<u8>>,
         cancel: Arc<AtomicBool>,
         ctx: &egui::Context,
-    ) -> Result<(), String> {
+    ) {
         let sender = self.sender.clone();
         let repaint = ctx.clone();
         wasm_bindgen_futures::spawn_local(async move {
@@ -141,7 +142,10 @@ impl Tasks {
                 let key = crate::recording_store::file_key(&path).ok_or_else(|| {
                     "it was linked on a computer: link it again in the browser".to_owned()
                 })?;
-                let bytes = crate::recording_store::load(&key).await?;
+                let bytes = match (crate::recording_store::load(&key).await, copy) {
+                    (Err(_), Some(copy)) => copy,
+                    (kept, _) => kept?,
+                };
                 decode_in_browser(bytes, &cancel).await
             }
             .await;
@@ -153,7 +157,6 @@ impl Tasks {
             repaint.request_repaint();
         });
         self.running = self.running.saturating_add(1);
-        Ok(())
     }
 
     /// Decodes a song's own backing track (`bytes`) with the browser's decoder, reported

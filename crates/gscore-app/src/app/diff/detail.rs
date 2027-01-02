@@ -1038,7 +1038,7 @@ pub(in crate::app) fn marked_block_knobs(
             color,
         };
         with_knob_marks(ui, marks, |ui| {
-            let _ = block_knobs(ui, &mut setting, false, 0.0, None);
+            let _ = block_knobs(ui, &mut setting, false, 0.0, None, true);
         });
     });
     let _ = ui.interact(
@@ -1118,7 +1118,7 @@ pub(in crate::app) fn read_only_board(
             usize::MAX - 1,
             None,
             BoardExtras {
-                can_send: false,
+                no_send: None,
                 ends: None,
                 plugins: None,
                 editors_open: [false; BLOCKS],
@@ -1208,7 +1208,7 @@ fn show_block_or(
                     color,
                 };
                 with_knob_marks(ui, marks, |ui| {
-                    let _ = block_knobs(ui, &mut setting, false, 0.0, None);
+                    let _ = block_knobs(ui, &mut setting, false, 0.0, None, true);
                 });
                 shown_in_knobs |= whole || take_marked_knob_drawn(ui);
             });

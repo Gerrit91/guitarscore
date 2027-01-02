@@ -56,7 +56,11 @@ pub(crate) enum Event {
     /// The impulse response dialog of place `place` of the master's chain closed; `None`
     /// if cancelled.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    PickedMasterImpulse { place: usize, path: Option<PathBuf> },
+    PickedMixImpulse {
+        of: crate::app::MixChain,
+        place: usize,
+        path: Option<PathBuf>,
+    },
     /// The dialog for a recording to play along with closed; `None` if cancelled.
     PickedRecording(Option<PathBuf>),
     /// File › Compare with…'s file picker closed: the song to compare the open tab with,
@@ -79,6 +83,12 @@ pub(crate) enum Event {
         /// The job's cancel switch: a cancelled job's answer is no longer wanted, also when
         /// the same file is being read again.
         cancel: Arc<AtomicBool>,
+    },
+    /// How many bytes the recording at `path` takes in a song's file, or why it cannot be
+    /// saved there.
+    SizedRecording {
+        path: PathBuf,
+        result: Result<usize, String>,
     },
     /// The score was matched with a recording: the sync points (measure, pass, time), or
     /// why there are none.
@@ -229,7 +239,7 @@ impl Event {
                 | Event::PickedSave(_)
                 | Event::PickedImpulse { .. }
                 | Event::PickedBusImpulse(_)
-                | Event::PickedMasterImpulse { .. }
+                | Event::PickedMixImpulse { .. }
                 | Event::PickedExport { .. }
                 | Event::PickedStemsFolder(_)
                 | Event::PickedPluginFolder(_)

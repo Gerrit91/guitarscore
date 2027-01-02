@@ -34,6 +34,9 @@ So sync the recording first, then the video.
 **Blue** markers were placed by GuitarScore, **red** ones by you. The **Audio** and **Video** rows
 have their own volume, mute and solo.
 
+The **stomp box** on the Audio row opens the recording's own effects, such as an EQ to make room for
+your guitar. The file itself is not changed.
+
 ## Correct the sync
 
 | What is off | Do this |
@@ -68,8 +71,11 @@ For fine work, click the waveform and use the keyboard:
 
 ## Good to know
 
-- The song stores where the recording is, **not the recording itself**. If the file has moved, the strip
+- The song stores where the recording is, not the recording itself. If the file has moved, the strip
   asks for it and the markers stay.
+- **File › Sync Audio… › Save the Audio in the File**, or the page with a wave in the sync strip, puts the recording into the song's file: it then
+  plays on any computer, also in Guitar Pro 8. MP3, Ogg and M4A are kept as they are; WAV, AIFF and
+  FLAC are compressed. The tip of both says how much larger the file gets. *(In the browser nothing is compressed.)*
 - A song shared as a link keeps the video and the markers, but not the recording.
 - Without a recording or video being heard or shown, the score plays at its written tempo.
 - Recordings can be up to 30 minutes long: WAV, AIFF, FLAC, MP3, Ogg, Opus or M4A.

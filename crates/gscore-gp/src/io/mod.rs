@@ -3,6 +3,8 @@
 //! The public entry points are methods on [`crate::Song`] (see `song.rs`).
 
 mod archive;
+mod backing_track;
+pub use backing_track::NewBackingTrack;
 pub(crate) mod error;
 mod gp7_lacks;
 pub(crate) mod gpif;

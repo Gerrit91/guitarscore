@@ -36,6 +36,13 @@ pub(crate) fn link_path(size: u64, name: &str) -> PathBuf {
     PathBuf::from(format!("{size}/{name}"))
 }
 
+/// The size of the recording a linked `path` names, or `None` for a path of another shape
+/// (one linked on a desktop).
+pub(crate) fn linked_size(path: &Path) -> Option<usize> {
+    file_key(path)?;
+    path.to_str()?.split_once('/')?.0.parse().ok()
+}
+
 /// The stored file's name for a linked `path` (`<size>/<name>`), or `None` for a path of
 /// another shape (one linked on a desktop).
 pub(crate) fn file_key(path: &Path) -> Option<String> {

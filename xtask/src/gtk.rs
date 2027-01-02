@@ -105,6 +105,10 @@ fn run_visible(
     if keys {
         run.env("GSCORE_GTK_KEYTEST", "1");
     }
+    // A check looks at a window of its own, not at the one the developer has open.
+    if shot.is_some() || keys {
+        run.arg("--new-window");
+    }
     run.args(rest);
     let started = run
         .status()

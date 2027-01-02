@@ -168,6 +168,25 @@ impl GuitarScoreApp {
             self.set_song_master_chain(chain);
             return;
         }
+        if let Owner::Recording { place } = owner {
+            let mut chain = self.recording_chain();
+            let Some(plugin) = chain
+                .blocks
+                .get_mut(place)
+                .and_then(|block| block.plugin.as_mut())
+            else {
+                return;
+            };
+            let encoded = crate::base64::encode(state);
+            if plugin.state == encoded {
+                return;
+            }
+            plugin.state.clone_from(&encoded);
+            plugin.values.clear();
+            self.playback.accept_recording_plugin_state(place, &encoded);
+            self.set_recording_chain(chain);
+            return;
+        }
         if let Owner::DrumPart { track, part, place } = owner {
             let Some(part) = DrumPart::at(part) else {
                 return;

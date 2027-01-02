@@ -59,9 +59,9 @@ makes a share link useful without the recording file: the link carries the YouTu
 the sync points, so its recipient can play the video's audio in time without owning the audio
 the points were made against.
 
-A recording linked from a file of its own is never copied into the song: Save keeps its link
-(path and name) in the notes block, no audio (decided 2026-12-04; a recording is not
-the user's to pass on). The link can be stored **relative to the song file** (the default
+A recording linked from a file of its own is copied into the song's file only when the person
+chose so for the song (`MediaState::in_file`, since 2027-01-02); otherwise Save keeps its link
+(path and name) in the notes block, no audio. A share link never holds it. The link can be stored **relative to the song file** (the default
 when the audio lies under the song's folder or beside it), so a folder of tabs and takes can
 move together or be shared; on open the song's folder is tried first, then the saved
 absolute path. A missing recording on another computer raises no notification: the strip
@@ -95,6 +95,10 @@ Media playback requires the built-in synthesizer for the recording. With MIDI-on
 recording can be edited, but linked playback reports that the built-in audio output is needed
 rather than silently playing unsynchronized audio. A video can still be heard through its own
 player.
+
+The recording's effects (`MediaState::chain`) run after its transposition and before its volume and the
+mix: a mute silences their tail too. `RecordingVoice` reads ahead by their latency, up to what the
+mixer's delay lines make up for. Exports contain neither the recording nor its effects.
 
 ## Sync editor and limits
 

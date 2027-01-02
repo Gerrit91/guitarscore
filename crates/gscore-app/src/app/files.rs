@@ -281,6 +281,37 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Lets later starts of the program open their files here.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn share_window(&mut self, ctx: &egui::Context) {
+        let ctx = ctx.clone();
+        let raise = move |_| {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ctx.request_repaint();
+        };
+        self.later_starts = crate::single_window::Listener::start(Box::new(raise));
+    }
+
+    /// How the window comes forward when a later start asks for it, called on any thread with
+    /// the desktop's activation token; for a window egui's own commands do not reach.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_raise_window(&self, raise: crate::Raise) {
+        if let Some(starts) = &self.later_starts {
+            starts.set_raise(raise);
+        }
+    }
+
+    /// Opens what later starts of the program handed over.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn open_from_later_starts(&mut self, ctx: &egui::Context) {
+        while let Some(asked) = self.later_starts.as_ref().and_then(|starts| starts.next()) {
+            if let Some(path) = asked {
+                self.open(path, ctx);
+            }
+        }
+    }
+
     /// The tab that already has `path` open, if any (compared as files, not spellings).
     pub(super) fn find_open_tab(&self, path: &Path) -> Option<usize> {
         self.tabs.iter().position(|tab| {
@@ -909,13 +940,7 @@ impl GuitarScoreApp {
     /// As [`Self::song_with_state`], and whether our state had to be left out of it (too
     /// large to store in the file).
     pub(super) fn song_with_state_checked(&self, tab: &Tab) -> (gscore_model::Song, bool) {
-        let mut song = tab.document.song().clone();
-        // Our sync of the file's own backing track becomes its GP8 sync points.
-        if let Some(points) = super::media::MediaState::of_song(&song)
-            .and_then(|media| super::media_gp8::exported(&song, &media))
-        {
-            song = song.with_embedded_sync_points(&points);
-        }
+        let song = super::media_gp8::for_saving(tab.document.song().clone());
         let state = self.song_state(tab);
         let (notes, dropped) =
             super::song_state::encode_checked(song.notes().map(str::to_owned), state.as_ref());
@@ -931,7 +956,7 @@ impl GuitarScoreApp {
         tab: &Tab,
         options: &super::share_song::ShareOptions,
     ) -> Result<gscore_model::Song, String> {
-        let song = tab.document.song().clone().with_share_sync_points(&[]);
+        let song = tab.document.song().without_backing_track();
         let state = self.song_state(tab);
         let (song, state) = super::share_song::reduce(song, state, options)?;
         let notes =
@@ -968,10 +993,13 @@ impl GuitarScoreApp {
         }
         // A merge result already carries its merged sound block (the merge wrote it); the
         // tab's own sound state is not the song's to write back.
-        let (song, state_dropped) = if tab.document.is_merge_result() {
-            (tab.document.song().clone(), false)
+        let (song, state_dropped, recording) = if tab.document.is_merge_result() {
+            (tab.document.song().clone(), false, None)
         } else {
-            self.song_with_state_checked(tab)
+            let (song, dropped) = self.song_with_state_checked(tab);
+            let recording = super::media_recording::linked_file(tab);
+            let recording = super::media_gp8::to_embed(tab.document.song(), recording);
+            (song, dropped, recording)
         };
         // GuitarScore's own settings for the song do not fit in the file: asked first, as
         // for any detail the file cannot keep.
@@ -992,7 +1020,10 @@ impl GuitarScoreApp {
             return;
         };
         let revision = tab.document.save_started();
-        if let Err(error) = self.tasks.save(song, path, revision, allow_losses, ctx) {
+        let saving = self
+            .tasks
+            .save(song, recording, path, revision, allow_losses, ctx);
+        if let Err(error) = saving {
             self.notice = Some(error);
             self.abandon_save();
         }
