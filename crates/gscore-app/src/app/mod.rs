@@ -97,6 +97,7 @@ mod note_tools;
 mod page;
 mod page_lines;
 mod page_menu;
+mod page_zoom;
 mod paged_menu;
 mod palm_mutes;
 mod paste;
@@ -284,6 +285,9 @@ pub struct GuitarScoreApp {
     /// The automation channel (M26), while `--control` asked for one.
     #[cfg(not(target_arch = "wasm32"))]
     control: Option<control::Control>,
+    /// Takes the files of later starts, if this window is the one they go to.
+    #[cfg(not(target_arch = "wasm32"))]
+    later_starts: Option<crate::single_window::Listener>,
     keymap: Keymap,
     keys: KeyReader,
     /// A typed fret (or step-entry beat) held back until no second digit can change it.
@@ -675,6 +679,8 @@ impl GuitarScoreApp {
             live_input: live_input::LiveInput::default(),
             #[cfg(not(target_arch = "wasm32"))]
             control: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            later_starts: None,
             keymap,
             keys: KeyReader::default(),
             deferred_audition: None,
@@ -1301,6 +1307,9 @@ impl GuitarScoreApp {
             return;
         }
         self.exited = true;
+        // A start from now on opens its own window.
+        #[cfg(not(target_arch = "wasm32"))]
+        drop(self.later_starts.take());
         // A download still running must not keep going after the window is gone.
         #[cfg(not(target_arch = "wasm32"))]
         self.stop_install_at_exit();
@@ -1778,6 +1787,8 @@ impl GuitarScoreApp {
         // so what they change shows in this frame.
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_control(&ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.open_from_later_starts(&ctx);
         #[cfg(target_arch = "wasm32")]
         self.mark_browser_sound(&ctx);
         #[cfg(target_arch = "wasm32")]

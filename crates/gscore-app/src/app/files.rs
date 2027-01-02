@@ -281,6 +281,37 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Lets later starts of the program open their files here.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn share_window(&mut self, ctx: &egui::Context) {
+        let ctx = ctx.clone();
+        let raise = move |_| {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ctx.request_repaint();
+        };
+        self.later_starts = crate::single_window::Listener::start(Box::new(raise));
+    }
+
+    /// How the window comes forward when a later start asks for it, called on any thread with
+    /// the desktop's activation token; for a window egui's own commands do not reach.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_raise_window(&self, raise: crate::Raise) {
+        if let Some(starts) = &self.later_starts {
+            starts.set_raise(raise);
+        }
+    }
+
+    /// Opens what later starts of the program handed over.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn open_from_later_starts(&mut self, ctx: &egui::Context) {
+        while let Some(asked) = self.later_starts.as_ref().and_then(|starts| starts.next()) {
+            if let Some(path) = asked {
+                self.open(path, ctx);
+            }
+        }
+    }
+
     /// The tab that already has `path` open, if any (compared as files, not spellings).
     pub(super) fn find_open_tab(&self, path: &Path) -> Option<usize> {
         self.tabs.iter().position(|tab| {

@@ -199,12 +199,15 @@ pub(crate) fn run() -> i32 {
     glib::set_prgname(Some("guitarscore"));
 
     let logger = startup::install_logging();
+    let asked = startup::parse_command_line_or_exit(std::env::args_os().skip(1));
+    let shares_window = asked.shares_window();
     let startup::CommandLine {
         file,
         diff,
         merge,
         automation,
-    } = startup::parse_command_line_or_exit(std::env::args_os().skip(1));
+        ..
+    } = asked;
     startup::attach_logging(logger, file.as_deref());
     let backend = gdk::Display::default()
         .map(|display| display.name().to_string())
@@ -239,7 +242,8 @@ pub(crate) fn run() -> i32 {
         .and_then(startup::Automation::connection_path)
         .map(Path::to_path_buf);
     let (settings_store, settings, problem) = startup::load_settings();
-    let startup = startup::Startup::new(file, diff, merge, settings_store, settings, problem);
+    let startup = startup::Startup::new(file, diff, merge, settings_store, settings, problem)
+        .sharing_window(shares_window);
 
     let application = gtk4::Application::builder().build();
     // `connect_activate` may run again (a second launch); the app is built once.
@@ -368,6 +372,11 @@ fn build(
     if let Some(automation) = automation.borrow_mut().take() {
         automation.attach(&mut app);
     }
+    // A window that is minimized or on another workspace draws nothing, so it cannot come
+    // forward from a frame of the app.
+    app.set_raise_window(Box::new(|activation| {
+        glib::source::idle_add_once(move || raise_main_window(activation.as_deref()));
+    }));
 
     let state = Rc::new(RefCell::new(AppState {
         ctx: ctx.clone(),
@@ -965,6 +974,22 @@ thread_local! {
 
 fn set_wake_area(area: &gtk4::GLArea) {
     WAKE_AREA.with(|slot| *slot.borrow_mut() = Some(area.downgrade()));
+}
+
+/// Brings the window forward for a later start of the program, with the desktop's permission
+/// for it, if that start had one.
+fn raise_main_window(activation: Option<&str>) {
+    WAKE_AREA.with(|slot| {
+        let area = slot.borrow().as_ref().and_then(glib::WeakRef::upgrade);
+        let Some(area) = area else { return };
+        if let Some(window) = area.root().and_downcast::<gtk4::Window>() {
+            if let Some(activation) = activation {
+                window.set_startup_id(activation);
+            }
+            window.present();
+        }
+        area.queue_render();
+    });
 }
 
 fn wake_main_area() {

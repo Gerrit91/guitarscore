@@ -13937,3 +13937,13 @@ Found in 87 files saved by Guitar Pro 8.
   diagrams=` and the command palette.
 - Diagrams over beats close together take the room they need, the first fret's number included.
 - The crosses and circles over a diagram stand clear of its nut, and the first fret's number close to its own grid.
+
+## 2027-01-02 — Zoom at the pointer, one window
+
+- A pinch or Ctrl+wheel over the page kept the scroll offset, so what was looked at went away. What is
+  under the pointer stays there now (`page_zoom.rs`); in the vertical screen view, where the lines
+  break anew, the bar there stays at its height.
+- A second start opened a second window. It hands its file to the open one now (`single_window.rs`):
+  the window listens on the loopback address and keeps port and secret in a private file in the
+  settings folder, one per screen. Comparisons and merges from the command line have their own window
+  (Subversion and Git wait for it), as do another build and `--new-window`.
