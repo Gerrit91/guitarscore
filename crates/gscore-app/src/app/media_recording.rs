@@ -19,6 +19,7 @@ use super::alert::{AlertIcon, Answer, Reply, alert};
 use super::files::Dialog;
 use super::media::{Heard, MediaSource, MediaState, PathBase, heard_playable, relative_between};
 use super::tab::TabId;
+use crate::chain_settings::ChainSetting;
 use crate::playback::media::MediaProblem;
 
 /// Why an automatic sync runs: right after linking a recording (it then says it did it), or
@@ -299,6 +300,36 @@ impl GuitarScoreApp {
         }
     }
 
+    /// The effects of the open song's recording.
+    pub(super) fn recording_chain(&self) -> ChainSetting {
+        self.tabs
+            .get(self.active)
+            .and_then(|tab| MediaState::of_song(tab.document.song()))
+            .and_then(|state| state.chain)
+            .map(|chain| *chain)
+            .unwrap_or_default()
+    }
+
+    /// Gives the open song's recording the effects `chain`; the steps of one drag are one
+    /// undo step.
+    pub(super) fn set_recording_chain(&mut self, chain: ChainSetting) {
+        let Some(mut state) = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| MediaState::of_song(tab.document.song()))
+        else {
+            return;
+        };
+        state.chain = (chain != ChainSetting::default()).then(|| Box::new(chain));
+        let merge = self.sound_merge(true);
+        self.apply_command(
+            Command::SetSongMedia {
+                state: Some(state.to_json()),
+            },
+            merge,
+        );
+    }
+
     /// Takes the recording and its sync points away from the open song (one undo step),
     /// keeping a linked video. `None` is written when nothing is left.
     pub(super) fn unlink_recording(&mut self) {
@@ -316,6 +347,7 @@ impl GuitarScoreApp {
             state.in_file = Some(false);
         }
         state.source = None;
+        state.chain = None;
         state.source_base = PathBase::Absolute;
         state.source_absolute.clear();
         state.points.clear();
@@ -414,6 +446,9 @@ impl GuitarScoreApp {
         self.playback.set_media_gain(gain);
         let pitch = state.as_ref().map_or(0.0, |state| state.pitch.total());
         self.playback.set_media_pitch(pitch);
+        let chain = state.as_ref().and_then(|state| state.chain.as_deref());
+        self.playback
+            .set_recording_chain(chain.cloned().unwrap_or_default());
         // What is heard, with the media rows' levels already applied. A source that cannot
         // play (a recording from another computer, a video this build has no player for)
         // gives the score its own sound back.

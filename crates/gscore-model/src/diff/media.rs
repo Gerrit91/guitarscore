@@ -13,6 +13,9 @@ use crate::compare::shorten;
 /// as Guitar Pro has no place for it, and says nothing about the media.
 const TEMPO_OFF: &str = "tempo_off";
 
+/// The recording's sound chain: its places, and the level after them.
+const CHAIN: &str = "chain";
+
 /// The state `json` without the tempo's switch, `None` when it says nothing else, and whether
 /// the tempo changes are switched off. One that does not read stays as it is.
 pub fn split_tempo_switch(json: Option<&str>) -> (Option<String>, bool) {
@@ -51,7 +54,7 @@ fn says_nothing(state: &Map<String, Value>) -> bool {
 }
 
 /// The settings a diff names in the app's words; others go by their key.
-const NAMES: [(&str, &str); 14] = [
+const NAMES: [(&str, &str); 15] = [
     ("source", "recording"),
     ("source_base", "recording's path starts at"),
     ("source_absolute", "recording's full path"),
@@ -63,6 +66,7 @@ const NAMES: [(&str, &str); 14] = [
     ("hear", "heard"),
     ("enabled", "playback follows the media"),
     ("recording", "recording's level"),
+    (CHAIN, "recording's effects"),
     ("video_level", "video's level"),
     ("steady", "steady tempo"),
     (TEMPO_OFF, "tempo changes switched off"),
@@ -99,7 +103,14 @@ pub fn linked_media_lines(song: &Song) -> Vec<(String, String)> {
     let settings = state
         .iter()
         .filter(|(key, _)| *key != "points")
-        .map(|(key, value)| (setting_name(key), text(value)));
+        .map(|(key, value)| {
+            let said = if key == CHAIN {
+                chain_text(value)
+            } else {
+                text(value)
+            };
+            (setting_name(key), said)
+        });
     let markers = markers(&state, |bar| (bar, false));
     settings
         .chain(
@@ -212,14 +223,93 @@ fn setting_changes(
         (None, Some(Value::Bool(_))) => text(&Value::Bool(false)),
         (None, _) => "none".to_owned(),
     };
+    let effects = chain_changes(old.get(CHAIN), new.get(CHAIN));
     keys.into_iter()
-        .filter(|key| *key != "points")
+        .filter(|key| *key != "points" && *key != CHAIN)
         .filter_map(|key| {
             let (old, new) = (old.get(key), new.get(key));
             let (before, after) = (shown(old, new), shown(new, old));
             (before != after).then(|| (setting_name(key), before, after))
         })
+        .chain(effects)
         .collect()
+}
+
+/// The effect at `place` of a sound chain, `None` for an empty place.
+fn effect(chain: Option<&Value>, place: usize) -> Option<(String, &Map<String, Value>)> {
+    let block = chain?.get("blocks")?.get(place)?.as_object()?;
+    match block.get("choice").and_then(Value::as_str) {
+        None | Some("empty") => None,
+        Some("eq") => Some(("EQ".to_owned(), block)),
+        Some(choice) => Some((choice.replace('_', " "), block)),
+    }
+}
+
+/// How many places a sound chain has.
+fn places(chain: Option<&Value>) -> usize {
+    chain
+        .and_then(|chain| chain.get("blocks")?.as_array())
+        .map_or(0, Vec::len)
+}
+
+/// The effects of a sound chain in their order.
+fn chain_text(chain: &Value) -> String {
+    let effects: Vec<String> = (0..places(Some(chain)))
+        .filter_map(|place| effect(Some(chain), place))
+        .map(|(name, block)| match block.get("bypass") {
+            Some(Value::Bool(true)) => format!("{name} (off)"),
+            _ => name,
+        })
+        .collect();
+    if effects.is_empty() {
+        return "none".to_owned();
+    }
+    effects.join(", ")
+}
+
+/// What differs between two sound chains: each place whose effect is another, each knob
+/// turned of one that stayed.
+fn chain_changes(old: Option<&Value>, new: Option<&Value>) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for place in 0..places(old).max(places(new)) {
+        let name = format!("recording's effect {}", place.saturating_add(1));
+        let (before, after) = (effect(old, place), effect(new, place));
+        match (before, after) {
+            (Some((kind, before)), Some((other, after))) if kind == other => {
+                let knobs: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+                out.extend(knobs.into_iter().filter_map(|knob| {
+                    let said = |block: &Map<String, Value>| {
+                        block.get(knob).map_or_else(|| "none".to_owned(), text)
+                    };
+                    let (old, new) = (said(before), said(after));
+                    let knob = knob.replace('_', " ");
+                    (old != new).then(|| (format!("{name} ({kind}) {knob}"), old, new))
+                }));
+            }
+            (before, after) => {
+                let said = |effect: Option<(String, _)>| {
+                    effect.map_or_else(|| "none".to_owned(), |(kind, _)| kind)
+                };
+                let (before, after) = (said(before), said(after));
+                if before != after {
+                    out.push((name, before, after));
+                }
+            }
+        }
+    }
+    let level = |chain: Option<&Value>| {
+        let level = chain.and_then(|chain| chain.get("output_db")?.as_f64());
+        level.unwrap_or(0.0)
+    };
+    if level(old) != level(new) {
+        let said = |chain| format!("{} dB", level(chain));
+        out.push((
+            "recording's effects output".to_owned(),
+            said(old),
+            said(new),
+        ));
+    }
+    out
 }
 
 fn marker_changes(
@@ -352,4 +442,38 @@ fn time(micros: i64) -> String {
     let sign = if micros < 0 && millis > 0 { "-" } else { "" };
     let (seconds, millis) = (millis / 1000, millis % 1000);
     format!("{sign}{}:{:02}.{millis:03}", seconds / 60, seconds % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_recordings_effects_are_told_place_by_place() {
+        let eq = |low: f64| serde_json::json!({"choice": "eq", "bypass": false, "low_cut": low});
+        let empty = || serde_json::json!({"choice": "empty", "low_cut": 20.0});
+        let chain = |blocks: Vec<Value>, level: f64| serde_json::json!({"blocks": blocks, "output_db": level});
+        let one = chain(vec![eq(80.0), empty()], 0.0);
+        let changed = chain(
+            vec![
+                eq(120.0),
+                serde_json::json!({"choice": "compressor", "bypass": true}),
+            ],
+            -3.0,
+        );
+        assert_eq!(chain_text(&one), "EQ");
+        assert_eq!(chain_text(&changed), "EQ, compressor (off)");
+        assert_eq!(chain_changes(Some(&one), Some(&one)), []);
+        let said = |(name, old, new): &(String, String, String)| format!("{name}: {old} > {new}");
+        let all = |old, new| chain_changes(old, new).iter().map(said).collect::<Vec<_>>();
+        assert_eq!(
+            all(Some(&one), Some(&changed)),
+            [
+                "recording's effect 1 (EQ) low cut: 80.0 > 120.0",
+                "recording's effect 2: none > compressor",
+                "recording's effects output: 0 dB > -3 dB",
+            ]
+        );
+        assert_eq!(all(Some(&one), None), ["recording's effect 1: EQ > none"]);
+    }
 }

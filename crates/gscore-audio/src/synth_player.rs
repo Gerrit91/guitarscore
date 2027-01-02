@@ -108,6 +108,8 @@ struct ChainRequest {
     part: Option<usize>,
     /// The master's chain (after the tracks and buses).
     master: bool,
+    /// The recording's effects.
+    recording: bool,
     /// A drum track's room.
     room: bool,
     spec: ChainSpec,
@@ -376,6 +378,7 @@ impl SynthPlayer {
                 track,
                 part: None,
                 master: false,
+                recording: false,
                 room: false,
                 spec,
                 knobs,
@@ -436,6 +439,7 @@ impl SynthPlayer {
                 track: 0,
                 part: None,
                 master: true,
+                recording: false,
                 room: false,
                 spec,
                 knobs,
@@ -446,6 +450,31 @@ impl SynthPlayer {
     /// New knob values for the master's chain, heard at once.
     pub fn set_master_chain_settings(&self, knobs: ChainKnobs) -> Result<(), PlayError> {
         self.send(Command::MasterChainSettings(knobs))
+    }
+
+    /// Gives the recording the effects `spec` with `knobs`, prepared on the synth's own
+    /// thread, then heard: after its transposition and before its level. An empty chain
+    /// removes them.
+    pub fn set_recording_chain(&self, spec: ChainSpec, knobs: ChainKnobs) -> Result<(), PlayError> {
+        if let Some(error) = self.error() {
+            return Err(PlayError::Device(error));
+        }
+        self.chains
+            .try_send(ChainRequest {
+                track: 0,
+                part: None,
+                master: false,
+                recording: true,
+                room: false,
+                spec,
+                knobs,
+            })
+            .map_err(|_| PlayError::Device("the synthesizer is not keeping up".to_owned()))
+    }
+
+    /// New knob values for the recording's effects, heard at once.
+    pub fn set_recording_chain_settings(&self, knobs: ChainKnobs) -> Result<(), PlayError> {
+        self.send(Command::RecordingChainSettings(knobs))
     }
 
     /// The song's loudness gain in dB (within [`crate::LOUDNESS_RANGE_DB`]) before the
@@ -499,6 +528,7 @@ impl SynthPlayer {
                 track,
                 part: Some(part),
                 master: false,
+                recording: false,
                 room: false,
                 spec,
                 knobs,
@@ -627,6 +657,7 @@ impl SynthPlayer {
                 track,
                 part: None,
                 master: false,
+                recording: false,
                 room: true,
                 spec,
                 knobs,
@@ -855,6 +886,8 @@ fn run(
                 let chain = prepare_chain(&request.spec, &request.knobs, rate);
                 let command = if request.master {
                     Command::MasterChain(chain, Box::new(request.knobs))
+                } else if request.recording {
+                    Command::RecordingChain(chain, Box::new(request.knobs))
                 } else if request.room {
                     Command::TrackRoom(request.track, chain)
                 } else {

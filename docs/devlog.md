@@ -13966,3 +13966,13 @@ Found in 87 files saved by Guitar Pro 8.
   back when the song was opened again.
 - The sync strip shows the tempo from a marker to the next beside its flag, where it changes and
   there is room (as Guitar Pro 8 does when zoomed in).
+
+## 2027-01-02 — Effects on the recording
+
+- The Audio row and its mixer strip have a stomp box: the recording's own sound chain, in the same
+  window as the Master's (`MixChain`), with every block and plugin but the Send. It is kept with the
+  recording's other settings in the song's media state, so undo, unlinking, diffs and merges cover it;
+  a share link leaves it out, and Guitar Pro does not know it.
+- The synthesizer runs it after the transposition and before the recording's volume
+  (`recording_voice.rs`, in the browser too). The voice reads ahead by what the effects hold back, so a
+  plugin or pitch block does not put the recording behind the score; an echo sounds on after a stop.

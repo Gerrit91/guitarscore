@@ -1294,6 +1294,8 @@ pub(super) struct DraggedBlock {
 
 /// The origin of the master chain's board (no track can have this number).
 pub(super) const MASTER_BOARD: usize = usize::MAX;
+/// The origin of the board of the recording's effects.
+pub(super) const RECORDING_BOARD: usize = usize::MAX - 1;
 
 /// The origin number of a track's or drum part's board (they never collide with
 /// [`MASTER_BOARD`]).
@@ -3631,6 +3633,7 @@ impl GuitarScoreApp {
             compressor: self.compressor_bus_window.is_some(),
             chorus: self.chorus_bus_window.is_some(),
             master: self.master_chain_window.is_some(),
+            recording: self.recording_chain_window.is_some(),
         }
     }
 

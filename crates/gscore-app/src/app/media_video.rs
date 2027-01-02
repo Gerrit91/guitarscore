@@ -728,6 +728,7 @@ impl GuitarScoreApp {
             || self.compressor_bus_window.is_some()
             || self.chorus_bus_window.is_some()
             || self.master_chain_window.is_some()
+            || self.recording_chain_window.is_some()
             || self.inbox.open
             || tab.is_some_and(|tab| {
                 tab.track_window.is_some()

@@ -96,6 +96,10 @@ recording can be edited, but linked playback reports that the built-in audio out
 rather than silently playing unsynchronized audio. A video can still be heard through its own
 player.
 
+The recording's effects (`MediaState::chain`) run after its transposition and before its volume and the
+mix: a mute silences their tail too. `RecordingVoice` reads ahead by their latency, up to what the
+mixer's delay lines make up for. Exports contain neither the recording nor its effects.
+
 ## Sync editor and limits
 
 The strip starts hidden; the waveform icon in the grid header (or View › Sync strip) shows it,

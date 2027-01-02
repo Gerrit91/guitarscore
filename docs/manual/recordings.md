@@ -34,6 +34,9 @@ So sync the recording first, then the video.
 **Blue** markers were placed by GuitarScore, **red** ones by you. The **Audio** and **Video** rows
 have their own volume, mute and solo.
 
+The **stomp box** on the Audio row opens the recording's own effects, such as an EQ to make room for
+your guitar. The file itself is not changed.
+
 ## Correct the sync
 
 | What is off | Do this |

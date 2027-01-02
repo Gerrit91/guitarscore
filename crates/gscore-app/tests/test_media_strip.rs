@@ -3101,6 +3101,40 @@ fn a_click_on_a_media_row_never_shows_a_track() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The Audio row's stomp box opens the recording's own effects, and closes them again.
+#[test]
+fn the_audio_row_opens_the_recordings_effects() {
+    use egui::accesskit::Toggled;
+    use egui_kittest::kittest::NodeT;
+    let _gpu = common::lock_gpu();
+    let (mut harness, dir) = linked(true);
+    let mut media = media_json(&harness);
+    media["chain"] = serde_json::json!({"blocks": [
+        {"choice": "eq"}, {"choice": "compressor"}, {}, {}, {}
+    ]});
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let state = Some(media.to_string());
+    editor
+        .execute_command(Command::SetSongMedia { state })
+        .unwrap();
+    // The strip names the recording's folder, another in every run.
+    harness.state_mut().view_mut().show_sync_strip = false;
+    harness.run();
+    let label = "Sound chain for the audio";
+    harness.get_by_label(label).click();
+    harness.run();
+    harness.run();
+    harness.snapshot("recording_chain");
+    let node = harness.get_by_label(label);
+    assert_eq!(node.accesskit_node().toggled(), Some(Toggled::True));
+    node.click_accesskit();
+    harness.run();
+    harness.run();
+    let node = harness.get_by_label(label);
+    assert_eq!(node.accesskit_node().toggled(), Some(Toggled::False));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The media rows' mute and level are one `SetSongMedia` command each, so Undo puts the
 /// level back.
 #[test]

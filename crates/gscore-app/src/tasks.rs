@@ -56,7 +56,11 @@ pub(crate) enum Event {
     /// The impulse response dialog of place `place` of the master's chain closed; `None`
     /// if cancelled.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    PickedMasterImpulse { place: usize, path: Option<PathBuf> },
+    PickedMixImpulse {
+        of: crate::app::MixChain,
+        place: usize,
+        path: Option<PathBuf>,
+    },
     /// The dialog for a recording to play along with closed; `None` if cancelled.
     PickedRecording(Option<PathBuf>),
     /// File › Compare with…'s file picker closed: the song to compare the open tab with,
@@ -229,7 +233,7 @@ impl Event {
                 | Event::PickedSave(_)
                 | Event::PickedImpulse { .. }
                 | Event::PickedBusImpulse(_)
-                | Event::PickedMasterImpulse { .. }
+                | Event::PickedMixImpulse { .. }
                 | Event::PickedExport { .. }
                 | Event::PickedStemsFolder(_)
                 | Event::PickedPluginFolder(_)

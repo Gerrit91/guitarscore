@@ -16,6 +16,7 @@
 // state as the opaque string it is saved as, so the helpers below are never called there.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
+use crate::chain_settings::ChainSetting;
 use std::path::{Component, Path, PathBuf};
 
 use gscore_model::{BeatIndex, MeasureIndex, Song, TrackColor};
@@ -460,6 +461,9 @@ pub(crate) struct MediaState {
     /// How far the recording is transposed.
     #[serde(default, skip_serializing_if = "Pitch::is_default")]
     pub pitch: Pitch,
+    /// The recording's effects (an EQ, a compressor…), before its level. `None`: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<Box<ChainSetting>>,
     /// The video's level (the Video row).
     #[serde(default, skip_serializing_if = "Level::is_default")]
     pub video_level: Level,
@@ -553,6 +557,7 @@ struct RawMediaState {
     /// The recording's level in the new shape (it overrides the top-level fields).
     recording: Option<Level>,
     pitch: Pitch,
+    chain: Option<Box<ChainSetting>>,
     /// The video's level.
     video_level: Option<Level>,
     enabled: bool,
@@ -583,6 +588,7 @@ impl Default for RawMediaState {
             rows: false,
             recording: None,
             pitch: Pitch::default(),
+            chain: None,
             video_level: None,
             enabled: true,
             volume: 1.0,
@@ -652,6 +658,7 @@ impl From<RawMediaState> for MediaState {
             // level; they now belong to the recording's row.
             recording,
             pitch: raw.pitch,
+            chain: raw.chain,
             video_level,
             steady: raw.steady,
             colors: raw.colors,
@@ -777,6 +784,7 @@ impl Default for MediaState {
             enabled: true,
             recording: Level::default(),
             pitch: Pitch::default(),
+            chain: None,
             video_level: Level::default(),
             steady: false,
             colors: RowColors::default(),
@@ -821,6 +829,8 @@ struct WrittenMediaState<'a> {
     #[serde(skip_serializing_if = "Pitch::is_default")]
     pitch: Pitch,
     #[serde(skip_serializing_if = "Option::is_none")]
+    chain: Option<&'a ChainSetting>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     video_level: Option<&'a Level>,
     #[serde(skip_serializing_if = "is_false")]
     steady: bool,
@@ -850,6 +860,7 @@ impl Serialize for MediaState {
             // The old fields express the recording while it is not soloed.
             recording: self.recording.soloed.then_some(&self.recording),
             pitch: self.pitch,
+            chain: self.chain.as_deref(),
             video_level: (!self.video_level.is_default()).then_some(&self.video_level),
             steady: self.steady,
             colors: self.colors,
@@ -885,6 +896,7 @@ pub(crate) fn shareable(json: Option<String>, song: &Song) -> Option<String> {
     state.recording.muted = true;
     state.recording.soloed = false;
     state.pitch = Pitch::default();
+    state.chain = None;
     state.video_level.muted = false;
     // A score solo would silence the video the link carries.
     state.song_soloed = false;
@@ -1046,6 +1058,12 @@ impl MediaState {
         self.active_video = self.active_video.min(self.videos.len().saturating_sub(1));
         self.recording = self.recording.sanitized();
         self.pitch = self.pitch.sanitized();
+        if let Some(chain) = &mut self.chain {
+            chain.sanitize();
+        }
+        self.chain = self
+            .chain
+            .filter(|chain| **chain != ChainSetting::default());
         self.video_level = self.video_level.sanitized();
         self.points.retain(|point| {
             (-MAX_LEAD_MICROS..=MAX_MEDIA_MICROS as i64).contains(&point.media_micros)
@@ -1625,6 +1643,25 @@ mod tests {
     }
 
     #[test]
+    fn the_recordings_effects_are_kept_with_the_song_and_not_shared() {
+        use crate::chain_settings::{BlockChoice, BlockSetting};
+        let mut state = MediaState::default();
+        state.videos.push(video(0));
+        let mut chain = ChainSetting::default();
+        chain.blocks[1] = BlockSetting::of(BlockChoice::Eq);
+        state.chain = Some(Box::new(chain));
+        let json = state.to_json();
+        assert_eq!(MediaState::from_json(&json).unwrap(), state);
+        let song = Song::new_score().unwrap();
+        assert!(!shareable(Some(json), &song).unwrap().contains("chain"));
+        // Nothing is kept for an empty one.
+        state.chain = Some(Box::default());
+        let read = MediaState::from_json(&state.to_json()).unwrap();
+        assert_eq!(read.chain, None);
+        assert!(!read.to_json().contains("chain"));
+    }
+
+    #[test]
     fn the_old_volume_and_mute_are_read_into_the_recording() {
         let state = MediaState::from_json(
             r#"{"source":{"kind":"local","path":"/x"},"volume":0.5,"mute":true}"#,
@@ -2022,6 +2059,7 @@ mod tests {
             },
             hear: AudioSource::Video,
             enabled: true,
+            chain: None,
             pitch: Pitch {
                 semitones: 2,
                 cents: 0,

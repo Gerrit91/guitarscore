@@ -1299,3 +1299,43 @@ fn a_recording_saved_in_the_file_goes_with_the_song() {
     let app = open();
     assert!(!app.links_recording(), "it does not come back");
 }
+
+/// The recording's effects are the song's: one undo step per change, heard at once, gone
+/// with the recording.
+#[test]
+fn the_recordings_effects_follow_the_song() {
+    use crate::app::media::{MediaSource, MediaState};
+    use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting};
+    let ctx = egui::Context::default();
+    let mut app = app_with_tabs(1);
+    app.open_recording_chain_window();
+    assert!(app.recording_chain_window.is_none(), "no recording yet");
+    let state = MediaState {
+        source: Some(MediaSource::Local {
+            path: "/nowhere/take.ogg".to_owned(),
+            name: "take.ogg".to_owned(),
+        }),
+        ..MediaState::default()
+    };
+    let state = Some(state.to_json());
+    app.apply_command(gscore_edit::Command::SetSongMedia { state }, false);
+    app.toggle_recording_chain_window();
+    assert!(app.recording_chain_window.is_some());
+
+    let mut chain = ChainSetting::default();
+    chain.blocks[0] = BlockSetting::of(BlockChoice::Eq);
+    app.set_recording_chain(chain.clone());
+    app.sync_recording(&ctx);
+    assert_eq!(app.playback.recording_chain(), &chain);
+    app.apply_command(gscore_edit::Command::Undo, false);
+    app.sync_recording(&ctx);
+    assert_eq!(app.playback.recording_chain(), &ChainSetting::default());
+    app.apply_command(gscore_edit::Command::Redo, false);
+    app.sync_recording(&ctx);
+    assert_eq!(app.recording_chain(), chain);
+
+    app.unlink_recording();
+    app.sync_recording(&ctx);
+    assert_eq!(app.recording_chain(), ChainSetting::default());
+    assert_eq!(app.playback.recording_chain(), &ChainSetting::default());
+}

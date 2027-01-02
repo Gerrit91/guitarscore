@@ -197,6 +197,8 @@ pub(super) enum GridAction {
     ChorusBus { bus: crate::settings::ChorusBus },
     /// Open (or close) the master's sound chain window.
     ToggleMasterChain,
+    /// Open (or close) the window of the recording's effects.
+    ToggleRecordingChain,
     /// Open (or close) `track`'s sound chain window.
     ToggleSoundChain { track: usize },
     /// Open the editor of the plugin block at `place` of `track`'s chain.
@@ -857,6 +859,7 @@ impl GuitarScoreApp {
             GridAction::ToggleChorusBus => self.toggle_chorus_bus_window(),
             GridAction::ChorusBus { bus } => self.set_song_chorus_bus(bus),
             GridAction::ToggleMasterChain => self.toggle_master_chain_window(),
+            GridAction::ToggleRecordingChain => self.toggle_recording_chain_window(),
             GridAction::ToggleSoundChain { track } => self.toggle_sound_chain(track),
             // Opening a window needs the context; `show_grid` handles it there.
             GridAction::OpenPluginEditor { .. } | GridAction::Menu(_) => {}
@@ -1098,6 +1101,7 @@ pub(super) struct OpenChains {
     pub(super) compressor: bool,
     pub(super) chorus: bool,
     pub(super) master: bool,
+    pub(super) recording: bool,
 }
 
 impl OpenChains {

@@ -23,6 +23,8 @@ pub(crate) enum ChainOwner {
     Track(usize),
     DrumPart(usize, usize),
     Master,
+    /// The recording played along.
+    Recording,
 }
 
 impl ChainOwner {
@@ -31,6 +33,7 @@ impl ChainOwner {
             ChainOwner::Track(track) => Owner::track(track, place),
             ChainOwner::DrumPart(track, part) => Owner::drum_part(track, part, place),
             ChainOwner::Master => Owner::master(place),
+            ChainOwner::Recording => Owner::Recording { place },
         }
     }
 }
@@ -555,6 +558,9 @@ impl Playback {
         if self.master_sent.is_none() {
             self.send_master_chain();
         }
+        if self.recording_chain_sent.is_none() {
+            self.send_recording_chain();
+        }
         let before = std::mem::replace(&mut self.tone_targets, targets(sequence));
         if before != self.tone_targets {
             self.send_trims();
@@ -776,6 +782,20 @@ impl Playback {
     pub(crate) fn rebuild_drum_part(&mut self, track: usize, part: usize) {
         self.sent_parts.remove(&(track, part));
         self.send_drum_parts();
+    }
+
+    /// The plugin at `place` of the recording's effects reported the settings `state`: it
+    /// has them already.
+    pub(crate) fn accept_recording_plugin_state(&mut self, place: usize, state: &str) {
+        if let Some(plugin) = self
+            .recording_chain_sent
+            .as_mut()
+            .and_then(|sent| sent.blocks.get_mut(place))
+            .and_then(|block| block.plugin.as_mut())
+        {
+            plugin.state = state.to_owned();
+            plugin.values.clear();
+        }
     }
 
     pub(crate) fn accept_master_plugin_state(&mut self, place: usize, state: &str) {
@@ -1467,6 +1487,53 @@ impl Playback {
         }
     }
 
+    /// Makes the recording's effects again (a plugin that crashed, or asked to restart).
+    pub(crate) fn restart_recording_chain(&mut self) {
+        self.recording_chain_sent = None;
+        self.send_recording_chain();
+    }
+
+    /// Sets the effects of the recording played along, heard at once.
+    pub fn set_recording_chain(&mut self, chain: ChainSetting) {
+        if self.recording_chain != chain {
+            self.recording_chain = chain;
+            self.send_recording_chain();
+        }
+    }
+
+    /// The effects of the recording played along.
+    #[cfg(test)]
+    pub(crate) fn recording_chain(&self) -> &ChainSetting {
+        &self.recording_chain
+    }
+
+    /// Prepares the recording's effects on the synthesizer's thread, or sends only their
+    /// knob values when it still holds the same blocks. An empty chain removes them.
+    pub(super) fn send_recording_chain(&mut self) {
+        if !self.synth_running()
+            || self.recording_chain_sent.as_ref() == Some(&self.recording_chain)
+        {
+            return;
+        }
+        let chain = self.recording_chain.clone();
+        let knobs = chain.chain_knobs();
+        let same = self
+            .recording_chain_sent
+            .as_ref()
+            .is_some_and(|sent| sent.same_structure(&chain));
+        let spec = (!same).then(|| self.chain_spec(Some(ChainOwner::Recording), &chain));
+        if let Some(player) = sound_player!(self) {
+            let sent = match spec {
+                None => player.set_recording_chain_settings(knobs),
+                Some(spec) => player.set_recording_chain(spec, knobs),
+            };
+            if let Err(error) = sent {
+                chain_failed(&mut self.chain_notices, &error);
+            }
+            self.recording_chain_sent = Some(chain);
+        }
+    }
+
     /// The chain a drum track with no tone of its own runs: the drum bus (a light
     /// compressor that glues the kit together).
     pub fn drum_bus_chain(&self) -> ChainSetting {
@@ -1856,7 +1923,11 @@ mod tests {
                 ..PluginBlock::default()
             }));
         }
-        for owner in [ChainOwner::Master, ChainOwner::DrumPart(2, 1)] {
+        for owner in [
+            ChainOwner::Master,
+            ChainOwner::Recording,
+            ChainOwner::DrumPart(2, 1),
+        ] {
             let spec = playback.chain_spec(Some(owner), &chain);
             assert!(
                 matches!(spec.blocks.first(), Some(Some(BlockKind::External(_)))),

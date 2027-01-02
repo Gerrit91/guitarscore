@@ -120,7 +120,7 @@ impl Rng {
         let value = [0, 30, 64, 127][self.below(4)];
         let (drive, knobs) = chain(BlockKind::Drive, decibels);
         let channel = Channel::new(u8::try_from(track).unwrap()).unwrap();
-        match self.below(22) {
+        match self.below(24) {
             0 => Step::Load(song(1 + track, self.below(2) == 0)),
             1 | 2 => Step::Replace(song(1 + track, self.below(2) == 0)),
             3..=5 => Step::Ask(Request::Play),
@@ -156,6 +156,8 @@ impl Rng {
             }
             19 => Step::Sound(SoundMessage::Trim(track, decibels)),
             20 => Step::Recording(self.below(3) > 0),
+            21 => Step::Sound(SoundMessage::RecordingChain(drive, knobs)),
+            22 => Step::Sound(SoundMessage::RecordingChainSettings(knobs)),
             _ => {
                 let gain = f32::from(value) / 127.0;
                 let pitch = match self.below(4) {

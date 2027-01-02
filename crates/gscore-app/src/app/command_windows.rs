@@ -43,6 +43,7 @@ pub(super) enum Window {
     MidiSettings,
     SoundChain,
     MasterChain,
+    RecordingChain,
     ReverbBus,
     CompressorBus,
     ChorusBus,
@@ -140,6 +141,7 @@ const WINDOWS: &[Window] = &[
     Window::MidiSettings,
     Window::SoundChain,
     Window::MasterChain,
+    Window::RecordingChain,
     Window::ReverbBus,
     Window::CompressorBus,
     Window::ChorusBus,
@@ -263,6 +265,10 @@ impl Window {
             Window::MidiSettings => ("MIDI settings…", "keyboard amp pedalboard device port"),
             Window::SoundChain => ("Sound chain…", "tone amp effects pedals preset"),
             Window::MasterChain => ("Master sound chain…", "effects mastering"),
+            Window::RecordingChain => (
+                "Audio sound chain…",
+                "recording effects eq equalizer backing track",
+            ),
             Window::ReverbBus => ("Reverb bus…", "mixer room"),
             Window::CompressorBus => ("Compressor bus…", "mixer"),
             Window::ChorusBus => ("Chorus bus…", "mixer"),
@@ -439,7 +445,9 @@ impl Window {
             Window::MetronomeSettings => Icon::Metronome,
             Window::SongInfo => Icon::Rename,
             Window::PageLayout => Icon::Print,
-            Window::Plugins | Window::SoundChain | Window::MasterChain => Icon::StompBox,
+            Window::Plugins | Window::SoundChain | Window::MasterChain | Window::RecordingChain => {
+                Icon::StompBox
+            }
             Window::ReverbBus | Window::CompressorBus | Window::ChorusBus => Icon::Mixer,
             Window::ScoreViews | Window::SectionLayout => Icon::Eye,
             Window::Harmonic => return Sign::Face(Face::Text("Harm.")),
@@ -692,7 +700,9 @@ impl GuitarScoreApp {
                         Some("Link a video first")
                     }
                     Window::AudioInFile => self.recording_in_file().1,
-                    Window::UnlinkAudio if !self.links_recording() => Some("No audio is linked"),
+                    Window::UnlinkAudio | Window::RecordingChain if !self.links_recording() => {
+                        Some("No audio is linked")
+                    }
                     Window::LinkVideo if !self.links_recording() => Some("Link audio first"),
                     Window::FixedTempo => None,
                     _ => None,
@@ -845,6 +855,7 @@ impl GuitarScoreApp {
             Window::MidiSettings => self.open_midi_settings(),
             Window::SoundChain => self.open_sound_chain(track),
             Window::MasterChain => self.open_master_chain_window(),
+            Window::RecordingChain => self.open_recording_chain_window(),
             Window::ReverbBus => self.open_reverb_bus_window(),
             Window::CompressorBus => self.open_compressor_bus_window(),
             Window::ChorusBus => self.open_chorus_bus_window(),
