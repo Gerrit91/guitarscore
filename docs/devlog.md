@@ -13926,3 +13926,5 @@ Found in 87 files saved by Guitar Pro 8.
   is heard was worked out while the recording was still being read, and again only when the song
   changed. It is now once the recording is there (`recording_decoded`).
 - Guitar Pro 8's solo and mute of the audio track are read when such a file is opened.
+- The track panel's tuning button shows the notes of a tuning without a common name, lowest string
+  first; it said "none".

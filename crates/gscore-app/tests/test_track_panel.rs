@@ -266,6 +266,8 @@ fn strings_are_tuned_by_note_name() {
     harness.get_by_label("OK").click();
     harness.run();
     assert_eq!(pitch(&harness), "D#4");
+    // No common tuning any more: shown by its notes, lowest string first.
+    harness.get_by_label("Tuning: D A D G A D#…");
 }
 
 #[test]
