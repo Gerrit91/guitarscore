@@ -644,3 +644,5 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     Written as GP3-5, a tempo change goes on the nearest beat of any track
     (`apply_tempo_points_to_tables`). GP3 has vibrato and harmonics for a whole beat only, so
     a tied note beside such a note takes them on.
+    An unknown note kind is a plain note. GP7: a spelled pitch may lie above MIDI 127
+    (only `<Midi>` is limited), and a drum's kept pitch has no key.

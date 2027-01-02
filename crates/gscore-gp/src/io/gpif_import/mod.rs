@@ -1216,7 +1216,8 @@ fn keep_read_against(tracks: &mut [SongTrack], headers: &[MeasureHeader]) {
                         kept.open = gpif_open_pitch(staff.strings, kept.string);
                         let own = at_pitch && kept.transposed == kept.concert;
                         kept.transpose = if own { 0 } else { transpose };
-                        kept.key = key;
+                        // A drum's pitch is the same in every key: it has no spelling.
+                        kept.key = key.filter(|_| !drums);
                         // The older formats' way to say it, for a save to one of them.
                         let spelled = |swapped| {
                             crate::model::note::SpelledPitch::in_key(

@@ -13954,3 +13954,6 @@ None made it panic.
 - Saving as GP3-5 wrote every tempo change on the first track, on a beat far away when that track
   rested. Each now goes on the beat of any track nearest its place, two at one place on two tracks;
   a gradual change that starts from a new tempo keeps that tempo.
+- Two more defects a save named and that were none: notes of a kind no one knows are plain notes (as
+  alphaTab reads them), and neither a note written above MIDI's highest nor a drum in C sharp major
+  has an accidental of its own.

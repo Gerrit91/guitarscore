@@ -37,7 +37,7 @@ pub(super) fn build_note_xml(
     let midi = if pitch.percussion {
         i32::from(note.value)
     } else {
-        instrument::spelled_midi(&concert)
+        instrument::spelled_midi(&concert).clamp(0, 127)
     };
     let mut s = format!(
         "<Note id=\"{note_id}\"{own}><InstrumentArticulation>{articulation}</InstrumentArticulation><Properties>{}",

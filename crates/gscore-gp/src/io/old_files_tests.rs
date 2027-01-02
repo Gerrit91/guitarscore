@@ -183,3 +183,37 @@ fn a_section_without_a_name_stays_without_one() {
         }
     }
 }
+
+#[test]
+fn a_note_of_an_unknown_kind_is_a_plain_one() {
+    let written = song(1, vec![beat(vec![note(1, 3, NoteType::Unknown(7))])]);
+    for version in OLD {
+        let read = through(&written, version);
+        assert_eq!(beats(&read), [[(1, 3, NoteType::Normal)]], "{version:?}");
+    }
+}
+
+/// A note written above MIDI's highest, and a drum in C sharp major, where a C is a B sharp:
+/// neither has an accidental of its own after a save.
+#[test]
+fn a_very_high_note_and_a_drum_keep_the_usual_accidental() {
+    use crate::model::SpelledPitch;
+    let mut written = song(2, vec![beat(vec![note(1, 30, NoteType::Normal)])]);
+    written.measure_headers[0].key_signature.key = 7;
+    for track in &mut written.tracks {
+        track.strings = vec![(1, 100)];
+        track.measures[0].key_signature.key = 7;
+    }
+    written.tracks[1].percussion_track = true;
+    written.tracks[1].measures[0].voices[0].beats[0].notes[0].value = 38;
+    let read = saved(&written);
+    let kept = |track: usize| {
+        let note = &read.tracks[track].measures[0].voices[0].beats[0].notes[0];
+        assert!(!note.swap_accidentals);
+        note.gpif_pitch.as_deref().expect("a pitch")
+    };
+    let high = kept(0);
+    assert_eq!(high.concert.midi(), 130);
+    assert_eq!(high.concert, SpelledPitch::in_key(130, 7, false));
+    assert_eq!(kept(1).key, None);
+}

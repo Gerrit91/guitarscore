@@ -299,7 +299,9 @@ pub(crate) fn get_note_type(value: u8) -> NoteType {
         1 => NoteType::Normal,
         2 => NoteType::Tie,
         3 => NoteType::Dead,
-        _ => NoteType::Unknown(value),
+        // GuitarScore fix: a few files have other numbers there; they are plain notes, as
+        // alphaTab reads them too.
+        _ => NoteType::Normal,
     }
 }
 
