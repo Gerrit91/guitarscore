@@ -11,6 +11,8 @@ pub(crate) fn unpack_velocity(v: i16) -> i16 {
     MIN_VELOCITY
         .saturating_add(VELOCITY_INCREMENT.saturating_mul(v))
         .saturating_sub(VELOCITY_INCREMENT)
+        // GuitarScore fix: a few files have a dynamic below ppp (0) or above fff.
+        .clamp(MIN_VELOCITY, 127)
 }
 
 /// Convert raw MIDI velocity to the Guitar Pro dynamic value.

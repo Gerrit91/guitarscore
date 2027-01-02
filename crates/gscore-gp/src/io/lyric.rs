@@ -10,32 +10,44 @@ pub(crate) trait SongLyricOps {
     fn write_lyrics(&self, data: &mut Vec<u8>) -> GpResult<()>;
 }
 
+/// A lyric line as it is kept: spaces and line breaks around it say nothing (a tab does: it
+/// leaves a beat without a syllable).
+pub(crate) fn lyric_text(text: &str) -> String {
+    text.trim_matches([' ', '\r', '\n']).to_owned()
+}
+
 impl SongLyricOps for Song {
     /// Read lyrics.
     ///
     /// First, read an `i32` that points to the track lyrics are bound to. Then it is followed by 5 lyric lines. Each one consists of
     /// number of starting measure encoded in`i32` and`int-size-string` holding text of the lyric line.
     fn read_lyrics(&self, data: &[u8], seek: &mut usize) -> GpResult<Lyrics> {
-        // Some files store `-1` here to mean "no lyric track"; the field is
-        // purely metadata about which track carries the lyric, so accept any
-        // int and clamp into u8.
+        // GuitarScore fix: the file counts tracks from 1, and the words went to the track
+        // after theirs. 0 (or -1) names none; they stay on the first track then.
+        let track = read_int(data, seek)?.saturating_sub(1).max(0);
         let mut lyrics = Lyrics {
-            track_choice: low_u8(read_int(data, seek)?),
+            track_choice: u8::try_from(track).unwrap_or(u8::MAX),
             ..Default::default()
         };
         for i in 0..5u8 {
             let starting_measure = u16::try_from(read_int(data, seek)?.max(0)).unwrap_or(u16::MAX);
-            lyrics
-                .lines
-                .push((i, starting_measure, read_int_size_string(data, seek)?));
+            lyrics.lines.push((
+                i,
+                starting_measure,
+                lyric_text(&read_int_size_string(data, seek)?),
+            ));
         }
         Ok(lyrics)
     }
     fn write_lyrics(&self, data: &mut Vec<u8>) -> GpResult<()> {
-        write_i32(
-            data,
-            self.lyrics.track_choice.to_i32_gp("lyrics track_choice")?,
-        );
+        // Counted from 1; 0 without words.
+        let words = self
+            .lyrics
+            .lines
+            .iter()
+            .any(|(_, _, text)| !text.is_empty());
+        let track = i32::from(self.lyrics.track_choice).saturating_add(1);
+        write_i32(data, if words { track } else { 0 });
         // GuitarScore fix: always write the 5 lines the format has; songs read from GP6/GP7
         // have none, and indexing them panicked. Missing lines start at measure 1, empty.
         for i in 0..5 {

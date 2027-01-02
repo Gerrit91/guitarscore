@@ -13938,6 +13938,26 @@ Found in 87 files saved by Guitar Pro 8.
 - Diagrams over beats close together take the room they need, the first fret's number included.
 - The crosses and circles over a diagram stand clear of its nut, and the first fret's number close to its own grid.
 
+## 2027-01-02 — Old files: ties over a gap, words on their track
+
+Found by taking 48,703 GP3-5 files through the whole app (`gscore-cli/tests/test_song_folder.rs`).
+None made it panic.
+
+- GP3-5 files tie a note to one further back, over beats without its string. It was struck a second
+  time. Guitar Pro 7 puts a tied note on every beat in between, over a rest within a bar too; the
+  reader does the same now (`held_ties.rs`). A tie over a rest and a bar line stays as it was: no
+  save of Guitar Pro's shows what it does there.
+- The lyrics of GP4 and GP5 files were on the track after theirs: the file counts tracks from 1.
+- Saving called these a defect, and no longer does: a section without a name, spaces around lyrics
+  and a tempo's label, notes hidden in a rest, a dynamic outside ppp to fff, two tempos at one
+  place. Grace notes of different speeds in a chord are named as a limit of the format.
+- Saving as GP3-5 wrote every tempo change on the first track, on a beat far away when that track
+  rested. Each now goes on the beat of any track nearest its place, two at one place on two tracks;
+  a gradual change that starts from a new tempo keeps that tempo.
+- Two more defects a save named and that were none: notes of a kind no one knows are plain notes (as
+  alphaTab reads them), and neither a note written above MIDI's highest nor a drum in C sharp major
+  has an accidental of its own.
+
 ## 2027-01-02 — Zoom at the pointer, one window
 
 - A pinch or Ctrl+wheel over the page kept the scroll offset, so what was looked at went away. What is
@@ -13991,3 +14011,10 @@ Found in 87 files saved by Guitar Pro 8.
   reproduced and checked frame by frame in a headless mutter).
 - 200 recent songs are kept (20 before). **File › Open Recent** lists the newest 20 and the pinned ones;
   the start page and the command palette search them all.
+
+## 2027-01-02 — Every test that draws holds the GPU lock
+
+- CI's `test_practice` died with SIGSEGV, no test failing: its snapshot tests never took the lock that
+  keeps the runner's software Vulkan to one device (see 2026-11-14 and 2026-11-18), nor did 33
+  others. All do now, and `tests/test_gpu_lock.rs` reads the sources and names a test that draws
+  without it.

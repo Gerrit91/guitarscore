@@ -7,7 +7,7 @@
 
 use fraction::ToPrimitive;
 
-use crate::io::beat_places::{nearest_beat, placed_beats};
+use crate::io::beat_places::{placed_beats, placed_beats_mut};
 use crate::io::gpif_import::tempo::{MidTempo, beat_tempo, mid_bar_tempos, place_mid_bar_tempos};
 use crate::io::mix_points::{
     Change, Place, bars, drop_empty, places_of, table_changes, tables, value_at,
@@ -260,7 +260,7 @@ impl Song {
                     continue;
                 };
                 let hidden = std::mem::take(&mut table.hide_tempo);
-                let name = std::mem::take(&mut table.tempo_name);
+                let name = std::mem::take(&mut table.tempo_name).trim().to_owned();
                 if let Some(item) = table.tempo.take().filter(|item| item.value > 0) {
                     let change = Change::new(tick, f32::from(item.value), item.duration);
                     found.push((change, hidden, name));
@@ -279,6 +279,11 @@ impl Song {
         for (index, place) in places.iter().enumerate() {
             let next = places.get(index.saturating_add(1));
             let ends_here = next.is_some_and(|next| next.tick == place.tick);
+            // A gradual change that ends where the next one starts, at its tempo: one mark
+            // says both.
+            if ends_here && next.is_some_and(|next| tempo_of(next.value) == tempo_of(place.value)) {
+                continue;
+            }
             let written = found
                 .iter()
                 .rev()
@@ -339,9 +344,10 @@ impl Song {
         self.gpif_tempo_text = Some(self.tempo_name.clone()).filter(|name| !name.is_empty());
     }
 
-    /// Puts the tempo changes into the first track's mix tables, as GP3-5 have them: each
-    /// on the beat nearest its place, a gradual one with the beats it takes.
-    pub(crate) fn apply_tempo_points_to_tables(&mut self) {
+    /// Puts the tempo changes into the beats' mix tables, as GP3-5 have them: each on the
+    /// beat of any track nearest its place (the first track may rest there), a gradual one
+    /// with the beats it takes. Only the first `voices` voices of a bar are written.
+    pub(crate) fn apply_tempo_points_to_tables(&mut self, voices: usize) {
         let mut points = self.tempo_points();
         points.retain(|point| point.tick > 0 || point.gradual);
         for track in &mut self.tracks {
@@ -356,27 +362,42 @@ impl Song {
             }
         }
         let places: Vec<Place> = points.iter().map(Place::from).collect();
-        let Some(track) = self.tracks.first_mut() else {
-            return;
-        };
-        let bars = bars(track);
+        let bars = self.tracks.first().map(bars).unwrap_or_default();
+        let mut changes = Vec::new();
         for (index, value, duration) in table_changes(&places) {
+            // A gradual change starts from the tempo in force: another one comes first.
+            let before = index.checked_sub(1).and_then(|before| places.get(before));
+            let before = before.map_or(f32::from(self.start_tempo()), |place| place.value);
+            let own = places.get(index).map_or(before, |place| place.value);
+            if duration > 0 && tempo_of(own) != tempo_of(before) {
+                changes.push((index, own, 0));
+            }
+            changes.push((index, value, duration));
+        }
+        for (index, value, duration) in changes {
             let Some(point) = points.get(index) else {
                 continue;
             };
             let bar = bars
                 .partition_point(|&(start, _)| start <= point.tick)
                 .saturating_sub(1);
-            let (Some(&(start, length)), Some(measure)) =
-                (bars.get(bar), track.measures.get_mut(bar))
-            else {
+            let Some(&(start, length)) = bars.get(bar) else {
                 continue;
             };
             let offset = point.tick.saturating_sub(start);
             if offset >= length {
                 continue;
             }
-            if let Some(beat) = nearest_beat(&mut measure.voices, offset) {
+            // Of two changes at one place the second goes to another beat there.
+            let beat = self
+                .tracks
+                .iter_mut()
+                .filter_map(|track| track.measures.get_mut(bar))
+                .flat_map(|measure| measure.voices.iter_mut().take(voices))
+                .flat_map(placed_beats_mut)
+                .filter(|(_, beat)| !beat.grace)
+                .min_by_key(|(start, beat)| (start.abs_diff(offset), beat_tempo(beat).is_some()));
+            if let Some((_, beat)) = beat {
                 let table = beat.effect.mix_table_change.get_or_insert_default();
                 table.tempo = Some(MixTableItem {
                     value: u16::try_from(tempo_of(value)).unwrap_or(u16::MAX),

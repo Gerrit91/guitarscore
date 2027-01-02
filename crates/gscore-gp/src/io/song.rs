@@ -310,7 +310,7 @@ impl Song {
         song.import_mix_tables();
         // GP3 cannot mark a change for all tracks: each gets its own.
         song.apply_mix_points_to_tables(version.0 > 3);
-        song.apply_tempo_points_to_tables();
+        song.apply_tempo_points_to_tables(if version.0 < 5 { 1 } else { MAX_VOICES });
         song.export_beams();
         if self.channels.len() >= CHANNEL_TABLE {
             song.fit_channels(MIDI_PORTS);

@@ -181,6 +181,7 @@ fn step_entry_writes_the_typed_fret_where_the_tab_is_clicked() {
 
 #[test]
 fn the_note_under_the_pointer_shows_what_a_click_writes() {
+    let _gpu = crate::test_support::lock_gpu();
     let mut harness = app(TrackStaves::NOTATION_AND_TAB);
     let view = harness.state_mut().view_mut();
     view.multi_bar_rests = false;
@@ -286,6 +287,7 @@ fn escape_gives_the_dragged_fret_up() {
 
 #[test]
 fn the_dragged_fret_is_shown_larger() {
+    let _gpu = crate::test_support::lock_gpu();
     let mut harness = app(TrackStaves::NOTATION_AND_TAB);
     let view = harness.state_mut().view_mut();
     view.multi_bar_rests = false;

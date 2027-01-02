@@ -140,7 +140,8 @@ impl TrackView<'_> {
         let same =
             |spelled: &&SpelledPitch| spelled.midi().rem_euclid(12) == written.rem_euclid(12);
         let kept = note.inner.gpif_pitch.as_deref().filter(|kept| {
-            kept.fret == note.inner.value
+            kept.open.is_some()
+                && kept.fret == note.inner.value
                 && gp_string(self.string_count(), note.inner.string) == Some(kept.string)
                 && kept.key.is_none_or(|read| read == key)
         });

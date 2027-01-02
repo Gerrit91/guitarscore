@@ -150,6 +150,7 @@ fn a_preset_color_and_the_staves_are_one_click_each() {
 /// another: a guitar by mistake, too.
 #[test]
 fn every_track_is_put_on_a_grand_staff_and_back() {
+    let _gpu = common::lock_gpu();
     let mut harness = app_with("basic/steel_guitar_dadgad.gp");
     let track = TrackIndex::new(0);
     let staves = |harness: &Harness<'static, GuitarScoreApp>| {
@@ -3849,6 +3850,7 @@ fn the_sound_automation_window_opens_with_the_a_key() {
 /// sends MIDI messages.
 #[test]
 fn a_track_with_one_sound_sends_midi_messages() {
+    let _gpu = common::lock_gpu();
     use gscore_model::{MeasureIndex, MidiAction, MidiMessage};
     let mut harness = app_with("basic/note_lengths.gp");
     let track = TrackIndex::new(0);
@@ -3922,6 +3924,7 @@ fn a_track_with_one_sound_sends_midi_messages() {
 /// lead to their settings.
 #[test]
 fn the_midi_lights_are_always_shown() {
+    let _gpu = common::lock_gpu();
     let harness = app_with("basic/note_lengths.gp");
     for name in ["MIDI in light", "MIDI out light", "Audio CPU"] {
         harness.get_by_label(name);
@@ -4272,6 +4275,7 @@ fn a_new_tracks_sound_source_is_chosen_in_its_window() {
 /// A new piano is on a grand staff, unless that is switched off in its window.
 #[test]
 fn a_new_piano_has_a_grand_staff() {
+    let _gpu = common::lock_gpu();
     let mut harness = app_with("basic/steel_guitar_dadgad.gp");
     for (track, staves) in [(1, 2), (2, 1)] {
         harness.state_mut().open_new_track();
@@ -4303,6 +4307,7 @@ fn a_new_piano_has_a_grand_staff() {
 /// A MIDI sound far down the list becomes a track, and its properties open where it is.
 #[test]
 fn an_exotic_instrument_is_chosen_and_found_again() {
+    let _gpu = common::lock_gpu();
     let mut harness = app_with("basic/steel_guitar_dadgad.gp");
     harness.state_mut().open_new_track();
     harness.run();
@@ -4440,6 +4445,7 @@ fn pitches(song: &Song) -> Vec<u8> {
 /// The properties show all a new track is asked for, and change nothing by themselves.
 #[test]
 fn the_properties_have_every_field_and_change_nothing_by_themselves() {
+    let _gpu = common::lock_gpu();
     let mut harness = app_with("basic/steel_guitar_dadgad.gp");
     let before = song(&harness);
     open_properties(&mut harness);

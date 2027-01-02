@@ -1015,6 +1015,7 @@ fn lyrics_show_in_the_score_while_typed_and_cancel_takes_them_back() {
 /// A piano's fingers are 1 to 5.
 #[test]
 fn a_pianos_fingers_are_typed_as_1_to_5() {
+    let _gpu = common::lock_gpu();
     let song = gscore_model::testing::song_with_two_staves().unwrap();
     let folder = std::env::temp_dir().join(format!("gscore-piano-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
@@ -4289,6 +4290,7 @@ fn the_fermata_window_offers_one_and_takes_it_off_again() {
 /// and Escape puts them back.
 #[test]
 fn the_selected_bars_are_dragged_onto_others() {
+    let _gpu = common::lock_gpu();
     use gscore_edit::Selection;
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));
     let track = TrackIndex::new(0);

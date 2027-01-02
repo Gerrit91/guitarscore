@@ -2763,6 +2763,7 @@ fn open_tempo_lane(harness: &mut Harness<'static, GuitarScoreApp>) {
 /// sound, the video's sound or the open Video window brings the sync points.
 #[test]
 fn the_score_follows_the_sync_points_only_while_media_plays_along() {
+    let _gpu = common::lock_gpu();
     let (mut harness, dir) = linked(false);
     assert!(follows(&harness), "the recording is heard");
     open_tempo_lane(&mut harness);
@@ -3590,6 +3591,7 @@ fn the_link_dialogue_lists_chooses_and_removes_the_songs_videos() {
 /// tile minimizes the picture and brings it back.
 #[test]
 fn the_practice_view_shows_a_small_video_driven_from_the_drawer() {
+    let _gpu = common::lock_gpu();
     let (mut harness, dir) = linked(false);
     let fake = FakeVideo::new(5_000_000);
     let state = fake.state.clone();
@@ -4241,6 +4243,7 @@ fn a_fixed_tempo_waits_for_the_recording_to_be_muted() {
 /// score's own sound and the recording; with a video too, only the one chosen is heard.
 #[test]
 fn the_practice_drawer_changes_between_score_audio_and_video() {
+    let _gpu = common::lock_gpu();
     let heard = |harness: &Harness<'static, GuitarScoreApp>| {
         let song = harness.state().document().unwrap().song();
         let state: serde_json::Value = serde_json::from_str(song.media_state().unwrap()).unwrap();

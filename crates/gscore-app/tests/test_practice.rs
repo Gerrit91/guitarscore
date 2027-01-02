@@ -3,6 +3,8 @@
 
 #![allow(unused_crate_dependencies)]
 
+mod common;
+
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -157,6 +159,7 @@ fn the_count_in_is_switched_on_and_off_in_the_drawer() {
 
 #[test]
 fn the_tuner_is_a_drawer_page_that_stops_when_left() {
+    let _gpu = common::lock_gpu();
     let mut harness = practice(egui::vec2(1180.0, 820.0));
     tap_row(&mut harness, "Tuner");
     // As the window, it opens listening (the browser: on the tone, until the
@@ -195,6 +198,7 @@ fn the_tuner_is_a_drawer_page_that_stops_when_left() {
 
 #[test]
 fn a_phones_tuner_page_fits_listening() {
+    let _gpu = common::lock_gpu();
     let mut harness = practice(egui::vec2(390.0, 760.0));
     tap_row(&mut harness, "Tuner");
     harness.snapshot("practice_tuner_listen_phone");
@@ -520,6 +524,7 @@ fn the_desktops_title_bar_leads_back_to_the_full_interface() {
 
 #[test]
 fn the_mixer_is_a_page_with_volume_mute_and_solo() {
+    let _gpu = common::lock_gpu();
     let mut harness = practice(egui::vec2(390.0, 760.0));
     harness.get_by_label("Mixer").click();
     harness.run_steps(6);
@@ -725,6 +730,7 @@ fn greyed_staff_switches_say_why() {
 /// another, and the recent songs.
 #[test]
 fn a_phones_start_has_its_rows_in_cards() {
+    let _gpu = common::lock_gpu();
     let mut harness = practice_scaled(egui::vec2(390.0, 760.0), 0.25, "basic/multi_staff.gp", 2.0);
     let testdata = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic");
     for file in ["note_lengths.gp", "steel_guitar_dadgad.gp"] {
@@ -771,6 +777,7 @@ fn the_starts_cards_stay_in_the_middle_of_a_wide_screen() {
 /// The drawer as a phone shows it: full rows of tiles, then the cards, which scroll.
 #[test]
 fn a_phones_drawer_has_tiles_for_playing_and_cards_for_the_rest() {
+    let _gpu = common::lock_gpu();
     let mut harness = practice_scaled(egui::vec2(390.0, 760.0), 0.25, "basic/multi_staff.gp", 2.0);
     harness.remove_cursor();
     harness.run_steps(4);
@@ -795,11 +802,13 @@ fn floating_drawer(size: egui::Vec2, name: &str) {
 
 #[test]
 fn a_phone_held_sideways_has_every_tile_on_the_screen() {
+    let _gpu = common::lock_gpu();
     floating_drawer(egui::vec2(844.0, 390.0), "practice_drawer_sideways");
 }
 
 #[test]
 fn a_tablets_drawer_stays_clear_of_the_tracks_chip() {
+    let _gpu = common::lock_gpu();
     floating_drawer(egui::vec2(1180.0, 820.0), "practice_drawer_tablet");
 }
 
@@ -808,6 +817,7 @@ fn a_tablets_drawer_stays_clear_of_the_tracks_chip() {
 /// full interface keeps its own.
 #[test]
 fn the_practice_view_has_its_own_note_spacing() {
+    let _gpu = common::lock_gpu();
     use gscore_layout::NoteSpacing;
     let first_line = |harness: &Harness<'static, GuitarScoreApp>| {
         let layout = harness.state().document().unwrap().shown_layout().unwrap();
@@ -851,6 +861,7 @@ fn the_practice_view_has_its_own_note_spacing() {
 /// no wider (the player stays where it is), and its way back is on the screen.
 #[test]
 fn the_drawers_pages_fit_a_phone() {
+    let _gpu = common::lock_gpu();
     for size in [egui::vec2(390.0, 760.0), egui::vec2(844.0, 390.0)] {
         for (row, name) in PAGES {
             let mut harness = practice(size);
@@ -877,6 +888,7 @@ fn the_drawers_pages_fit_a_phone() {
 
 #[test]
 fn a_phones_sound_page_has_its_sources_and_tones() {
+    let _gpu = common::lock_gpu();
     let mut harness = practice(egui::vec2(390.0, 760.0));
     tap_row(&mut harness, "Sound");
     harness.run_steps(4);
@@ -891,6 +903,7 @@ fn a_phones_sound_page_has_its_sources_and_tones() {
 
 #[test]
 fn a_phones_settings_page_chooses_the_click() {
+    let _gpu = common::lock_gpu();
     let mut harness = practice(egui::vec2(390.0, 760.0));
     tap_row(&mut harness, "Settings");
     harness.run_steps(4);
@@ -913,6 +926,7 @@ const PAGES: [(&str, &str); 8] = [
 
 #[test]
 fn a_phones_count_in_page_has_half_a_bar_and_four_four() {
+    let _gpu = common::lock_gpu();
     use gscore_play::CountInLength::{Bars, Half};
     let mut harness = practice(egui::vec2(390.0, 760.0));
     let editor = harness.state_mut().document_mut().unwrap().editor_mut();

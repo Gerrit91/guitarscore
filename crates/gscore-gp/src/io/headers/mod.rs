@@ -19,6 +19,10 @@ pub(crate) fn read_marker(data: &[u8], seek: &mut usize) -> GpResult<Marker> {
         title: read_int_byte_size_string(data, seek)?,
         ..Default::default()
     };
+    // Spaces alone are no name.
+    if marker.title.trim().is_empty() {
+        marker.title.clear();
+    }
     marker.color = read_color(data, seek)?;
     Ok(marker)
 }

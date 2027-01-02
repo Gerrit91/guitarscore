@@ -89,6 +89,7 @@ impl SongMeasureOps for Song {
         self.current_track = None;
         self.current_measure_number = None;
         resolve_tied_frets(&mut self.tracks);
+        held_ties::fill_ties(&mut self.tracks);
         Ok(())
     }
 

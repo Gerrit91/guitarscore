@@ -140,13 +140,11 @@ fn diff_harness(
     new: PathBuf,
     labels: Option<(String, String)>,
     dark: bool,
-    wgpu: bool,
+    gpu: bool,
     keymap: Keymap,
 ) -> Harness<'static, GuitarScoreApp> {
-    let mut builder = Harness::builder().with_size(egui::vec2(1200.0, 800.0));
-    if wgpu {
-        builder = builder.wgpu();
-    }
+    let builder = Harness::builder().with_size(egui::vec2(1200.0, 800.0));
+    let builder = if gpu { builder.wgpu() } else { builder };
     let mut harness = builder.build_eframe(move |cc| {
         let mut app = GuitarScoreApp::with_keymap(&cc.egui_ctx, None, keymap);
         app.view_mut().theme = if dark {

@@ -176,7 +176,10 @@ pub fn differences(before: &Song, after: &Song) -> Vec<Difference> {
             if line.text.contains('\r') {
                 line.text = line.text.replace("\r\n", "\n").replace('\r', "\n");
             }
+            // Spaces and line breaks around a line say nothing, and no reader keeps them.
+            line.text = line.text.trim_matches([' ', '\n']).to_owned();
         }
+        lines.retain(|(_, line)| !line.text.is_empty());
         lines
     }
     diff.check(song, "lyrics", lyrics(before), lyrics(after));
@@ -769,13 +772,40 @@ pub fn gp7_format_losses(song: &Song) -> Vec<Difference> {
             .first()
             .is_some_and(|first| beat.notes.iter().any(|note| speed(note) != speed(first)))
     }
+    /// Whether the chord's grace notes before the beat, or on it, have different speeds: in
+    /// GP7 they are one beat with one length, the first one's.
+    fn mixed_graces(beat: &gscore_gp::Beat) -> bool {
+        [false, true].into_iter().any(|on_beat| {
+            let graces = beat
+                .notes
+                .iter()
+                .filter_map(|note| note.effect.grace.as_ref());
+            let mut speeds = graces
+                .filter(|grace| grace.is_on_beat == on_beat)
+                .map(|grace| gscore_gp::grace_value(grace.duration));
+            speeds
+                .next()
+                .is_some_and(|first| speeds.any(|speed| speed != first))
+        })
+    }
+    fn even_graces(beat: &mut gscore_gp::Beat) {
+        for on_beat in [false, true] {
+            let graces = beat.notes.iter_mut();
+            let mut graces = graces
+                .filter_map(|note| note.effect.grace.as_mut())
+                .filter(|grace| grace.is_on_beat == on_beat);
+            if let Some(first) = graces.next().map(|grace| grace.duration) {
+                graces.for_each(|grace| grace.duration = first);
+            }
+        }
+    }
     let beats = |song: &Song| -> bool {
         song.inner().tracks.iter().any(|track| {
             track.measures.iter().any(|measure| {
                 measure
                     .voices
                     .iter()
-                    .any(|voice| voice.beats.iter().any(mixed))
+                    .any(|voice| voice.beats.iter().any(|b| mixed(b) || mixed_graces(b)))
             })
         })
     };
@@ -787,6 +817,7 @@ pub fn gp7_format_losses(song: &Song) -> Vec<Difference> {
         for measure in &mut track.measures {
             for voice in &mut measure.voices {
                 for beat in &mut voice.beats {
+                    even_graces(beat);
                     if !mixed(beat) {
                         continue;
                     }

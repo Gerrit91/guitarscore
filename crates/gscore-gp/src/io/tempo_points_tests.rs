@@ -193,3 +193,74 @@ fn a_gradual_change_reaches_its_tempo_where_the_next_change_starts() {
         assert_eq!(points(&through(&song, version)), expected, "{version:?}");
     }
 }
+
+/// Where a gradual change ends and the next starts: one mark when both have that tempo, two
+/// when they do not, in a bar and at a bar line, through a save too.
+#[test]
+fn gradual_changes_one_after_the_other_keep_every_tempo() {
+    let marks = |song: &Song| -> Vec<(i64, i32, bool)> {
+        // Saved, the song's own tempo is a mark at its start.
+        let points = song.tempo_points().into_iter().filter(|p| p.tick > 0);
+        points.map(|p| (p.tick, p.tempo, p.gradual)).collect()
+    };
+    for beat in [0, 2] {
+        let at = |quarter: i64| (4 + quarter + i64::try_from(beat).unwrap_or(0)) * 960;
+        // To 90 within four quarters, then at once 60, then to 40 within two.
+        let next = if beat == 0 { (2, 0) } else { (2, 2) };
+        let song = gp5_song(&[(1, beat, 90, 4), (next.0, next.1, 60, 0)]);
+        let found = marks(&song);
+        assert!(found.contains(&(at(4), 90, false)), "{found:?}");
+        assert!(found.contains(&(at(4), 60, false)), "{found:?}");
+        assert_eq!(marks(&through(&song, (7, 0, 0))), found, "beat {beat}");
+
+        // To 90 within four quarters, and from there on to 60.
+        let song = gp5_song(&[(1, beat, 90, 4), (next.0, next.1, 60, 2)]);
+        let found = marks(&song);
+        let there: Vec<_> = found.iter().filter(|mark| mark.0 == at(4)).collect();
+        assert_eq!(there, [&(at(4), 90, true)], "beat {beat}");
+        assert_eq!(marks(&through(&song, (7, 0, 0))), found, "beat {beat}");
+    }
+}
+
+/// The first track rests for the whole bar: the change goes on a beat of another track that
+/// starts there, and two at one place on two beats.
+#[test]
+fn a_tempo_change_is_written_where_it_is_when_the_first_track_rests() {
+    let mut song = gp5_song(&[(1, 2, 90, 0), (2, 1, 70, 2), (2, 3, 60, 0)]);
+    let mut resting = song.tracks[0].clone();
+    for measure in &mut resting.measures {
+        measure.voices[0].beats.truncate(1);
+        let beat = &mut measure.voices[0].beats[0];
+        beat.duration.value = 1;
+        beat.effect.mix_table_change = None;
+    }
+    song.tracks.insert(0, resting);
+    let marks = |song: &Song| -> Vec<(i64, i32, bool)> {
+        let points = song.tempo_points().into_iter().filter(|p| p.tick > 0);
+        points.map(|p| (p.tick, p.tempo, p.gradual)).collect()
+    };
+    let written = marks(&song);
+    assert!(written.contains(&(6 * 960, 90, false)), "{written:?}");
+    assert!(written.contains(&(11 * 960, 70, false)), "{written:?}");
+    assert!(written.contains(&(11 * 960, 60, false)), "{written:?}");
+    for version in [(3, 0, 0), (4, 0, 6), (5, 1, 0)] {
+        assert_eq!(marks(&through(&song, version)), written, "{version:?}");
+    }
+}
+
+/// At once to 120 and from there gradually to 80: two changes at one place, on two tracks.
+#[test]
+fn a_gradual_change_from_a_tempo_of_its_own_keeps_it() {
+    let mut song = gp5_song(&[(1, 0, 90, 0), (2, 0, 80, 2)]);
+    song.measure_headers[2].tempo = 120;
+    song.tracks.push(song.tracks[0].clone());
+    let marks = |song: &Song| -> Vec<(i64, i32, bool)> {
+        let points = song.tempo_points().into_iter().filter(|p| p.tick > 0);
+        points.map(|p| (p.tick, p.tempo, p.gradual)).collect()
+    };
+    let written = marks(&song);
+    assert!(written.contains(&(8 * 960, 120, true)), "{written:?}");
+    for version in [(3, 0, 0), (4, 0, 6), (5, 1, 0)] {
+        assert_eq!(marks(&through(&song, version)), written, "{version:?}");
+    }
+}

@@ -850,8 +850,10 @@ impl WriteGpifInGpifStringOrder for Song {
                     .map(|letter| format!("<Letter>{}</Letter>", escape_xml(letter)))
                     .unwrap_or_default();
                 // GuitarScore addition: a color other than the default, in an attribute
-                // Guitar Pro ignores (GP7 sections have no color).
-                let color = if marker.color == Marker::DEFAULT_COLOR {
+                // Guitar Pro ignores (GP7 sections have no color). Without a name always: it
+                // tells the reader that there is none.
+                let named = !marker.title.trim().is_empty();
+                let color = if named && marker.color == Marker::DEFAULT_COLOR {
                     String::new()
                 } else {
                     format!(" gsColor=\"{}\"", marker.color)

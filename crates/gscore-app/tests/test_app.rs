@@ -842,6 +842,7 @@ fn files_that_cannot_be_opened_give_a_notice_not_a_crash() {
 
 #[test]
 fn an_error_opens_the_messages_under_the_bell_and_stays_there() {
+    let _gpu = common::lock_gpu();
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     harness
         .state_mut()
@@ -5356,6 +5357,7 @@ fn palm_mutes_of_track_one(harness: &Harness<'static, GuitarScoreApp>) -> Vec<(u
 
 #[test]
 fn the_palm_mute_window_mutes_the_strings_ticked_in_one_undo_step() {
+    let _gpu = common::lock_gpu();
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
     let before = palm_mutes_of_track_one(&harness);
     assert!(before.iter().all(|(_, muted)| !muted));
@@ -5550,6 +5552,7 @@ fn the_whole_neck_is_one_click_in_the_fingering_window() {
 
 #[test]
 fn the_fingering_window_shows_the_new_frets_and_applies_them_in_one_undo_step() {
+    let _gpu = common::lock_gpu();
     let mut harness = wide_app_with(Some(testdata("basic/ornaments.gp5")));
     let before = places_of_track_one(&harness);
     let previewing = |harness: &Harness<'static, GuitarScoreApp>| {
@@ -5756,6 +5759,7 @@ fn the_transpose_window_moves_the_selected_bars_in_the_key() {
 
 #[test]
 fn the_transpose_window_changes_the_tunings_by_default() {
+    let _gpu = common::lock_gpu();
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
     let tuning = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<u8> {
         harness
@@ -5821,6 +5825,7 @@ fn the_transpose_window_changes_the_tunings_by_default() {
 
 #[test]
 fn the_bar_menu_makes_the_first_bar_a_pickup() {
+    let _gpu = common::lock_gpu();
     let mut harness = wide_app_with(Some(testdata("basic/ornaments.gp5")));
     let pickup = |harness: &Harness<'static, GuitarScoreApp>| {
         let document = harness.state().document().unwrap();
@@ -5842,6 +5847,7 @@ fn the_bar_menu_makes_the_first_bar_a_pickup() {
 
 #[test]
 fn the_song_settings_have_the_pickup_bar() {
+    let _gpu = common::lock_gpu();
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     let pickup = |harness: &Harness<'static, GuitarScoreApp>| {
         let document = harness.state().document().unwrap();
@@ -5893,6 +5899,7 @@ fn the_tuning_window_names_a_tuning_as_the_track_does() {
 
 #[test]
 fn a_tuning_of_ones_own_is_saved_chosen_and_deleted() {
+    let _gpu = common::lock_gpu();
     let mut harness = wide_app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
     let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
         harness.get_by_label(label).click();
@@ -7410,6 +7417,7 @@ fn song_loudness_is_off_by_default_and_the_setting_levels_the_song() {
 
 #[test]
 fn the_bar_lengths_window_goes_to_wrong_bars_and_fixes_them_in_one_undo_step() {
+    let _gpu = common::lock_gpu();
     let mut harness = wide_app_with(Some(testdata("basic/ornaments.gp5")));
     let run = |harness: &mut Harness<'static, GuitarScoreApp>, line: &str| {
         let command = gscore_edit::parse_line(line).unwrap().unwrap();

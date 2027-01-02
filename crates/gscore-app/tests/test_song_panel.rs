@@ -1391,6 +1391,7 @@ fn a_drag_that_starts_outside_the_selection_still_selects() {
 
 #[test]
 fn the_paste_dialog_repeats_copies_and_leaves_attributes_out() {
+    let _gpu = common::lock_gpu();
     let mut harness = song_with_sections(false);
     harness.get_by_label("Song tab").click();
     harness.run();

@@ -502,7 +502,14 @@ impl SongGpifOps for Song {
                     .as_deref()
                     .map(section_text)
                     .filter(|letter| !letter.trim().is_empty());
-                let title = text.or(letter).unwrap_or("Section");
+                // GuitarScore writes a color with a section that has no name (GP3-5 have
+                // such): it stays without one.
+                let unnamed = if section.gs_color.is_some() {
+                    ""
+                } else {
+                    "Section"
+                };
+                let title = text.or(letter).unwrap_or(unnamed);
                 // GP6/7 GPIF XML does not include the marker color; GuitarScore writes one
                 // in its own attribute.
                 mh.marker = Some(Marker {
@@ -972,7 +979,7 @@ impl SongGpifOps for Song {
                     Some((
                         u8::try_from(number).ok()?,
                         u16::try_from(line.offset.max(0)).ok()?.saturating_add(1),
-                        line.text.trim().to_owned(),
+                        crate::io::lyric::lyric_text(&line.text),
                     ))
                 })
                 .collect();
@@ -1206,10 +1213,12 @@ fn keep_read_against(tracks: &mut [SongTrack], headers: &[MeasureHeader]) {
                     .flat_map(|beat| &mut beat.notes)
                 {
                     if let Some(kept) = note.gpif_pitch.as_deref_mut() {
-                        kept.open = gpif_open_pitch(staff.strings, kept.string);
+                        // A drum has no open string, so its pitch counts on a drum track only.
+                        kept.open = gpif_open_pitch(staff.strings, kept.string).filter(|_| !drums);
                         let own = at_pitch && kept.transposed == kept.concert;
                         kept.transpose = if own { 0 } else { transpose };
-                        kept.key = key;
+                        // A drum's pitch is the same in every key: it has no spelling.
+                        kept.key = key.filter(|_| !drums);
                         // The older formats' way to say it, for a save to one of them.
                         let spelled = |swapped| {
                             crate::model::note::SpelledPitch::in_key(

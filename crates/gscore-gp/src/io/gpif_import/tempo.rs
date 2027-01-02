@@ -69,8 +69,11 @@ pub(crate) fn place_mid_bar_tempos(song: &mut Song, changes: &[MidTempo]) {
     for (index, change) in changes.iter().enumerate() {
         // The end of a gradual change where the next one starts: a beat holds one, so it
         // stays in the bar's `mid_tempos`.
-        let next = changes.get(index.saturating_add(1));
-        if next.is_some_and(|next| next.bar == change.bar && next.position == change.position) {
+        // A file need not write the two one after the other.
+        let mut later = changes.iter().skip(index.saturating_add(1));
+        if later
+            .any(|next| next.bar == change.bar && (next.position - change.position).abs() < SLACK)
+        {
             continue;
         }
         let &MidTempo {
