@@ -1,7 +1,7 @@
 //! The page view: the laid-out track, the edit cursor over it, scrolling to the cursor when
 //! it moves, and clicks that move the cursor.
 
-use egui::{Align, Rect, ScrollArea, Sense, Vec2};
+use egui::{Align, Rect, Sense, Vec2};
 use gscore_edit::Command;
 use gscore_edit::{BeatSpot, Cursor, Selection};
 use gscore_layout::{Layout, Places, Point, ScoreMarkKind};
@@ -16,6 +16,7 @@ use super::bar_drag::{BarDrag, How};
 use super::edit_palette::PaletteSnapshot;
 use super::edit_staff::Dialog;
 use super::page_menu::{self, MenuChoice};
+use super::page_zoom::{self, PagePlace, ZoomAnchor};
 use crate::canvas::{self, Arrangement, POINTS_PER_SPACE};
 use crate::state::{MeasureSelection, ScoreView};
 
@@ -676,7 +677,28 @@ impl GuitarScoreApp {
             },
             ..Default::default()
         };
-        ScrollArea::both()
+        let arrange = |available: f32| match score_view {
+            ScoreView::PageHorizontal => Arrangement::new(&layout, layout.pages.len()),
+            // Zoomed out, as many pages side by side as fit.
+            ScoreView::PageGrid => {
+                Arrangement::fitting(&layout, available - 2.0 * page_margin, zoom)
+            }
+            // One page, endless surface, or one horizontal line.
+            ScoreView::PageVertical | ScoreView::ScreenVertical | ScoreView::ScreenHorizontal => {
+                Arrangement::new(&layout, 1)
+            }
+        };
+        // The zoom changed: what was under the pointer is there again.
+        let zoomed = tab.zoom_anchor.as_mut().and_then(|anchor| {
+            let place = PagePlace {
+                margin: page_margin,
+                covered,
+                view,
+                zoom,
+            };
+            anchor.scroll(&layout, &arrange, place)
+        });
+        page_zoom::scroll_area(zoomed)
             .auto_shrink(false)
             .scroll_source(scroll_source)
             .show(ui, |ui| {
@@ -695,17 +717,7 @@ impl GuitarScoreApp {
                     ui.scroll_with_delta(delta);
                 }
                 let available = ui.available_width();
-                let arrangement = match score_view {
-                    ScoreView::PageHorizontal => Arrangement::new(&layout, layout.pages.len()),
-                    // Zoomed out, as many pages side by side as fit.
-                    ScoreView::PageGrid => {
-                        Arrangement::fitting(&layout, available - 2.0 * page_margin, zoom)
-                    }
-                    // One page, endless surface, or one horizontal line.
-                    ScoreView::PageVertical
-                    | ScoreView::ScreenVertical
-                    | ScoreView::ScreenHorizontal => Arrangement::new(&layout, 1),
-                };
+                let arrangement = arrange(available);
                 let page = canvas::page_size(&layout, &arrangement, zoom);
                 let page_left = view.left() + (available - page.x).max(2.0 * page_margin) / 2.0;
                 let above = chip.filter(|_| practice).map_or(0.0, |chip| {
@@ -751,6 +763,21 @@ impl GuitarScoreApp {
                         .rect_filled(ui.clip_rect(), 0.0, canvas::color(theme.paper));
                     canvas::Surface::Screen
                 };
+                if (zoom_gesture - 1.0).abs() > f32::EPSILON
+                    && let Some((pointer, time)) = ui.input(|input| {
+                        let fingers = input.multi_touch().map(|touch| touch.center_pos);
+                        Some((fingers.or(input.pointer.latest_pos())?, input.time))
+                    })
+                {
+                    let point = arrangement.layout_point((pointer - origin) / scale);
+                    tab.zoom_anchor = Some(ZoomAnchor::at(
+                        tab.zoom_anchor.take(),
+                        (pointer, time),
+                        point,
+                        (&layout, score_view == ScoreView::ScreenVertical),
+                        (available, above),
+                    ));
+                }
                 let painter = ui.painter_at(rect);
                 let marked = show_crowded
                     .then(|| canvas::MarkedNotes::crowded(&layout, theme))

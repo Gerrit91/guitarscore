@@ -97,6 +97,7 @@ mod note_tools;
 mod page;
 mod page_lines;
 mod page_menu;
+mod page_zoom;
 mod paged_menu;
 mod palm_mutes;
 mod paste;
