@@ -33,6 +33,10 @@ pub struct EmbeddedAudio<'a> {
     pub asset_path: Option<&'a str>,
     /// Whether the backing track is enabled (true when the file does not say).
     pub enabled: bool,
+    /// Whether the backing track is muted in Guitar Pro's mixer.
+    pub muted: bool,
+    /// Whether it is soloed there: heard without the score.
+    pub soloed: bool,
     /// Signed padding in 44,100 Hz frames, subtracted from sync-point frame offsets.
     pub frame_padding: i64,
 }
@@ -41,7 +45,14 @@ impl Song {
     /// Backing audio embedded in the opened GP8 file, if there is any.
     pub fn embedded_audio(&self) -> Option<EmbeddedAudio<'_>> {
         let inner = self.inner();
+        let element = inner.gpif_backing_track.as_deref();
+        let state = element
+            .and_then(|element| element.split_once("<PlaybackState>"))
+            .and_then(|(_, rest)| rest.split_once('<'))
+            .map(|(state, _)| state.trim());
         Some(EmbeddedAudio {
+            muted: state == Some("Mute"),
+            soloed: state == Some("Solo"),
             bytes: inner.backing_track_audio.as_deref()?,
             asset_path: inner.backing_track_audio_path.as_deref(),
             enabled: inner.backing_track_enabled.unwrap_or(true),

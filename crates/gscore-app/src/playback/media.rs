@@ -165,6 +165,12 @@ impl Playback {
         self.send_recording_mix();
     }
 
+    /// What was set to be heard last.
+    #[cfg(test)]
+    pub(crate) fn heard(&self) -> Heard {
+        self.media.heard
+    }
+
     /// Whether the tracks are silent: only while the recording or the video is heard, and
     /// never for a beat excerpt (an entered note, a palette click): that is the score's
     /// own sound, heard on its own.

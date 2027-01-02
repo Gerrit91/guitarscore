@@ -13922,3 +13922,7 @@ Found in 87 files saved by Guitar Pro 8.
   was read and never used): played, saved, in Track properties, `set_track_let_ring`. Palm muted,
   staccato and dead notes stay short. `AutoBrush` goes from GP5 to GP7 and back too.
 - A key's `TransposeAs` (sharps or flats once transposed) is kept in a save while the key stays.
+- A song opened with its recording and sync points played without it until a mute was toggled: what
+  is heard was worked out while the recording was still being read, and again only when the song
+  changed. It is now once the recording is there (`recording_decoded`).
+- Guitar Pro 8's solo and mute of the audio track are read when such a file is opened.
