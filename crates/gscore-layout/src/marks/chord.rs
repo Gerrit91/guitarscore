@@ -21,6 +21,8 @@ const MARKER_ROW: f32 = 0.65;
 /// The chord name's size, and the gap from its baseline down to the marker row.
 pub(crate) const NAME_SIZE: f32 = 1.35;
 const NAME_GAP: f32 = 0.35;
+/// The least gap between two chords that are their names alone.
+pub(super) const NAMES_GAP: f32 = 0.6;
 /// Grid lines, and the nut's thick line.
 const LINE: f32 = 0.08;
 const NUT: f32 = 0.24;
@@ -45,12 +47,30 @@ pub(crate) fn half_width(diagram: &ChordDiagram) -> f32 {
 
 /// How far the diagram reaches above its row's bottom.
 pub(crate) fn height(diagram: &ChordDiagram) -> f32 {
+    if diagram.hide_grid {
+        return NAME_SIZE;
+    }
     let frets = usize::from(diagram.fret_count).max(MIN_FRETS);
     NAME_SIZE + NAME_GAP + MARKER_ROW + frets as f32 * FRET_GAP + BELOW
 }
 
 /// Draws `diagram` centered on `x`, its row ending at `bottom`.
+///
+/// Without its grid it is the name alone, standing on `bottom`.
 pub(crate) fn draw(x: f32, bottom: f32, diagram: &ChordDiagram, ops: &mut Vec<DrawOp>) {
+    let name = |y: f32| DrawOp::Text {
+        text: diagram.name.clone(),
+        at: Point::new(x, y),
+        size: NAME_SIZE,
+        font: TextFont::Bold,
+        anchor: TextAnchor::Middle,
+        color: ColorToken::Notation,
+    };
+    let named = !diagram.name.is_empty() && !diagram.hide_name;
+    if diagram.hide_grid {
+        ops.extend(named.then(|| name(bottom)));
+        return;
+    }
     let strings = usize::from(diagram.string_count.max(1));
     let frets = usize::from(diagram.fret_count).max(MIN_FRETS);
     let width = strings.saturating_sub(1) as f32 * STRING_GAP;
@@ -66,16 +86,7 @@ pub(crate) fn draw(x: f32, bottom: f32, diagram: &ChordDiagram, ops: &mut Vec<Dr
         thickness,
         color: ColorToken::Notation,
     };
-    if !diagram.name.is_empty() {
-        ops.push(DrawOp::Text {
-            text: diagram.name.clone(),
-            at: Point::new(x, name_y),
-            size: NAME_SIZE,
-            font: TextFont::Bold,
-            anchor: TextAnchor::Middle,
-            color: ColorToken::Notation,
-        });
-    }
+    ops.extend(named.then(|| name(name_y)));
     let string_x = |string: usize| left + string as f32 * STRING_GAP;
     for string in 0..strings {
         let sx = string_x(string);

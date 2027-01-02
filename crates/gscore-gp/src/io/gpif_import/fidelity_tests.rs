@@ -442,3 +442,85 @@ fn a_keys_spelling_survives_a_save() {
     let spelled: Vec<_> = headers.map(|header| header.key_as_sharps).collect();
     assert_eq!(spelled, [Some((0, false)), Some((0, true)), None]);
 }
+
+/// Guitar Pro counts a diagram's frets from its base fret, and says what of it is shown.
+#[test]
+fn a_diagram_up_the_neck_has_its_frets() {
+    use crate::model::{ChordDiagram, Measure, MeasureHeader, Song, Track};
+    let item = |attributes: &str, frets: &str| {
+        format!(
+            "<Property name=\"DiagramCollection\"><Items><Item id=\"0\" name=\"D\">\
+             <Diagram stringCount=\"6\" fretCount=\"5\" {attributes}>{frets}\
+             <Property name=\"ShowName\" type=\"bool\" value=\"true\"/>\
+             <Property name=\"ShowDiagram\" type=\"bool\" value=\"false\"/></Diagram></Item>\
+             </Items></Property>"
+        )
+    };
+    let read = |library: &str| -> ChordDiagram {
+        let property: crate::io::gpif::Property = quick_xml::de::from_str(library).unwrap();
+        let item = property.items.unwrap().items.remove(0);
+        let diagram = item.diagram.unwrap();
+        let (base_fret, frets) = super::diagram_frets(&diagram);
+        ChordDiagram {
+            base_fret,
+            frets,
+            ..ChordDiagram::default()
+        }
+    };
+    let frets = "<Fret string=\"0\" fret=\"0\"/><Fret string=\"4\" fret=\"3\"/>";
+    let own = read(&item("baseFret=\"4\" barsStates=\"1 1 1 1 1\"", frets));
+    assert_eq!((own.base_fret, own.frets), (5, vec![(0, 0), (4, 7)]));
+    // At the nut both are the same.
+    let nut = read(&item("baseFret=\"0\" barsStates=\"1 1 1 1 1\"", frets));
+    assert_eq!((nut.base_fret, nut.frets), (0, vec![(0, 0), (4, 3)]));
+    // As GuitarScore wrote them once: the first fret shown, and frets from the nut.
+    let older = "<Fret string=\"3\" fret=\"5\"/><Fret string=\"4\" fret=\"7\"/>";
+    let older = read(&item("baseFret=\"5\"", older));
+    assert_eq!((older.base_fret, older.frets), (5, vec![(3, 5), (4, 7)]));
+
+    let raised = ChordDiagram {
+        name: "D".to_owned(),
+        string_count: 6,
+        fret_count: 5,
+        base_fret: 5,
+        frets: vec![(0, 0), (4, 7), (5, 5)],
+        hide_grid: true,
+        ..ChordDiagram::default()
+    };
+    // One that holds a fret below the first it shows starts there.
+    let low = ChordDiagram {
+        name: "E".to_owned(),
+        frets: vec![(0, 3), (1, 6)],
+        hide_grid: false,
+        hide_name: true,
+        ..raised.clone()
+    };
+    for (diagram, first) in [(raised, 5), (low, 3)] {
+        let mut song = Song {
+            measure_headers: vec![MeasureHeader::default()],
+            channels: vec![Default::default(); 64],
+            tracks: vec![Track {
+                measures: vec![Measure::default()],
+                ..Track::default()
+            }],
+            ..Song::default()
+        };
+        let beat = crate::model::Beat {
+            chord_diagram: Some(diagram.clone()),
+            ..Default::default()
+        };
+        let voice = crate::model::Voice {
+            beats: vec![beat],
+            ..Default::default()
+        };
+        song.tracks[0].measures[0].voices = vec![voice];
+        let mut again = Song::default();
+        again.read_gp(&song.write_gp().unwrap()).unwrap();
+        let read = &again.tracks[0].measures[0].voices[0].beats[0].chord_diagram;
+        let expected = ChordDiagram {
+            base_fret: first,
+            ..diagram
+        };
+        assert_eq!(read.as_ref(), Some(&expected));
+    }
+}

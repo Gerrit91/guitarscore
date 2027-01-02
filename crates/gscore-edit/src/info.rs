@@ -1800,6 +1800,18 @@ pub(crate) const SET_CHORD_DIAGRAM: CommandInfo = CommandInfo {
             default: Some("true with fingers"),
             help: "Whether the fingers are written under the diagram",
         },
+        ParamInfo {
+            name: "show_diagram",
+            required: false,
+            default: Some("true"),
+            help: "Whether the score shows the grid, or the name alone",
+        },
+        ParamInfo {
+            name: "show_name",
+            required: false,
+            default: Some("true"),
+            help: "Whether the score shows the chord's name",
+        },
     ],
 };
 

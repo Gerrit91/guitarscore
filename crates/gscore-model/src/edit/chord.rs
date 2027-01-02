@@ -100,7 +100,7 @@ mod tests {
     fn a_gp7_file_keeps_the_chord_diagram() {
         let mut song = song();
         let mut chord = ChordDiagram::new("Am");
-        chord.base_fret = 1;
+        chord.base_fret = 2;
         chord.frets = vec![(0, -1), (1, 0), (2, 2), (3, 2), (4, 2), (5, 0)];
         let _set = song.set_chord_diagram(at(0), Some(&chord)).unwrap();
         let bytes = song.inner().write_gp().unwrap();

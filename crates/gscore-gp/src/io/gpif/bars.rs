@@ -540,8 +540,12 @@ pub(crate) struct Diagram {
     pub string_count: i32,
     #[serde(rename = "@fretCount", default)]
     pub fret_count: i32,
+    /// The frets are counted from here: fret 1 is the one after it.
     #[serde(rename = "@baseFret", default)]
     pub base_fret: i32,
+    /// Guitar Pro 7 always writes them; files GuitarScore wrote earlier lack them.
+    #[serde(rename = "@barsStates", default)]
+    pub bars_states: Option<String>,
     #[serde(rename = "Fret", default)]
     pub frets: Vec<DiagramFret>,
     #[serde(rename = "Fingering", default)]

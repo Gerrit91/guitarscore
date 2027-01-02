@@ -13928,3 +13928,7 @@ Found in 87 files saved by Guitar Pro 8.
 - Guitar Pro 8's solo and mute of the audio track are read when such a file is opened.
 - The track panel's tuning button shows the notes of a tuning without a common name, lowest string
   first; it said "none".
+- Chord diagrams up the neck were empty: Guitar Pro counts a diagram's frets from its base fret (395
+  of 396 notes under such diagrams agree), we read and wrote them from the nut. Files written by
+  GuitarScore before are told by their missing `barsStates`. `ShowDiagram` and `ShowName` are read,
+  written and can be switched in the chord window; a chord without its diagram is its name.

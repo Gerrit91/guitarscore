@@ -484,6 +484,8 @@ fn moved_diagram(old: &ChordDiagram, chord: &MovedChord, open: &[Pitch], last: u
     };
     diagram.fret_count = diagram.fret_count.max(old.fret_count);
     diagram.show_fingers = old.show_fingers && !diagram.fingers.is_empty();
+    diagram.hide_grid = old.hide_grid;
+    diagram.hide_name = old.hide_name;
     diagram
 }
 

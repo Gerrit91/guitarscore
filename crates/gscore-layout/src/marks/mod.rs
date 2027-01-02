@@ -114,6 +114,8 @@ pub(crate) struct MeasureMarks {
     pub(crate) beat_text: bool,
     /// Whether a column carries a chord diagram.
     pub(crate) chord_diagram: bool,
+    /// ... one with its grid, not its name alone.
+    chord_grid: bool,
     /// ... and one with its fingers under it.
     chord_fingers: bool,
     /// The bar's sound switches: where in the bar (0 to 1) and the sound's name, shown in
@@ -210,6 +212,7 @@ pub(crate) fn plan(
                 lane_ornaments: measure.has_lane_ornaments(),
                 beat_text: measure.has_beat_text(),
                 chord_diagram: measure.has_chord_diagram(),
+                chord_grid: measure.has_chord_grid(),
                 chord_fingers: measure.has_chord_fingers(),
                 sound_switches,
                 track: track.get(),
@@ -366,6 +369,8 @@ pub(crate) struct Rows {
     section: bool,
     /// Chord diagrams, above every other row.
     chords: bool,
+    /// Any of them has its grid: the others are a row of text.
+    chord_grid: bool,
     /// Any of them has its fingers under it.
     chord_fingers: bool,
     /// Whether these are the rows over a system's top track: only there go the marks that
@@ -384,10 +389,16 @@ impl Rows {
         system: bool,
         ctx: &Context<'_>,
     ) -> Rows {
+        // A grid leaves room under itself, a chord's name alone does not.
+        let names = marks.iter().any(|m| m.chord_diagram) && !marks.iter().any(|m| m.chord_grid);
         Rows {
             lift: 0.0,
             lyrics: 0.0,
-            tempo_reach: text::tempo_height(ctx),
+            tempo_reach: if names && marks.iter().any(|m| m.feel.is_some()) {
+                text::tempo_height(ctx).max(feel::REACH)
+            } else {
+                text::tempo_height(ctx)
+            },
             system,
             ornaments: notation && !tab && marks.iter().any(|m| m.lane_ornaments),
             beat_effects: marks.iter().any(|m| m.beat_effects),
@@ -404,6 +415,7 @@ impl Rows {
             tempo: system && marks.iter().any(MeasureMarks::has_tempo),
             section: system && marks.iter().any(|m| m.section.is_some()),
             chords: marks.iter().any(|m| m.chord_diagram),
+            chord_grid: marks.iter().any(|m| m.chord_grid),
             chord_fingers: marks.iter().any(|m| m.chord_fingers),
         }
     }
@@ -472,10 +484,10 @@ impl Rows {
     /// How much room the rows take above the system (the notes' reach under them too).
     pub(crate) fn height(self) -> f32 {
         let rows = self.text_rows();
-        let chords = if self.chords {
-            chord::ROW + self.chord_fingers()
-        } else {
-            0.0
+        let chords = match (self.chords, self.chord_grid) {
+            (true, true) => chord::ROW + self.chord_fingers(),
+            (true, false) => ROW_HEIGHT,
+            (false, _) => 0.0,
         };
         self.lift
             + rows as f32 * ROW_HEIGHT
@@ -496,7 +508,7 @@ impl Rows {
         if self.text_rows() == 0 && self.lyrics > 0.0 && !self.chords {
             return FIRST_ROW + LETTERS - LYRIC_LINE;
         }
-        if self.text_rows() == 0 || self.chords {
+        if (self.text_rows() == 0 && !self.chords) || self.chord_grid {
             0.0
         } else {
             FIRST_ROW + INK - ROW_HEIGHT
@@ -701,6 +713,8 @@ pub(crate) struct TempoRow {
     limit: f32,
     /// Where the last beat text of each row ends.
     text_ends: [f32; 2],
+    /// Where the last chord that is its name alone ends.
+    name_end: f32,
 }
 
 impl TempoRow {
@@ -710,6 +724,7 @@ impl TempoRow {
             end,
             limit,
             text_ends: NO_TEXT,
+            name_end: f32::NEG_INFINITY,
         }
     }
 
@@ -806,12 +821,27 @@ pub(crate) fn draw(
             continue;
         };
         let bottom = rows.chord_bottom(top);
+        // A name alone goes on after the one before it.
+        let (x, half) = if diagram.hide_grid {
+            let half = crate::pdf::bold_text_width(&diagram.name, chord::NAME_SIZE) / 2.0;
+            let x = x
+                .max(tempo_row.name_end + chord::NAMES_GAP + half)
+                .min(tempo_row.limit - half);
+            tempo_row.name_end = x + half;
+            (x, half)
+        } else {
+            (x, chord::half_width(diagram))
+        };
         // The grids stand in line, whether they have fingers or not.
-        let grid = bottom - rows.chord_fingers();
+        let fingers = if diagram.hide_grid {
+            0.0
+        } else {
+            rows.chord_fingers()
+        };
+        let grid = bottom - fingers;
         let from = ops.len();
         chord::draw(x, grid, diagram, ops);
         tag(ops, from, MarkKind::Chord, None, x, top);
-        let half = chord::half_width(diagram);
         clickable.push(ScoreMark::new(
             ScoreMarkKind::ChordDiagram {
                 track: gscore_model::TrackIndex::new(marks.track),

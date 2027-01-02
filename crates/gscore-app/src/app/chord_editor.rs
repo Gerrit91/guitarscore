@@ -141,6 +141,10 @@ pub(super) struct ChordEditor {
     fingers: Vec<Option<Finger>>,
     /// The fingers are written under the diagram in the score.
     show_fingers: bool,
+    /// The score shows the grid, not the name alone.
+    show_grid: bool,
+    /// The score does not show the name.
+    hide_name: bool,
     dots: Dots,
     /// The frets are the beat's, or were set by hand: another chord does not replace them.
     own_frets: bool,
@@ -361,6 +365,8 @@ impl ChordEditor {
             frets,
             fingers,
             show_fingers,
+            show_grid: snapshot.chord.as_ref().is_none_or(|own| !own.hide_grid),
+            hide_name: snapshot.chord.as_ref().is_some_and(|own| own.hide_name),
             dots: Dots::Functions,
             typed_from: None,
             chord: None,
@@ -401,6 +407,8 @@ impl ChordEditor {
         self.name = diagram.name.clone();
         self.base_fret = diagram.base_fret;
         self.show_fingers = diagram.show_fingers;
+        self.show_grid = !diagram.hide_grid;
+        self.hide_name = diagram.hide_name;
         for ((string, fret), finger) in (0..).zip(&mut self.frets).zip(&mut self.fingers) {
             let own = diagram.frets.iter().find(|(own, _)| *own == string);
             *fret = own.map_or(-1, |(_, fret)| *fret);
@@ -735,6 +743,8 @@ impl ChordEditor {
         }
         diagram.set_fingers(&self.fingers);
         diagram.show_fingers = self.show_fingers && !diagram.fingers.is_empty();
+        diagram.hide_grid = !self.show_grid;
+        diagram.hide_name = self.hide_name;
         diagram
     }
 
@@ -1405,11 +1415,14 @@ impl ChordEditor {
                 };
             }
         });
-        ui.add(style::switch(
-            &mut self.show_fingers,
-            "Fingers in the score",
-        ))
-        .on_hover_text("Write the finger numbers under the diagram");
+        ui.add(style::switch(&mut self.show_grid, "Diagram in the score"))
+            .on_hover_text("Draw the diagram over the beat, not its name alone");
+        ui.add_enabled(
+            self.show_grid,
+            style::switch(&mut self.show_fingers, "Fingers in the score"),
+        )
+        .on_hover_text("Write the finger numbers under the diagram")
+        .on_disabled_hover_text("The score shows the name alone: turn the diagram on first");
     }
 
     /// What the dots of the diagram say.

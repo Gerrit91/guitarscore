@@ -274,7 +274,9 @@ fn chord_list(
 ) {
     let mut chords: Vec<ChordDiagram> = Vec::new();
     for used in tracks.iter().flat_map(|t| song.chords_used(t.index())) {
-        if !chords.iter().any(|chord| chord.same_chord(&used.diagram)) {
+        // One shown by its name alone has no grid here either.
+        let listed = chords.iter().any(|chord| chord.same_chord(&used.diagram));
+        if !listed && !used.diagram.hide_grid {
             chords.push(used.diagram);
         }
     }

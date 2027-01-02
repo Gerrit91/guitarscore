@@ -1061,3 +1061,95 @@ fn the_first_line_is_indented_and_lines_stand_as_far_apart_as_asked() {
     assert!((usual - none - 6.0).abs() < 1e-3, "{none}, {usual}");
     assert!((triple - usual - 12.0).abs() < 1e-3, "{usual}, {triple}");
 }
+
+/// A chord whose diagram is not shown stands over its beat by its name, in a row as low as
+/// one of text.
+#[test]
+fn a_chord_without_its_diagram_is_its_name() {
+    use gscore_model::{BeatIndex, BeatPosition, ChordDiagram, StaffIndex, VoiceIndex};
+    let drawn = |hide_grid: bool, hide_name: bool| {
+        let mut song = testing::song(&[GUITAR_6], 1).unwrap();
+        let at = BeatPosition {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(0),
+        };
+        let chord = ChordDiagram {
+            hide_grid,
+            hide_name,
+            ..ChordDiagram::of_shape("Gm9", &[-1, -1, 7, 8, 8, 10])
+        };
+        let _ = song.set_chord_diagram(at, Some(&chord)).unwrap();
+        let options = LayoutOptions::default();
+        let layout = layout_track(
+            &song,
+            TrackIndex::new(0),
+            &options,
+            &Fonts::bundled().unwrap(),
+        );
+        let layout = layout.unwrap();
+        let ops = layout.ops.iter();
+        let named = ops
+            .clone()
+            .any(|op| matches!(op, DrawOp::Text { text, .. } if text == "Gm9"));
+        let first = ops
+            .clone()
+            .any(|op| matches!(op, DrawOp::Text { text, .. } if text == "7fr"));
+        (named, first, layout.height)
+    };
+    let (whole, name, grid) = (drawn(false, false), drawn(true, false), drawn(false, true));
+    assert_eq!((whole.0, whole.1), (true, true));
+    assert_eq!((name.0, name.1), (true, false));
+    assert_eq!((grid.0, grid.1), (false, true));
+    assert!(name.2 < whole.2);
+}
+
+/// Two long chord names on beats close together stand beside each other.
+#[test]
+fn chord_names_close_together_do_not_overlap() {
+    use gscore_model::{BeatIndex, BeatPosition, ChordDiagram, StaffIndex, VoiceIndex};
+    let mut song = common::open("basic/note_lengths.gp");
+    let names = ["D7(#5/b9)", "Gmaj9(#11)", "Bbmaj7/D"];
+    let read = song.clone();
+    let track = read.track(TrackIndex::new(0)).unwrap();
+    let mut bars = track.measures();
+    // A bar of short notes.
+    let bar = bars.find(|bar| {
+        bar.voices()
+            .next()
+            .is_some_and(|own| own.beats().count() >= 8)
+    });
+    let bar = bar.unwrap().index();
+    for (beat, name) in names.iter().enumerate() {
+        let at = BeatPosition {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(0),
+            measure: bar,
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(beat),
+        };
+        let chord = ChordDiagram {
+            hide_grid: true,
+            ..ChordDiagram::new(*name)
+        };
+        let _ = song.set_chord_diagram(at, Some(&chord)).unwrap();
+    }
+    let fonts = Fonts::bundled().unwrap();
+    let layout = layout_track(&song, TrackIndex::new(0), &LayoutOptions::default(), &fonts);
+    let layout = layout.unwrap();
+    let spans: Vec<(f32, f32)> = names
+        .iter()
+        .map(|name| {
+            let at = layout.ops.iter().find_map(|op| match op {
+                DrawOp::Text { text, at, size, .. } if text == name => Some((at.x, *size)),
+                _ => None,
+            });
+            let (x, size) = at.unwrap();
+            let half = fonts.text.width(name, size) / 2.0;
+            (x - half, x + half)
+        })
+        .collect();
+    assert!(spans.windows(2).all(|two| two[0].1 < two[1].0), "{spans:?}");
+}

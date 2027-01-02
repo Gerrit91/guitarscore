@@ -1689,6 +1689,12 @@ impl Command {
                     if diagram.show_fingers != any {
                         line.push_str(&format!(" show_fingers={}", diagram.show_fingers));
                     }
+                    if diagram.hide_grid {
+                        line.push_str(" show_diagram=false");
+                    }
+                    if diagram.hide_name {
+                        line.push_str(" show_name=false");
+                    }
                     line
                 }
                 None => format!("{id} {}", at(p)),

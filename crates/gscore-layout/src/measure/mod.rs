@@ -1064,7 +1064,14 @@ impl MeasureLayout {
     /// Whether a chord diagram has its fingers under it.
     pub(crate) fn has_chord_fingers(&self) -> bool {
         self.chord_diagrams()
+            .filter(|(_, (.., diagram))| !diagram.hide_grid)
             .any(|(_, (.., diagram))| diagram.show_fingers && !diagram.fingers.is_empty())
+    }
+
+    /// Whether a chord diagram shows its grid, not its name alone.
+    pub(crate) fn has_chord_grid(&self) -> bool {
+        self.chord_diagrams()
+            .any(|(_, (.., diagram))| !diagram.hide_grid)
     }
 
     /// Whether any column carries beat text.

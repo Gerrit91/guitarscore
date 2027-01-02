@@ -995,6 +995,15 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
                     .parse()
                     .map_err(|_| bad(args.command, "show_fingers", &text, "true or false"))?,
             };
+            let hidden = |args: &mut Args, name: &'static str| match args.take(name) {
+                None => Ok(false),
+                Some(text) => text
+                    .parse::<bool>()
+                    .map(|shown| !shown)
+                    .map_err(|_| bad(args.command, name, &text, "true or false")),
+            };
+            diagram.hide_grid = hidden(args, "show_diagram")?;
+            diagram.hide_name = hidden(args, "show_name")?;
             Ok(Command::SetChordDiagram {
                 at,
                 diagram: Some(diagram),

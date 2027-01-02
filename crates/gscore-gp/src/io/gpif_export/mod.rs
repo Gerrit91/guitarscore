@@ -989,15 +989,17 @@ fn numbered_diagrams(track: &Track) -> (Vec<(i32, ChordDiagram)>, bool) {
 fn diagram_collection_xml(diagrams: &[(i32, ChordDiagram)]) -> String {
     let mut xml = String::from("<Property name=\"DiagramCollection\"><Items>");
     for (id, diagram) in diagrams {
+        let base = diagram_base(diagram);
         xml.push_str(&format!(
             "<Item id=\"{id}\" name=\"{}\"><Diagram stringCount=\"{}\" \
-             fretCount=\"{}\" baseFret=\"{}\">",
+             fretCount=\"{}\" baseFret=\"{base}\" barsStates=\"{}\">",
             escape_xml(&diagram.name),
             diagram.string_count,
             diagram.fret_count,
-            diagram.base_fret
+            vec!["1"; usize::from(diagram.fret_count)].join(" ")
         ));
         for &(string, fret) in &diagram.frets {
+            let fret = fret_from(base, fret);
             xml.push_str(&format!("<Fret string=\"{string}\" fret=\"{fret}\"/>"));
         }
         xml.push_str(&diagram_fingers_xml(diagram));
@@ -1007,12 +1009,31 @@ fn diagram_collection_xml(diagrams: &[(i32, ChordDiagram)]) -> String {
     xml
 }
 
-/// The fingers of a diagram as Guitar Pro 7 writes them, every string with its position;
-/// nothing for a diagram without fingers.
+/// The fret a diagram's frets are counted from in the file: the one before the first it
+/// shows, or before the lowest it holds.
+fn diagram_base(diagram: &ChordDiagram) -> i8 {
+    let held = diagram.frets.iter().map(|(_, fret)| *fret);
+    let lowest = held.filter(|fret| *fret > 0).min().unwrap_or(i8::MAX);
+    let first = i8::try_from(diagram.base_fret).unwrap_or(0);
+    first.min(lowest).saturating_sub(1).max(0)
+}
+
+/// `fret` counted from `base`; an open string and one not played stay what they are.
+fn fret_from(base: i8, fret: i8) -> i8 {
+    if fret > 0 {
+        fret.saturating_sub(base)
+    } else {
+        fret
+    }
+}
+
+/// The fingers of a diagram as Guitar Pro 7 writes them, every string with its position, and
+/// what of the diagram is shown; nothing for a diagram without fingers that is shown whole.
 fn diagram_fingers_xml(diagram: &ChordDiagram) -> String {
-    if diagram.fingers.is_empty() {
+    if diagram.fingers.is_empty() && !diagram.hide_grid && !diagram.hide_name {
         return String::new();
     }
+    let base = diagram_base(diagram);
     let mut xml = String::from("<Fingering>");
     for string in 0..diagram.string_count {
         let own = diagram.fingers.iter().find(|(own, _)| *own == string);
@@ -1021,7 +1042,7 @@ fn diagram_fingers_xml(diagram: &ChordDiagram) -> String {
             names.iter().find(|(_, own)| own == finger)
         });
         let fret = diagram.frets.iter().find(|(own, _)| *own == string);
-        let fret = fret.map_or(-1, |(_, fret)| *fret);
+        let fret = fret.map_or(-1, |(_, fret)| fret_from(base, *fret));
         // Guitar Pro writes no fret as -1 in 32 bits without a sign.
         let fret = u32::try_from(fret).unwrap_or(u32::MAX);
         let name = name.map_or("None", |(name, _)| name);
@@ -1031,8 +1052,8 @@ fn diagram_fingers_xml(diagram: &ChordDiagram) -> String {
     }
     xml.push_str("</Fingering>");
     for (name, shown) in [
-        ("ShowName", true),
-        ("ShowDiagram", true),
+        ("ShowName", !diagram.hide_name),
+        ("ShowDiagram", !diagram.hide_grid),
         ("ShowFingering", diagram.show_fingers),
     ] {
         xml.push_str(&format!(
