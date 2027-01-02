@@ -13,6 +13,8 @@
 
 **Good to know**
 
+- A song opened from the file manager is a new tab in the open window. `guitarscore --new-window`
+  opens a window of its own. *(Desktop)*
 - MIDI files do not say which strings were used, so a window asks for instrument and tuning first.
 - **Selected bars (PNG)** makes a picture of just those bars.
 - **Tools › Convert files…** converts a whole folder. *(Desktop)*

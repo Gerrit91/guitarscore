@@ -37,6 +37,8 @@ mod settings;
 mod settings_file;
 #[cfg(target_arch = "wasm32")]
 mod share_link;
+#[cfg(not(target_arch = "wasm32"))]
+mod single_window;
 mod song_store;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod startup;
@@ -87,6 +89,8 @@ pub use settings::{
     WindowState,
 };
 pub use settings_file::{SettingsStore, open as open_settings};
+#[cfg(not(target_arch = "wasm32"))]
+pub use single_window::Raise;
 pub use state::{MeasureSelection, ScoreView, ThemeChoice, ViewState, ZOOM_RANGE};
 pub use tasks::Tasks;
 

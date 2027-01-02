@@ -1151,3 +1151,43 @@ fn moved_marks_travel_with_the_file_and_the_link() {
         Some("Moved marks in bar 3 were put back, because the notes there have changed.")
     );
 }
+
+/// Songs that later starts hand over become tabs, one that is open already is shown.
+#[test]
+fn files_of_later_starts_open_as_tabs() {
+    use crate::single_window::{Folder, Listener, hand_over_at};
+    let dir = Folder::new();
+    let at = dir.0.join("window.json");
+    let songs = ["one.gp", "two.gp"].map(|name| dir.0.join(name));
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    for song in &songs {
+        std::fs::copy(&data, song).unwrap();
+    }
+    let ctx = egui::Context::default();
+    let mut app = app_with_tabs(0);
+    app.later_starts = Some(Listener::at(&at, "v1", Box::new(|_| {})).unwrap());
+    // Two at once, as when two files are opened from the file manager.
+    for song in &songs {
+        assert!(hand_over_at(&at, "v1", Some(song), None).is_some());
+    }
+    app.open_from_later_starts(&ctx);
+    let started = crate::Instant::now();
+    while app.tabs.len() < 2 && started.elapsed().as_secs() < 20 {
+        settle(&mut app, &ctx);
+    }
+    let open = |app: &GuitarScoreApp, tab: usize| {
+        app.tabs[tab].document.reopen_path().map(Path::to_path_buf)
+    };
+    assert_eq!(app.tabs.len(), 2);
+    assert_eq!(open(&app, app.active).as_ref(), Some(&songs[1]));
+    assert!(hand_over_at(&at, "v1", Some(&songs[0]), None).is_some());
+    app.open_from_later_starts(&ctx);
+    assert_eq!(app.tabs.len(), 2);
+    assert_eq!(open(&app, app.active).as_ref(), Some(&songs[0]));
+    // Only brought forward: nothing opens. Once the window closes, starts are on their own.
+    assert!(hand_over_at(&at, "v1", None, None).is_some());
+    app.open_from_later_starts(&ctx);
+    assert_eq!(app.tabs.len(), 2);
+    app.shutdown();
+    assert!(hand_over_at(&at, "v1", None, None).is_none());
+}
