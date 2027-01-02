@@ -180,6 +180,11 @@ impl GuitarScoreApp {
         }
     }
 
+    /// What saving the recording in the file means, as a tip.
+    pub(super) const IN_FILE_TIP: &str = "The song plays with its recording on any computer, \
+         also in Guitar Pro 8. The file gets larger, about 1.5 MB a minute. Share links never \
+         hold the recording";
+
     /// Has Save put the linked recording into the song's file, or not (one undo step).
     pub(super) fn save_recording_in_file(&mut self, on: bool) {
         let (now, off) = self.recording_in_file();

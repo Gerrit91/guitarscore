@@ -169,6 +169,8 @@ pub(super) enum Action {
     Gain(f32),
     Seek(u64),
     Relink,
+    /// Has Save put the recording into the song's file, or not.
+    SaveInFile(bool),
     /// Unlinks the recording, keeping its sync points and a linked video.
     UnlinkRecording,
     AutoSync,
@@ -871,6 +873,7 @@ impl GuitarScoreApp {
             state.heard()
         };
         let recording_loaded = self.loaded_recording().is_some();
+        let (in_file, no_file) = self.recording_in_file();
         let video_linked = state.has_video();
         let media_linked = state.source.is_some() || video_linked;
         let can_choose = state.enabled && !sync_mode;
@@ -919,6 +922,26 @@ impl GuitarScoreApp {
                                 actions.push(Action::UnlinkRecording);
                             }
                             unlink.on_disabled_hover_text("Unlink audio\nNo recording is linked");
+                            let in_file_tip =
+                                format!("Save the audio in the file\n{}", Self::IN_FILE_TIP);
+                            let save = ui
+                                .add_enabled_ui(no_file.is_none(), |ui| {
+                                    icons::toggle_button(
+                                        ui,
+                                        Icon::AudioInFile,
+                                        "Save the audio in the file",
+                                        &in_file_tip,
+                                        in_file,
+                                    )
+                                })
+                                .inner;
+                            if save.clicked() {
+                                actions.push(Action::SaveInFile(!in_file));
+                            }
+                            save.on_disabled_hover_text(format!(
+                                "Save the audio in the file\n{}",
+                                no_file.unwrap_or_default()
+                            ));
                             // The speaker shows or hides the volume and mute underneath the row.
                             let volume = ui
                                 .add_enabled_ui(media_linked, |ui| {
@@ -2254,6 +2277,7 @@ impl GuitarScoreApp {
                 Action::Seek(tick) => self.seek_from_strip(tick),
                 Action::Relink => self.link_recording(ui.ctx()),
                 Action::UnlinkRecording => self.ask_unlink_recording(),
+                Action::SaveInFile(on) => self.save_recording_in_file(on),
                 Action::ToggleSyncMode => self.toggle_sync_mode(tab_id, now, ui.ctx()),
                 Action::SeekAudio(micros) => self.seek_audio(micros),
                 Action::OpenSyncMarker(at) => self.open_sync_marker(at, now, ui.ctx()),

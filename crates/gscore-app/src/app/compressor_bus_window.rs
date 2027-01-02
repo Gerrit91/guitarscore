@@ -196,7 +196,7 @@ impl GuitarScoreApp {
                                 }
                             }
                         } else {
-                            let moved = block_knobs(ui, &mut block, false, reduction, None);
+                            let moved = block_knobs(ui, &mut block, false, reduction, None, false);
                             rebuilt |= moved.rebuild;
                         }
                         ui.add_space(6.0);

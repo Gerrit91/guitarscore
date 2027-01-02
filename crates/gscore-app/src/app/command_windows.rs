@@ -476,7 +476,8 @@ impl Window {
                 Icon::Export
             }
             Window::Compare => Icon::Swap,
-            Window::LinkAudio | Window::AudioInFile | Window::SyncStrip => Icon::Waveform,
+            Window::AudioInFile => Icon::AudioInFile,
+            Window::LinkAudio | Window::SyncStrip => Icon::Waveform,
             Window::LinkVideo | Window::Video | Window::UnlinkVideo => Icon::Video,
             Window::UnlinkAudio => Icon::Waveform,
             Window::ClearRecent => Icon::Delete,

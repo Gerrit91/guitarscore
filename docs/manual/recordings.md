@@ -73,7 +73,7 @@ For fine work, click the waveform and use the keyboard:
 
 - The song stores where the recording is, not the recording itself. If the file has moved, the strip
   asks for it and the markers stay.
-- **File › Sync Audio… › Save the Audio in the File** puts the recording into the song's file: it then
+- **File › Sync Audio… › Save the Audio in the File**, or the page with a wave in the sync strip, puts the recording into the song's file: it then
   plays on any computer, also in Guitar Pro 8. MP3, Ogg and M4A are kept as they are; WAV, AIFF and
   FLAC are compressed (about 1.5 MB a minute). *(In the browser nothing is compressed.)*
 - A song shared as a link keeps the video and the markers, but not the recording.

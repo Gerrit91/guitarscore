@@ -42,8 +42,8 @@ pub(super) fn first_plugin_block(chain: &ChainSetting) -> Option<(usize, String)
 /// What plays a track, and why.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct TrackPlayer {
-    /// Whether this sound has its own audio in the mixer.
-    pub(super) can_send: bool,
+    /// Why this sound has no audio of its own in the mixer for a Send (`None`: it has).
+    pub(super) no_send: Option<&'static str>,
     /// What plays it now.
     pub(super) engine: TrackEngine,
     /// What would without the user's choice.
@@ -152,13 +152,19 @@ impl GuitarScoreApp {
             })
             .unwrap_or(default);
         Some(TrackPlayer {
-            can_send: match engine {
-                TrackEngine::Modelled(_) | TrackEngine::Plugin => true,
+            no_send: match engine {
+                TrackEngine::Modelled(_) | TrackEngine::Plugin => None,
                 // Each sound of a drum track has a chain of its own.
                 TrackEngine::SoundFont => {
-                    sound.percussion || song.sound_count(TrackIndex::new(track)) == 1
+                    let alone = sound.percussion || song.sound_count(TrackIndex::new(track)) == 1;
+                    (!alone).then_some(
+                        "The track's sounds share one stream. Choose modelled strings or a plugin \
+                         instrument for them.",
+                    )
                 }
-                TrackEngine::MidiOut => false,
+                TrackEngine::MidiOut => {
+                    Some("A MIDI device plays this track, and its sound is not heard here.")
+                }
             },
             engine,
             default,

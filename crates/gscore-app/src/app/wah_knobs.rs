@@ -27,12 +27,26 @@ fn tip(mode: WahModeSetting) -> &'static str {
     }
 }
 
-/// A wah's knobs; whether anything changed.
-pub(super) fn wah_knobs(ui: &mut egui::Ui, block: &mut BlockSetting, all_wet: bool) -> bool {
+/// A wah's knobs; whether anything changed. `signs`: its chain is a track's, whose wah signs
+/// it can follow.
+pub(super) fn wah_knobs(
+    ui: &mut egui::Ui,
+    block: &mut BlockSetting,
+    all_wet: bool,
+    signs: bool,
+) -> bool {
     let defaults = WahKnobs::default();
     let mut wah = block.wah.unwrap_or_default();
     let mut changed = false;
-    let items = WahModeSetting::ALL.map(|mode| (mode.label(), mode.label(), tip(mode), true));
+    let items = WahModeSetting::ALL.map(|mode| {
+        let works = signs || mode != WahModeSetting::Signs;
+        let tip = if works {
+            tip(mode)
+        } else {
+            "The wah signs stand on a track: only a wah in a track's own chain follows them"
+        };
+        (mode.label(), mode.label(), tip, works)
+    });
     let chosen = WahModeSetting::ALL
         .iter()
         .position(|mode| *mode == wah.mode)

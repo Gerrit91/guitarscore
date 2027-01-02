@@ -277,7 +277,7 @@ impl GuitarScoreApp {
                             // No trim or output boxes; a plugin block is offered like on
                             // a track's board.
                             super::sound_chain::BoardExtras {
-                                can_send: false,
+                                no_send: Some(of.no_send()),
                                 ends: None,
                                 plugins: Some(plugin_offer.clone()),
                                 editors_open,
@@ -382,6 +382,7 @@ impl GuitarScoreApp {
                                         channels: None,
                                         view: &crate::LoopView::default(),
                                         taken_by: "",
+                                        wah_signs: false,
                                     },
                                 );
                                 if let Some(edited_chain) = edited.chain {
