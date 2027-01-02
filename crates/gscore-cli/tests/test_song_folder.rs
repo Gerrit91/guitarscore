@@ -189,10 +189,16 @@ fn check(path: &Path, fonts: &Fonts) -> Found {
             None => {}
         }
     }
-    match found.step("play", || Sequence::new(song, None)) {
+    // Muting and soloing are for listening: every track goes into a MIDI file, as in the app.
+    let mut heard = song.clone();
+    for &track in &tracks {
+        let _ = heard.set_track_mute(track, false).unwrap();
+        let _ = heard.set_track_solo(track, false).unwrap();
+    }
+    match found.step("play", || Sequence::new(&heard, None)) {
         Some(Ok(sequence)) => {
             check_sequence(&mut found, &sequence);
-            match found.step("midi", || to_smf(&sequence, song)) {
+            match found.step("midi", || to_smf(&sequence, &heard)) {
                 Some(Ok(file)) => {
                     let again = found.step("midi", || import_guitar_pro_from_bytes(&file.bytes));
                     if let Some(Err(error)) = again {
